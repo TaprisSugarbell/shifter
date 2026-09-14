@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shifter</title>
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Shifter</div>
+  <div class="month-nav">
+    <button id="prevMonth" class="btn icon" title="Mes anterior">&lsaquo;</button>
+    <h2 id="monthTitle"></h2>
+    <button id="nextMonth" class="btn icon" title="Mes siguiente">&rsaquo;</button>
+    <button id="todayBtn" class="btn">Hoy</button>
+  </div>
+  <div class="topbar-actions">
+    <button id="searchToggle" class="btn">Búsqueda</button>
+    <div class="menu">
+      <button id="ioBtn" class="btn">Importar/Exportar</button>
+      <div class="menu-dropdown hidden" id="ioMenu">
+        <button class="menu-item" data-export="json">Exportar JSON</button>
+        <button class="menu-item" data-export="csv">Exportar CSV</button>
+        <button class="menu-item" data-export="sqlite">Exportar SQLite</button>
+        <button class="menu-item" id="exportImage">Exportar imagen PNG</button>
+        <hr class="sep">
+        <label class="menu-item">Importar JSON<input type="file" id="importJson" accept=".json" hidden></label>
+        <label class="menu-item">Importar CSV<input type="file" id="importCsv" accept=".csv" hidden></label>
+        <label class="menu-item">Importar SQLite<input type="file" id="importSqlite" accept=".db,.sqlite,.sqlite3" hidden></label>
+      </div>
+    </div>
+    <button id="settingsBtn" class="btn">Opciones</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <section>
+      <div class="side-head">
+        <h3>Personas</h3>
+        <button id="addPersonBtn" class="btn small" title="Añadir persona">+</button>
+      </div>
+      <div id="peopleList" class="list"></div>
+    </section>
+    <section>
+      <div class="side-head">
+        <h3>Turnos</h3>
+        <button id="addShiftBtn" class="btn small" title="Añadir turno">+</button>
+      </div>
+      <div id="shiftList" class="list"></div>
+    </section>
+    <section>
+      <div class="side-head"><h3>Resumen</h3></div>
+      <div id="summaryBox" class="summary-box"></div>
+    </section>
+  </aside>
+
+  <main class="calendar-wrap">
+    <div id="searchBar" class="search-bar hidden">
+      <div class="search-head">
+        <span>Coincidencias de la cuenta principal con:</span>
+        <div id="searchPeople" class="chips"></div>
+      </div>
+      <div class="legend">
+        <span><span class="dot green"></span> mismo turno y horario</span>
+        <span><span class="dot yellow"></span> solape parcial de horas</span>
+        <span><span class="dot red"></span> sin coincidencia</span>
+      </div>
+    </div>
+    <div class="calendar">
+      <div id="weekCol" class="week-col"></div>
+      <div id="grid" class="grid"></div>
+    </div>
+    <div id="dayPanel" class="day-panel hidden"></div>
+  </main>
+</div>
+
+<footer class="quickbar">
+  <label class="qb-label">Persona activa:</label>
+  <select id="qbPerson" class="qb-select"></select>
+  <span class="qb-sep"></span>
+  <div id="qbShifts" class="qb-shifts"></div>
+  <button id="qbClear" class="qb-btn">Borrar día</button>
+  <button id="cancelPaint" class="qb-btn hidden">Cancelar edición</button>
+  <span class="qb-sep"></span>
+  <label class="qb-label">Secuencia desde:</label>
+  <input type="date" id="seqStart" class="seq-date">
+  <input type="text" id="seqText" class="seq-input" placeholder="Ej: M, M, M, L (vacío = borrar día)">
+  <button id="seqApply" class="btn">Aplicar</button>
+</footer>
+
+<div id="modalBack" class="modal-back hidden">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalTitle"></h3>
+      <button id="modalClose" class="btn icon">×</button>
+    </div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>
