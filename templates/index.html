@@ -4,91 +4,241 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shifter</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
 <header class="topbar">
   <div class="brand">Shifter</div>
-  <div class="month-nav">
-    <button id="prevMonth" class="btn icon" title="Mes anterior">&lsaquo;</button>
-    <h2 id="monthTitle"></h2>
-    <button id="nextMonth" class="btn icon" title="Mes siguiente">&rsaquo;</button>
-    <button id="todayBtn" class="btn">Hoy</button>
-  </div>
-  <div class="topbar-actions">
-    <button id="searchToggle" class="btn">Búsqueda</button>
-    <div class="menu">
-      <button id="ioBtn" class="btn">Importar/Exportar</button>
-      <div class="menu-dropdown hidden" id="ioMenu">
-        <button class="menu-item" data-export="json">Exportar JSON</button>
-        <button class="menu-item" data-export="csv">Exportar CSV</button>
-        <button class="menu-item" data-export="sqlite">Exportar SQLite</button>
-        <button class="menu-item" id="exportImage">Exportar imagen PNG</button>
-        <hr class="sep">
-        <label class="menu-item">Importar JSON<input type="file" id="importJson" accept=".json" hidden></label>
-        <label class="menu-item">Importar CSV<input type="file" id="importCsv" accept=".csv" hidden></label>
-        <label class="menu-item">Importar SQLite<input type="file" id="importSqlite" accept=".db,.sqlite,.sqlite3" hidden></label>
+  <div class="search-box">
+    <input type="text" id="searchInput" class="search-input" placeholder="Comparar coincidencias... (.)">
+    <div class="search-badges-row">
+      <div id="searchSelected" class="chips"></div>
+      <div id="searchRecent" class="chips"></div>
+    </div>
+    <div id="searchPanel" class="search-panel hidden">
+      <div class="search-label">Resultados</div>
+      <div id="searchSuggest" class="chips"></div>
+      <div id="searchLegend" class="legend hidden">
+        <span><span class="dot green"></span> mismo turno y horario</span>
+        <span><span class="dot yellow"></span> solape parcial / cambio de turno</span>
+        <span><span class="dot red"></span> sin coincidencia</span>
       </div>
     </div>
-    <button id="settingsBtn" class="btn">Opciones</button>
+  </div>
+  <div class="month-nav">
+    <button id="prevMonth" class="btn icon" title="Mes anterior (&larr;)">&lsaquo;</button>
+    <button id="monthTitleBtn" class="month-title-btn" title="Ver meses del año">
+      <h2 id="monthTitle"></h2>
+      <span class="caret">&#9662;</span>
+    </button>
+    <button id="nextMonth" class="btn icon" title="Mes siguiente (&rarr;)">&rsaquo;</button>
+    <button id="todayBtn" class="btn" title="Ir a hoy (,)">Hoy</button>
+    <div id="monthPicker" class="month-picker hidden">
+      <div class="mp-head">
+        <button id="mpPrevYear" class="btn icon">&lsaquo;</button>
+        <span id="mpYear"></span>
+        <button id="mpNextYear" class="btn icon">&rsaquo;</button>
+      </div>
+      <div id="mpGrid" class="mp-grid"></div>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <div class="tray-box">
+      <button id="trayBtn" class="btn tray-btn" title="Registro de búsqueda de cambios">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span id="trayBadge" class="tray-badge hidden">0</span>
+      </button>
+      <div id="trayPanel" class="menu-dropdown tray-panel hidden">
+        <div class="tray-head">Registro de cambios</div>
+        <div id="trayLog" class="tray-log"></div>
+        <button id="trayClear" class="menu-item">Limpiar</button>
+      </div>
+    </div>
+    <button id="settingsBtn" class="btn" title="Opciones (O)">Opciones</button>
   </div>
 </header>
 
+<div class="float-tabs">
+  <button id="tabCalendar" class="tab on" title="Calendario">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+    Calendario
+  </button>
+  <button id="tabStats" class="tab" title="Estadísticas">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+    Estadísticas
+  </button>
+  <button id="tabSwaps" class="tab" title="Cambios pendientes">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+    Cambios
+  </button>
+</div>
+
 <div class="layout">
   <aside class="sidebar">
-    <section>
-      <div class="side-head">
-        <h3>Personas</h3>
-        <button id="addPersonBtn" class="btn small" title="Añadir persona">+</button>
+    <section class="side-section" id="secPeople">
+      <div class="side-head" onclick="toggleSide('people')">
+        <h3>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Personas
+        </h3>
+        <span class="chev">&#9662;</span>
+      </div>
+      <div class="side-tools">
+        <input type="text" id="peopleSearch" class="side-search" placeholder="Buscar persona...">
+        <button id="addPersonBtn" class="btn small">+</button>
       </div>
       <div id="peopleList" class="list"></div>
     </section>
-    <section>
-      <div class="side-head">
-        <h3>Turnos</h3>
-        <button id="addShiftBtn" class="btn small" title="Añadir turno">+</button>
+    <section class="side-section" id="secShifts">
+      <div class="side-head" onclick="toggleSide('shifts')">
+        <h3>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          Turnos
+        </h3>
+        <span class="chev">&#9662;</span>
       </div>
+      <div class="side-tools"><button id="addShiftBtn" class="btn small">+ Añadir</button></div>
       <div id="shiftList" class="list"></div>
     </section>
-    <section>
-      <div class="side-head"><h3>Resumen</h3></div>
-      <div id="summaryBox" class="summary-box"></div>
+    <section class="side-section" id="secPay">
+      <div class="side-head">
+        <h3>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 6v2"/><path d="M12 16v2"/></svg>
+          Pago
+        </h3>
+      </div>
+      <div id="payBox" class="pay-side"></div>
+    </section>
+    <section class="side-section" id="secMeeting">
+      <div class="side-head">
+        <h3>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+          Reunión
+        </h3>
+      </div>
+      <div id="meetBox" class="pay-side meet-side"></div>
     </section>
   </aside>
 
   <main class="calendar-wrap">
-    <div id="searchBar" class="search-bar hidden">
-      <div class="search-head">
-        <span>Coincidencias de la cuenta principal con:</span>
-        <div id="searchPeople" class="chips"></div>
-      </div>
-      <div class="legend">
-        <span><span class="dot green"></span> mismo turno y horario</span>
-        <span><span class="dot yellow"></span> solape parcial de horas</span>
-        <span><span class="dot red"></span> sin coincidencia</span>
+    <div id="viewCalendar">
+      <div class="calendar">
+        <div id="weekCol" class="week-col"></div>
+        <div id="grid" class="grid"></div>
       </div>
     </div>
-    <div class="calendar">
-      <div id="weekCol" class="week-col"></div>
-      <div id="grid" class="grid"></div>
+
+    <div id="viewStats" class="hidden">
+      <div id="statsContent" class="stats-content"></div>
     </div>
-    <div id="dayPanel" class="day-panel hidden"></div>
+
+    <div id="viewSwaps" class="hidden">
+      <div id="swapsContent" class="stats-content"></div>
+    </div>
   </main>
 </div>
 
-<footer class="quickbar">
-  <label class="qb-label">Persona activa:</label>
-  <select id="qbPerson" class="qb-select"></select>
-  <span class="qb-sep"></span>
-  <div id="qbShifts" class="qb-shifts"></div>
-  <button id="qbClear" class="qb-btn">Borrar día</button>
-  <button id="cancelPaint" class="qb-btn hidden">Cancelar edición</button>
-  <span class="qb-sep"></span>
-  <label class="qb-label">Secuencia desde:</label>
-  <input type="date" id="seqStart" class="seq-date">
-  <input type="text" id="seqText" class="seq-input" placeholder="Ej: M, M, M, L (vacío = borrar día)">
-  <button id="seqApply" class="btn">Aplicar</button>
-</footer>
+<div id="swapPanel" class="swap-panel hidden">
+  <div class="swap-head">
+    <strong>Cambio de turno</strong>
+    <span class="swap-hint" id="swapHint"></span>
+    <button id="swapClose" class="btn icon" title="Cancelar">×</button>
+  </div>
+  <div class="swap-row">
+    <label class="qb-label">Con:</label>
+    <select id="swapPersonB" class="qb-select"></select>
+    <div id="swapSuggest" class="chips"></div>
+    <span class="swap-spacer"></span>
+    <button id="swapSearchBtn" class="btn primary">Buscar cambios</button>
+  </div>
+  <div id="swapPickChooser" class="hidden"></div>
+  <div id="swapSuggestList" class="swap-sug-list"></div>
+  <div class="swap-row">
+    <div class="seg">
+      <button id="swapSideMine" class="seg-btn on">Mi turno</button>
+      <button id="swapSideTheirs" class="seg-btn">Su turno</button>
+    </div>
+    <div class="swap-lists">
+      <span id="swapMineList" class="swap-tags"></span>
+      <span class="swap-arrow">&#8596;</span>
+      <span id="swapTheirsList" class="swap-tags"></span>
+    </div>
+    <span class="swap-hours" id="swapHours"></span>
+    <span class="swap-spacer"></span>
+    <button id="swapPropose" class="btn primary">Proponer</button>
+  </div>
+</div>
+
+<div id="quickBar" class="quickbar-floating">
+  <div class="qb-grab">
+    <button id="qbToggle" class="qb-grab-btn" title="Minimizar / expandir la barra">&#9662;</button>
+  </div>
+  <div class="qb-row">
+    <label class="qb-label">Persona activa:</label>
+    <select id="qbPerson" class="qb-select"></select>
+    <span id="qbEditWrap" class="qb-edit-wrap">
+      <span class="qb-sep"></span>
+      <div class="seg">
+        <button id="qbModeShifts" class="seg-btn on">Turnos</button>
+        <button id="qbModeTasks" class="seg-btn">Asignaciones</button>
+      </div>
+      <div id="qbShifts" class="qb-shifts"></div>
+      <div id="qbTasks" class="qb-shifts hidden"></div>
+      <button id="qbLead" class="qb-btn" title="Marca quién es jefe de turno (click en el día)">Jefe ▲</button>
+      <button id="qbFill" class="qb-btn" title="Los días vacíos se ponen en Libre y el día siguiente a cada Noche en Descanso">Rellenar mes</button>
+      <button id="qbSwap" class="qb-btn" title="Proponer cambio de turno con otra persona">Crear cambio</button>
+      <button id="qbClearMonth" class="qb-btn danger-btn" title="Borra todas las asignaciones del mes de la persona activa">Borrar mes</button>
+    </span>
+    <span class="qb-io-group">
+      <span class="qb-sep"></span>
+      <div class="io-box qb-io">
+        <button class="btn io-btn">Importar / Exportar</button>
+        <div class="menu-dropdown hidden io-menu">
+          <button class="menu-item export-item" data-export="json">Exportar JSON</button>
+          <button class="menu-item export-item" data-export="csv">Exportar CSV</button>
+          <button class="menu-item export-item" data-export="sqlite">Exportar SQLite</button>
+          <button class="menu-item export-image">Exportar imagen PNG</button>
+          <hr class="sep">
+          <label class="menu-item">Importar JSON<input type="file" class="import-file" data-kind="json" accept=".json" hidden></label>
+          <label class="menu-item">Importar CSV<input type="file" class="import-file" data-kind="csv" accept=".csv" hidden></label>
+          <label class="menu-item">Importar SQLite<input type="file" class="import-file" data-kind="sqlite" accept=".db,.sqlite,.sqlite3" hidden></label>
+        </div>
+      </div>
+    </span>
+  </div>
+  <div class="qb-row" id="qbSeqRow">
+    <label class="qb-label">Secuencia desde:</label>
+    <input type="date" id="seqStart" class="seq-date">
+    <input type="text" id="seqText" class="seq-input" placeholder="Ej: M M M L (separado por espacios)">
+    <button id="seqApply" class="btn primary">Aplicar</button>
+  </div>
+</div>
+
+<div id="dayPop" class="popover hidden">
+  <div class="popover-head">
+    <h3 id="popTitle"></h3>
+    <span class="sub" id="popSub"></span>
+    <button id="popClose" class="btn icon" title="Cerrar">×</button>
+  </div>
+  <div id="popBody"></div>
+</div>
+
+<div id="payPop" class="popover hidden">
+  <div class="popover-head">
+    <h3>Día de pago</h3>
+    <button id="payPopClose" class="btn icon" title="Cerrar">×</button>
+  </div>
+  <div id="payPopBody"></div>
+</div>
+
+<div id="meetPop" class="popover hidden">
+  <div class="popover-head">
+    <h3>Día de reunión</h3>
+    <button id="meetPopClose" class="btn icon" title="Cerrar">×</button>
+  </div>
+  <div id="meetPopBody"></div>
+</div>
 
 <div id="modalBack" class="modal-back hidden">
   <div class="modal">
@@ -97,6 +247,25 @@
       <button id="modalClose" class="btn icon">×</button>
     </div>
     <div id="modalBody"></div>
+  </div>
+</div>
+
+<div id="errBack" class="modal-back hidden" style="z-index:200">
+  <div class="err-card">
+    <div class="err-ico">!</div>
+    <div id="errMsg" class="err-msg"></div>
+    <button class="btn primary" id="errOk">Aceptar</button>
+  </div>
+</div>
+
+<div id="confirmBack" class="modal-back hidden" style="z-index:210">
+  <div class="err-card">
+    <div class="err-ico" style="color:var(--accent);border-color:var(--accent);background:color-mix(in srgb, var(--accent) 15%, transparent)">?</div>
+    <div id="confirmMsg" class="err-msg"></div>
+    <div class="confirm-btns">
+      <button class="btn" id="confirmCancel">Cancelar</button>
+      <button class="btn primary" id="confirmOk">Aceptar</button>
+    </div>
   </div>
 </div>
 
