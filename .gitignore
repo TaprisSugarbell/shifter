@@ -1,3 +1,20 @@
+﻿# Datos privados (turnos y token del bot)
+web/data/*.db
+web/data/*.db-*
+web/data/bot_state.json
+web/data/backup-*/
+# Python
 .venv/
 __pycache__/
-data/*.db
+*.stackdump
+# Android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+*.keystore
+*.jks
+keystore.properties
+# Compilados
+*.apk

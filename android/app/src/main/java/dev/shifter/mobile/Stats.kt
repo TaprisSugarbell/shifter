@@ -1,0 +1,71 @@
+package dev.shifter.mobile
+
+import java.time.YearMonth
+
+data class MonthSummary(val worked: Int, val off: Int, val hours: Double, val nights: Int)
+
+/** Minutos entre "HH:MM" inicio y fin; si el fin es menor cruza medianoche (Noche 15:00–07:00). */
+fun durationMinutes(start: String?, end: String?): Int {
+    fun mins(t: String?) = t?.split(":")?.takeIf { it.size == 2 }?.let { (h, m) ->
+        (h.toIntOrNull() ?: return@let null) * 60 + (m.toIntOrNull() ?: return@let null)
+    }
+    val s = mins(start) ?: return 0
+    val e = mins(end) ?: return 0
+    return if (e > s) e - s else e + 24 * 60 - s
+}
+
+fun ShifterState.hoursOf(a: Assignment): Double {
+    val s = shift(a.shiftId) ?: return 0.0
+    if (s.isOff || s.group in setOf("asueto", "incapacidad", "permiso")) return 0.0
+    return durationMinutes(a.customStart ?: s.start, a.customEnd ?: s.end) / 60.0
+}
+
+fun ShifterState.summary(personId: Int, month: YearMonth): MonthSummary {
+    var worked = 0
+    var off = 0
+    var hours = 0.0
+    var nights = 0
+    for (day in 1..month.lengthOfMonth()) {
+        val list = of(personId, month.atDay(day).toString())
+        if (list.isEmpty()) continue
+        // No trabajado / Permiso: el día no cuenta ni como trabajado ni como libre (igual que la web)
+        if (list.any { shift(it.shiftId)?.group in setOf("notrabajado", "permiso") }) continue
+        val working = list.filter { a -> shift(a.shiftId)?.let { !it.isOff && it.group != "asueto" } == true }
+        if (working.isNotEmpty()) worked++ else off++
+        if (working.any { shift(it.shiftId)?.group == "noche" }) nights++
+        hours += working.sumOf { hoursOf(it) }
+    }
+    return MonthSummary(worked, off, hours, nights)
+}
+
+/** Conteo de un valor en el mes, el año y en total (como las tablas de la web). */
+data class Counts(val month: Int, val year: Int, val total: Int)
+
+private fun countBy(list: List<Assignment>, month: YearMonth, key: (Assignment) -> String?): Map<String, Counts> {
+    val m = "%04d-%02d".format(month.year, month.monthValue)
+    val y = "%04d".format(month.year)
+    val acc = HashMap<String, IntArray>()
+    for (a in list) {
+        val k = key(a) ?: continue
+        val c = acc.getOrPut(k) { IntArray(3) }
+        if (a.date.startsWith(m)) c[0]++
+        if (a.date.startsWith(y)) c[1]++
+        c[2]++
+    }
+    return acc.mapValues { (_, c) -> Counts(c[0], c[1], c[2]) }
+}
+
+/** Turnos de una persona, por nombre de turno, en el orden de la barra. */
+fun ShifterState.shiftCounts(personId: Int, month: YearMonth): List<Pair<Shift, Counts>> {
+    val counts = countBy(assignments.filter { it.personId == personId }, month) { shift(it.shiftId)?.id?.toString() }
+    return pickerShifts.mapNotNull { s -> counts[s.id.toString()]?.let { s to it } }
+}
+
+fun ShifterState.taskCounts(personId: Int, month: YearMonth): List<Pair<String, Counts>> =
+    countBy(assignments.filter { it.personId == personId }, month) { it.task.trim().uppercase().ifEmpty { null } }
+        .toList().sortedByDescending { it.second.total }
+
+data class TeamRow(val person: Person, val summary: MonthSummary)
+
+fun ShifterState.team(month: YearMonth): List<TeamRow> =
+    people.map { TeamRow(it, summary(it.id, month)) }.sortedByDescending { it.summary.hours }

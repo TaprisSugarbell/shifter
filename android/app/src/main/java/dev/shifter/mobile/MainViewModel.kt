@@ -1,0 +1,603 @@
+package dev.shifter.mobile
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+import java.time.LocalDate
+import java.time.YearMonth
+
+enum class Conn { Syncing, Online, Offline }
+
+/** Herramienta de la barra de edición rápida: al tocar un día se aplica a la persona activa. */
+sealed interface Tool {
+    data object Clear : Tool
+    data class ShiftTool(val shiftId: Int) : Tool
+    data class TaskTool(val code: String) : Tool
+    data object Lead : Tool
+    /** "Marcar día" de la web: solo pone/quita la marca de cambiado a mano (no cambia turnos ni horas). */
+    data object Manual : Tool
+    /** Crear cambio: los toques eligen tus turnos (o los días, si es sin receptor). */
+    data object Swap : Tool
+}
+
+data class SwapCombo(val ids: List<Int>, val items: List<SwapItem>, val hours: Double, val note: String, val option: String, val warn24: Boolean)
+data class SwapSuggestion(val personId: Int, val combos: List<SwapCombo>)
+
+/** Borrador de "Crear cambio" (panel de cambio de la web). */
+data class SwapDraft(
+    val mine: List<Assignment> = emptyList(),
+    /** "Solo yo": día → turno que queda (p. ej. 2 → M y 3 → L para mover una Mañana). */
+    val dayShifts: Map<String, Int> = emptyMap(),
+    val noReceiver: Boolean = false,
+    val past: Boolean = false,
+    val personB: Int? = null,
+    val theirs: List<Int> = emptyList(),
+    val newShiftId: Int? = null, // "Solo yo": turno que se pone al tocar un día
+    val reason: String = "", // justificación (sale en Cambios)
+    val suggestions: List<SwapSuggestion>? = null,
+    val searching: Boolean = false,
+) {
+    val days: List<String> get() = dayShifts.keys.toList()
+}
+
+data class UiState(
+    val serverUrl: String = "",
+    val month: YearMonth = YearMonth.now(),
+    val data: ShifterState? = null,
+    val conn: Conn = Conn.Syncing,
+    val syncedAt: Long? = null,
+    val personId: Int = -1,
+    val pending: Int = 0,
+    val message: String? = null,
+    val theme: String = "system",
+    val editing: Boolean = false,
+    val tool: Tool? = null,
+    val compareIds: Set<Int> = emptySet(),
+    val compareMode: CompareMode = CompareMode.Shifts,
+    val recents: List<Int> = emptyList(),
+    val stats: ShifterState? = null,
+    val swap: SwapDraft? = null,
+    val interval: Pair<LocalDate, LocalDate>? = null,
+    /** "Resaltar en calendario" del pago y la reunión ("pay", "meet"). */
+    val highlight: Set<String> = emptySet(),
+    val syncSeconds: Int = 60,
+    val syncing: Boolean = false,
+) {
+    val person: Person? get() = data?.person(personId) ?: data?.primary
+    /** Se edita siempre sobre la base del móvil; solo los cambios de turno con otra persona e importar necesitan la PC. */
+    val canEdit: Boolean get() = data != null
+    val online: Boolean get() = conn == Conn.Online
+    /** Cambios hechos en el móvil que aún no llegaron a la PC. */
+    val busy: Boolean get() = pending > 0
+    val syncEvery: Int get() = syncSeconds
+}
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = Store(app)
+    private val _ui = MutableStateFlow(
+        UiState(
+            serverUrl = store.serverUrl,
+            personId = store.personId,
+            theme = store.theme,
+            compareIds = store.compareIds,
+            compareMode = if (store.compareFree) CompareMode.Free else CompareMode.Shifts,
+            recents = store.recents,
+            syncSeconds = store.syncEvery,
+            interval = store.statsInterval?.let { (a, b) -> runCatching { LocalDate.parse(a) to LocalDate.parse(b) }.getOrNull() },
+        ),
+    )
+    val ui: StateFlow<UiState> = _ui
+
+    private val syncLock = Mutex()
+    private val actLock = Mutex()
+
+    // Base propia: la última copia de la PC + la cola de cambios hechos aquí y aún no enviados.
+    private var base: ShifterState? = null
+    private val outbox = mutableListOf<Op>()
+    private var pushSoon: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val (b, ops) = withContext(Dispatchers.IO) {
+                val text = store.loadBase()
+                val parsed = text?.let { runCatching { ShifterState.parse(it) }.getOrNull() }
+                val q = store.loadOutbox()?.let { t -> runCatching { JSONArray(t).let { a -> (0 until a.length()).map { Op.fromJson(a.getJSONObject(it)) } } }.getOrNull() }.orEmpty()
+                parsed to q
+            }
+            base = b
+            outbox.clear(); outbox += ops
+            rebuild()
+            _ui.update { it.copy(syncedAt = store.lastSync.takeIf { t -> t > 0 }, conn = if (b == null) Conn.Syncing else Conn.Offline) }
+            sync()
+        }
+    }
+
+    /** Estado visible = base de la PC + cambios locales pendientes, aplicados en orden. */
+    private fun rebuild() {
+        var st = base
+        if (st != null) for (op in outbox) {
+            st = runCatching { Engine.run(st!!, op.method, op.path, op.body).first }.getOrElse { st }
+        }
+        _ui.update { it.copy(data = st, stats = st, pending = outbox.size) }
+        WeekWidget.refreshAll(getApplication())
+    }
+
+    private suspend fun saveOutbox() {
+        val text = JSONArray(outbox.map { it.toJson() }).toString()
+        withContext(Dispatchers.IO) { store.saveOutbox(text) }
+    }
+
+    /** Sincroniza cada [UiState.syncSeconds] mientras la app está abierta (lo controla la Activity). */
+    suspend fun syncLoop() {
+        while (true) {
+            sync()
+            delay(_ui.value.syncSeconds * 1000L)
+        }
+    }
+
+    fun refresh() = viewModelScope.launch { sync(force = true) }
+    fun syncNow() = refresh()
+
+    fun setSyncEvery(seconds: Int) {
+        store.syncEvery = seconds
+        _ui.update { it.copy(syncSeconds = seconds) }
+    }
+
+    /** 1) envía la cola  2) descarga la base si cambió. Sin PC no pasa nada: se sigue trabajando en local. */
+    private suspend fun sync(force: Boolean = false) = syncLock.withLock {
+        val url = _ui.value.serverUrl
+        if (url.isEmpty()) return@withLock
+        _ui.update { it.copy(syncing = true) }
+        try {
+            val api = Api(url)
+            val sending = outbox.toList()
+            if (sending.isNotEmpty()) {
+                val res = JSONObject(api.post("/api/sync", JSONObject().put("ops", JSONArray(sending.map { it.toJson() }))))
+                res.optLong("server_time").takeIf { it > 0 }?.let { store.clockOffset = it - System.currentTimeMillis() }
+                val results = res.getJSONArray("results")
+                val problems = (0 until results.length()).map { results.getJSONObject(it) }.filter { it.optString("status") != "ok" }
+                val sentIds = sending.map { it.id }.toSet()
+                outbox.removeAll { it.id in sentIds }
+                saveOutbox()
+                if (problems.isNotEmpty()) {
+                    val first = problems.first().optString("error")
+                    toast(if (problems.size == 1) "La PC no aplicó un cambio: $first" else "La PC no aplicó ${problems.size} cambios. Ej.: $first")
+                }
+            }
+            when (val r = api.snapshot(if (force || base == null) null else store.baseEtag)) {
+                is Api.SyncResult.NotModified -> r.serverTime?.let { store.clockOffset = it - System.currentTimeMillis() }
+                is Api.SyncResult.Changed -> {
+                    r.serverTime?.let { store.clockOffset = it - System.currentTimeMillis() }
+                    val (clean, parsed) = withContext(Dispatchers.Default) {
+                        val c = ShifterState.sanitize(r.body)
+                        c to ShifterState.parse(c)
+                    }
+                    withContext(Dispatchers.IO) { store.saveBase(clean) }
+                    store.baseEtag = r.etag
+                    base = parsed
+                }
+            }
+            rebuild()
+            store.lastSync = System.currentTimeMillis()
+            _ui.update { it.copy(conn = Conn.Online, syncedAt = store.lastSync, syncing = false) }
+        } catch (e: ApiException) {
+            _ui.update { it.copy(conn = Conn.Offline, syncing = false, message = if (e.offline) it.message else e.message) }
+        } catch (e: Exception) {
+            _ui.update { it.copy(conn = Conn.Offline, syncing = false, message = "Datos de la PC no válidos") }
+        }
+    }
+
+    /** Cambio hecho en el móvil: se aplica ya en la base local y se envía a la PC unos segundos después. */
+    private fun local(path: String, body: JSONObject? = null, method: String = "POST", ok: String? = null) {
+        val st = _ui.value.data ?: return toast("Primero sincroniza con la PC una vez")
+        val (after, keys) = try {
+            Engine.run(st, method, path, body)
+        } catch (e: RuleError) {
+            return toast(e.message ?: "No se puede")
+        } catch (e: Exception) {
+            return toast("No se pudo aplicar el cambio")
+        }
+        val table = path.trim('/').split("/").let { p -> if (method == "POST" && p.size == 2 && p[1] in setOf("people", "shifts", "assignments")) p[1] else null }
+        val temp = table?.let { t ->
+            val before = when (t) { "people" -> st.people.map { it.id }; "shifts" -> st.shifts.map { it.id }; else -> st.assignments.map { it.id } }.toSet()
+            when (t) { "people" -> after.people.map { it.id }; "shifts" -> after.shifts.map { it.id }; else -> after.assignments.map { it.id } }
+                .firstOrNull { it < 0 && it !in before }?.let { t to it }
+        }
+        outbox += Op(UUID.randomUUID().toString(), System.currentTimeMillis() + store.clockOffset, method, path, body, keys, temp)
+        _ui.update { it.copy(data = after, stats = after, pending = outbox.size, message = ok ?: it.message) }
+        viewModelScope.launch {
+            saveOutbox()
+            WeekWidget.refreshAll(getApplication()) // el widget lee la base y la cola guardadas
+        }
+        pushSoon?.cancel()
+        pushSoon = viewModelScope.launch {
+            delay(3_000) // varios toques seguidos viajan juntos
+            sync()
+        }
+    }
+
+    fun goMonth(delta: Int) = showMonth(_ui.value.month.plusMonths(delta.toLong()))
+    fun goToday() = showMonth(YearMonth.now())
+
+    fun showMonth(ym: YearMonth) {
+        _ui.update { it.copy(month = ym) } // la base local tiene todos los meses: cambiar de mes no pide nada
+    }
+
+    fun setPerson(id: Int) {
+        store.personId = id
+        val recents = (listOf(id) + _ui.value.recents.filter { it != id }).take(6)
+        store.recents = recents
+        val compare = _ui.value.compareIds - id
+        store.compareIds = compare
+        _ui.update { it.copy(personId = id, recents = recents, compareIds = compare) }
+    }
+
+    fun toggleCompare(id: Int) {
+        val ids = _ui.value.compareIds.let { if (id in it) it - id else it + id }
+        store.compareIds = ids
+        _ui.update { it.copy(compareIds = ids) }
+    }
+
+    fun clearCompare() {
+        store.compareIds = emptySet()
+        _ui.update { it.copy(compareIds = emptySet()) }
+    }
+
+    fun setCompareMode(mode: CompareMode) {
+        store.compareFree = mode == CompareMode.Free
+        _ui.update { it.copy(compareMode = mode) }
+    }
+
+    fun setTheme(theme: String) {
+        store.theme = theme
+        _ui.update { it.copy(theme = theme) }
+    }
+
+    fun setServer(input: String) {
+        val url = Api.normalize(input)
+        // la base y los cambios pendientes se conservan: normalmente es la misma PC con otra IP
+        store.serverUrl = url
+        store.baseEtag = null
+        _ui.update { it.copy(serverUrl = url, conn = Conn.Syncing) }
+        refresh()
+    }
+
+    suspend fun testServer(input: String): String? = try {
+        Api(Api.normalize(input)).snapshot(null)
+        null
+    } catch (e: ApiException) {
+        e.message
+    } catch (e: Exception) {
+        "Dirección no válida"
+    }
+
+    fun consumeMessage() = _ui.update { it.copy(message = null) }
+    fun toast(msg: String) = _ui.update { it.copy(message = msg) }
+
+    // --- estadísticas (todas las asignaciones: /api/stats) ---
+
+    /** Las estadísticas se calculan en el móvil con la base local: no hay nada que descargar. */
+    fun loadStats() = Unit
+
+    /** Intervalo de las tablas "Todos" (fin exclusivo); null = trimestre actual. */
+    fun setInterval(range: Pair<LocalDate, LocalDate>?) {
+        store.statsInterval = range?.let { it.first.toString() to it.second.toString() }
+        _ui.update { it.copy(interval = range) }
+    }
+
+    // --- edición rápida ---
+
+    fun setEditing(on: Boolean) = _ui.update { it.copy(editing = on, tool = if (on) it.tool else null, swap = if (on) it.swap else null) }
+
+    /** Elegir herramienta; tocar la misma la suelta. "Crear cambio" abre un borrador nuevo. */
+    fun pickTool(tool: Tool?) = _ui.update {
+        val next = if (it.tool == tool) null else tool
+        it.copy(tool = next, swap = if (next == Tool.Swap) (it.swap ?: SwapDraft()) else null)
+    }
+
+    /** Aplica la herramienta elegida al día tocado. Devuelve false si no hay herramienta (se abre la hoja del día). */
+    fun applyTool(date: LocalDate): Boolean {
+        val s = _ui.value
+        val tool = s.tool ?: return false
+        val pid = s.person?.id ?: return true
+        when (tool) {
+            Tool.Clear -> setShift(pid, date, null)
+            is Tool.ShiftTool -> setShift(pid, date, tool.shiftId)
+            is Tool.TaskTool -> setTask(pid, date, tool.code)
+            Tool.Lead -> {
+                val data = s.data
+                val group = data?.of(pid, date.toString())?.mapNotNull { data.shift(it.shiftId) }
+                    ?.firstOrNull { !it.isOff && it.group in setOf("mañana", "tarde", "noche") }?.group
+                if (group == null) toast("Ese día no tiene turno de trabajo") else toggleLead(pid, date, group)
+            }
+            Tool.Manual -> local("/api/manual-changes/toggle", dayBody(pid, date))
+            Tool.Swap -> swapPickDay(pid, date)
+        }
+        return true
+    }
+
+    // --- crear cambio ---
+
+    private fun updateSwap(f: (SwapDraft) -> SwapDraft) = _ui.update { s -> s.copy(swap = s.swap?.let(f)) }
+
+    private fun swapPickDay(pid: Int, date: LocalDate) {
+        val s = _ui.value
+        val sw = s.swap ?: return
+        val key = date.toString()
+        if (!sw.past && date.isBefore(LocalDate.now())) {
+            toast("Ese día ya pasó: activa «Modo pasado» para registrar cambios ocurridos")
+            return
+        }
+        if (sw.noReceiver) {
+            val sid = sw.newShiftId ?: return toast("Elige primero el turno que queda (M, N, L…) y luego toca el día")
+            // tocar con el mismo turno lo quita; con otro, lo cambia
+            updateSwap { it.copy(dayShifts = if (it.dayShifts[key] == sid) it.dayShifts - key else it.dayShifts + (key to sid)) }
+            return
+        }
+        val data = s.data ?: return
+        val work = data.of(pid, key).filter { a -> data.shift(a.shiftId)?.let { !it.isOff && it.group != "asueto" } == true }
+        if (work.isEmpty()) {
+            toast("Ese día no tienes turno que cambiar")
+            return
+        }
+        updateSwap { d ->
+            val ids = work.map { it.id }.toSet()
+            val mine = if (d.mine.any { it.id in ids }) d.mine.filterNot { it.id in ids } else d.mine + work
+            d.copy(mine = mine, suggestions = null)
+        }
+    }
+
+    fun swapSet(f: (SwapDraft) -> SwapDraft) = updateSwap(f)
+
+    fun swapSearch() {
+        val s = _ui.value
+        val sw = s.swap ?: return
+        val pid = s.person?.id ?: return
+        if (sw.mine.isEmpty()) {
+            toast("Toca primero tus turnos en el calendario")
+            return
+        }
+        updateSwap { it.copy(searching = true, suggestions = null) }
+        viewModelScope.launch {
+            sync()
+            if (!_ui.value.online || outbox.isNotEmpty() || sw.mine.any { it.id < 0 }) {
+                updateSwap { it.copy(searching = false) }
+                return@launch toast("Buscar cambios necesita la PC encendida y todo sincronizado")
+            }
+            val body = JSONObject()
+                .put("person_a", pid)
+                .put("ids_a", JSONArray(sw.mine.map { it.id }))
+                .put("year", s.month.year)
+                .put("month", s.month.monthValue)
+            sw.personB?.let { body.put("person_b", it) }
+            if (sw.past) body.put("allow_past", true)
+            val result = try {
+                val arr = JSONArray(Api(s.serverUrl).post("/api/swaps/suggestions", body))
+                (0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    val combos = o.getJSONArray("combos")
+                    SwapSuggestion(o.getInt("person_b"), (0 until combos.length()).map { j ->
+                        val c = combos.getJSONObject(j)
+                        val entries = c.getJSONArray("entries")
+                        SwapCombo(
+                            ids = (0 until c.getJSONArray("ids").length()).map { c.getJSONArray("ids").getInt(it) },
+                            items = (0 until entries.length()).map { k ->
+                                val e = entries.getJSONObject(k)
+                                SwapItem(e.optString("date"), e.optString("abbr"), ShifterState.parseColor(e.optString("color"), 0xFF888888), e.optString("shift_name"))
+                            },
+                            hours = c.optDouble("hours") / 60.0,
+                            note = c.optString("note"),
+                            option = c.optString("option"),
+                            warn24 = c.optBoolean("warn_24"),
+                        )
+                    })
+                }
+            } catch (e: ApiException) {
+                toast(e.message ?: "Error")
+                null
+            } catch (e: Exception) {
+                toast("Respuesta no válida del servidor")
+                null
+            }
+            updateSwap { it.copy(searching = false, suggestions = result ?: emptyList()) }
+            if (result != null && result.isEmpty()) toast("Sin cambios viables según las reglas (ventana 7 días, rachas, 16 h)")
+        }
+    }
+
+    /** Proponer el cambio: con una sugerencia elegida, o con los turnos de la otra persona marcados a mano. */
+    fun swapPropose(personB: Int? = null, idsB: List<Int>? = null, option: String? = null, force: Boolean = false) {
+        val s = _ui.value
+        val sw = s.swap ?: return
+        val pid = s.person?.id ?: return
+        val body = JSONObject().put("person_a", pid).put("year", s.month.year).put("month", s.month.monthValue)
+        val today = LocalDate.now().toString()
+        body.put("reason", sw.reason.trim())
+        if (sw.noReceiver) {
+            if (sw.dayShifts.isEmpty()) return toast("Elige un turno y toca los días del cambio")
+            body.put("no_receiver", true)
+                .put("ids_a", JSONArray())
+                .put("entries", JSONArray(sw.dayShifts.toSortedMap().map { (d, sid) -> JSONObject().put("date", d).put("shift_id", sid) }))
+            if (sw.days.any { it < today }) body.put("allow_past", true)
+        } else {
+            val b = personB ?: sw.personB ?: return toast("Elige con quién cambias")
+            val theirs = idsB ?: sw.theirs
+            if (sw.mine.isEmpty() || theirs.isEmpty()) return toast("Elige tu turno y el de la otra persona")
+            body.put("person_b", b).put("ids_a", JSONArray(sw.mine.map { it.id })).put("ids_b", JSONArray(theirs))
+            if (option != null && option.isNotEmpty()) body.put("option", option)
+            if (sw.past || sw.mine.any { it.date < today }) body.put("allow_past", true)
+            if (force) body.put("force", true)
+        }
+        val okText = if (!sw.noReceiver) "Cambio propuesto" else {
+            val delta = s.data?.ownAdjustDelta(pid, sw.dayShifts) ?: 0
+            if (delta == 0) "Ajuste registrado (mismas horas)" else "Ajuste registrado · saldo ${fmtSaldo(delta)} (${saldoPhrase(delta)})"
+        }
+        act("/api/swaps", body, ok = okText)
+        _ui.update { it.copy(swap = null, tool = null) }
+    }
+
+    // --- saldo de horas (necesita la PC, como los cambios) ---
+
+    /** Anota horas a mano: minutes > 0 se le deben a la persona, < 0 la persona debe (o se salda). */
+    fun addBalance(personId: Int, date: LocalDate, minutes: Int, reason: String) =
+        act("/api/balance", JSONObject().put("person_id", personId).put("date", date.toString()).put("minutes", minutes).put("reason", reason.trim()),
+            ok = "Saldo anotado")
+
+    fun deleteBalance(id: Int) = act("/api/balance/$id", method = "DELETE", ok = "Anotación borrada")
+
+    // --- barra: mes completo y secuencias ---
+
+    fun fillMonth() = _ui.value.person?.let { p ->
+        local("/api/assignments/fill", JSONObject().put("person_id", p.id).put("year", _ui.value.month.year).put("month", _ui.value.month.monthValue), ok = "Mes rellenado")
+    }
+
+    fun clearMonth() = _ui.value.person?.let { p ->
+        local("/api/assignments/clear", JSONObject().put("person_id", p.id).put("year", _ui.value.month.year).put("month", _ui.value.month.monthValue), ok = "Mes borrado")
+    }
+
+    /** Igual que la web: si la mayoría de códigos son asignaciones (A, B, REL…) usa task_sequence. */
+    fun applySequence(start: LocalDate, text: String) {
+        val p = _ui.value.person ?: return
+        val data = _ui.value.data ?: return
+        val tokens = text.split(Regex("[\\s,]+")).filter { it.isNotBlank() }.map { it.uppercase() }
+        if (tokens.isEmpty()) return toast("Escribe la secuencia, p. ej. M M M L")
+        val abbrs = data.shifts.map { it.abbr.uppercase() }.toSet()
+        val codes = ShifterState.TASK_GROUPS.flatMap { it.third }.toSet()
+        val taskHits = tokens.count { it in codes && it !in abbrs }
+        val path = if (taskHits * 2 > tokens.size) "/api/assignments/task_sequence" else "/api/assignments/sequence"
+        local(path, JSONObject().put("person_id", p.id).put("start_date", start.toString()).put("tokens", JSONArray(tokens)), ok = "Secuencia aplicada")
+    }
+
+    // --- asignaciones de cualquier persona (hoja del día) ---
+
+    fun addAssignment(personId: Int, date: LocalDate, shiftId: Int, task: String, start: String?, end: String?) =
+        local("/api/assignments", JSONObject().put("person_id", personId).put("date", date.toString()).put("shift_id", shiftId)
+            .put("task", task).put("custom_start", start ?: JSONObject.NULL).put("custom_end", end ?: JSONObject.NULL))
+
+    fun updateAssignment(id: Int, shiftId: Int, task: String, start: String?, end: String?, lead: Boolean) =
+        local("/api/assignments/$id", JSONObject().put("shift_id", shiftId).put("task", task)
+            .put("custom_start", start ?: JSONObject.NULL).put("custom_end", end ?: JSONObject.NULL).put("is_lead", lead), method = "PUT")
+
+    fun deleteAssignment(id: Int) = local("/api/assignments/$id", method = "DELETE")
+
+    fun toggleManual(personId: Int, date: LocalDate) = local("/api/manual-changes/toggle", dayBody(personId, date))
+
+    // --- personas, turnos y opciones ---
+
+    fun savePerson(id: Int?, fields: JSONObject) =
+        if (id == null) local("/api/people", fields, ok = "Persona añadida") else local("/api/people/$id", fields, method = "PUT", ok = "Persona guardada")
+
+    fun deletePerson(id: Int) = local("/api/people/$id", method = "DELETE", ok = "Persona eliminada")
+    fun togglePin(id: Int) = local("/api/people/$id/pin", JSONObject())
+
+    fun saveShift(id: Int?, fields: JSONObject) =
+        if (id == null) local("/api/shifts", fields, ok = "Turno añadido") else local("/api/shifts/$id", fields, method = "PUT", ok = "Turno guardado")
+
+    fun deleteShift(id: Int) = local("/api/shifts/$id", method = "DELETE", ok = "Turno eliminado")
+
+    fun saveSettings(values: Map<String, String>) =
+        local("/api/settings", JSONObject(values as Map<*, *>), ok = "Opciones guardadas")
+
+    fun deleteSwap(id: Int) = act("/api/swaps/$id", method = "DELETE", ok = "Cambio eliminado")
+    fun approveSwapException(id: Int) = act("/api/swaps/$id/approve", JSONObject().put("exception", true), ok = "Cambio aprobado (excepción)")
+
+    // --- importar / exportar ---
+
+    suspend fun exportFile(kind: String, target: java.io.File): String? = try {
+        Api(_ui.value.serverUrl).download("/api/export/$kind?name=${java.net.URLEncoder.encode(target.nameWithoutExtension, "UTF-8")}", target)
+        null
+    } catch (e: ApiException) {
+        e.message
+    }
+
+    fun importFile(kind: String, name: String, bytes: ByteArray) {
+        val url = _ui.value.serverUrl
+        viewModelScope.launch {
+            sync()
+            if (!_ui.value.online || outbox.isNotEmpty()) return@launch toast("Importar necesita la PC encendida y todo sincronizado")
+            val err = actLock.withLock {
+                try {
+                    Api(url).upload("/api/import/$kind", name, bytes)
+                    null
+                } catch (e: ApiException) {
+                    e.message
+                }
+            }
+            _ui.update { it.copy(message = err ?: "Datos importados") }
+            sync(force = true)
+        }
+    }
+
+    // --- acciones (en cola; el servidor aplica las reglas y devuelve error si no se puede) ---
+
+    /** Acciones que necesitan la PC (cambios de turno con otra persona): primero se envía la cola local. */
+    private fun act(path: String, body: JSONObject? = null, method: String = "POST", ok: String? = null) {
+        val url = _ui.value.serverUrl
+        if (url.isEmpty()) return
+        viewModelScope.launch {
+            sync()
+            if (!_ui.value.online || outbox.isNotEmpty()) return@launch toast("Esto necesita la PC encendida y todo sincronizado")
+            val err = actLock.withLock {
+                try {
+                    Api(url).send(method, path, body)
+                    null
+                } catch (e: ApiException) {
+                    if (e.offline) _ui.update { it.copy(conn = Conn.Offline) }
+                    e.message
+                }
+            }
+            _ui.update { it.copy(message = err ?: ok ?: it.message) }
+            sync()
+        }
+    }
+
+    private fun dayBody(personId: Int, date: LocalDate) = JSONObject()
+        .put("person_id", personId)
+        .put("date", date.toString())
+        .put("year", date.year)
+        .put("month", date.monthValue)
+
+    /** Igual que la web: tocar el mismo turno otra vez lo quita. shiftId null borra el día. */
+    fun setShift(personId: Int, date: LocalDate, shiftId: Int?) =
+        local("/api/assignments/set", dayBody(personId, date).put("shift_id", shiftId ?: JSONObject.NULL))
+
+    fun setTask(personId: Int, date: LocalDate, task: String) =
+        local("/api/assignments/settask", dayBody(personId, date).put("task", task))
+
+    fun toggleLead(personId: Int, date: LocalDate, group: String) =
+        local("/api/assignments/togglelead", dayBody(personId, date).put("group", group))
+
+    fun toggleHighlight(key: String) = _ui.update { it.copy(highlight = if (key in it.highlight) it.highlight - key else it.highlight + key) }
+
+    /** Guarda el día (número) del pago o la reunión para el mes, como savePayDay/saveMeetDay de la web. */
+    fun saveSpecialDay(base: String, ym: YearMonth, day: String) {
+        val key = "${base}_%04d-%02d".format(ym.year, ym.monthValue)
+        local("/api/settings", JSONObject().put(key, day), ok = if (day.isEmpty()) "Vuelve al día por defecto" else "Guardado")
+    }
+
+    /** Mueve el pago o la reunión del mes de [date] a ese día; reset vuelve al valor por defecto. */
+    fun setSpecialDay(base: String, ym: YearMonth, date: LocalDate?) {
+        val key = "${base}_%04d-%02d".format(ym.year, ym.monthValue)
+        val label = if (base == "pay_day") "Día de pago" else "Reunión"
+        local(
+            "/api/settings",
+            JSONObject().put(key, date?.dayOfMonth?.toString() ?: ""),
+            ok = if (date == null) "$label restablecido" else "$label movido al ${date.dayOfMonth}",
+        )
+    }
+
+    fun approveSwap(id: Int) = act("/api/swaps/$id/approve", JSONObject(), ok = "Cambio aprobado")
+    fun rejectSwap(id: Int) = act("/api/swaps/$id/reject", JSONObject(), ok = "Cambio rechazado")
+}

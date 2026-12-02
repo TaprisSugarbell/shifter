@@ -1,0 +1,951 @@
+package dev.shifter.mobile.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.shifter.mobile.Assignment
+import dev.shifter.mobile.CompareMode
+import dev.shifter.mobile.Conn
+import dev.shifter.mobile.MainViewModel
+import dev.shifter.mobile.Person
+import dev.shifter.mobile.ShifterState
+import dev.shifter.mobile.Tool
+import dev.shifter.mobile.UiState
+import dev.shifter.mobile.appliedBefore
+import dev.shifter.mobile.balanceOn
+import dev.shifter.mobile.balanceUpTo
+import dev.shifter.mobile.fmtSaldo
+import dev.shifter.mobile.saldoPhrase
+import dev.shifter.mobile.hasCustom
+import dev.shifter.mobile.matchScore
+import dev.shifter.mobile.meetingDay
+import dev.shifter.mobile.payDay
+import dev.shifter.mobile.meetingDayConfigured
+import dev.shifter.mobile.payDayConfigured
+import dev.shifter.mobile.turnsUntil
+import dev.shifter.mobile.meetTarget
+import dev.shifter.mobile.payTarget
+import dev.shifter.mobile.summary
+import dev.shifter.mobile.hoursOf
+import kotlinx.coroutines.launch
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlin.math.abs
+
+val PayColor = Color(0xFFF1C40F)
+val MeetColor = Color(0xFFA78BFA)
+
+@Composable
+fun SyncPill(ui: UiState, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val (color, text) = when {
+        ui.syncing -> MaterialTheme.colorScheme.primary to "Sincronizando con la PC…"
+        ui.busy -> p.warn to "${ui.pending} cambio${if (ui.pending != 1) "s" else ""} por enviar a la PC"
+        ui.conn == Conn.Online -> p.ok to "Al día con la PC" + (ui.syncedAt?.let { " · ${formatTime(it)}" } ?: "")
+        ui.conn == Conn.Syncing -> MaterialTheme.colorScheme.primary to "Sincronizando…"
+        else -> p.warn to (ui.syncedAt?.let { "PC no disponible · al día a las ${formatTime(it)}" } ?: "PC no disponible")
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+fun formatTime(millis: Long): String {
+    val t = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault())
+    val today = t.toLocalDate() == LocalDate.now()
+    return if (today) "%02d:%02d".format(t.hour, t.minute) else "%02d/%02d %02d:%02d".format(t.dayOfMonth, t.monthValue, t.hour, t.minute)
+}
+
+@Composable
+fun Avatar(p: Person, sizeDp: Int) {
+    val c = p.color.toColor()
+    Box(Modifier.size(sizeDp.dp).clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
+        Text(p.display.take(1).uppercase(), color = contrastOn(c), fontSize = (sizeDp * 0.45f).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Fila de mes: ‹ Noviembre 2026 › y botón Hoy. Desliza también el calendario para cambiar de mes. */
+@Composable
+fun MonthBar(ui: UiState, vm: MainViewModel, trailing: @Composable () -> Unit = {}) {
+    var picker by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { vm.goMonth(-1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Mes anterior") }
+        Column(
+            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { picker = true }.padding(vertical = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("${monthName(ui.month.month)} ${ui.month.year} ▾", style = MaterialTheme.typography.titleLarge)
+            SyncPill(ui)
+        }
+        IconButton(onClick = { vm.goMonth(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente") }
+        if (ui.month != YearMonth.now()) TextButton(onClick = vm::goToday, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Hoy") }
+        trailing()
+    }
+    if (picker) MonthPicker(ui.month, onPick = { vm.showMonth(it); picker = false }, onDismiss = { picker = false })
+}
+
+/** Selector de mes por año (el desplegable del título en la web). */
+@Composable
+private fun MonthPicker(current: YearMonth, onPick: (YearMonth) -> Unit, onDismiss: () -> Unit) {
+    var year by rememberSaveable { mutableStateOf(current.year) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = { onPick(YearMonth.now()) }) { Text("Hoy") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { year-- }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Año anterior") }
+                Text("$year", Modifier.weight(1f), textAlign = TextAlign.Center)
+                IconButton(onClick = { year++ }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Año siguiente") }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                (1..12).chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { m ->
+                            val ym = YearMonth.of(year, m)
+                            val on = ym == current
+                            Surface(
+                                onClick = { onPick(ym) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    monthName(ym.month).take(3),
+                                    Modifier.padding(vertical = 12.dp),
+                                    textAlign = TextAlign.Center,
+                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+fun CalendarScreen(ui: UiState, vm: MainViewModel) {
+    val data = ui.data
+    val person = ui.person
+    var openDay by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickPerson by rememberSaveable { mutableStateOf(false) }
+    var pickCompare by rememberSaveable { mutableStateOf(false) }
+    val capture = rememberGraphicsLayer()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    Box(Modifier.fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = false, onRefresh = vm::refresh) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (person != null) PersonButton(person, { pickPerson = true }, Modifier.weight(1f))
+                    else Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = {
+                            // imagen con el mismo diseño que la exportación PNG de la web (no una captura de pantalla)
+                            val d = data
+                            val p = person
+                            if (d != null && p != null) scope.launch {
+                                val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                    buildCalendarBitmap(d, ui.month, p.id, ui.compareIds, ui.compareMode)
+                                }
+                                sharePng(context, bmp, calendarFileName(d, ui.month, p.id, ui.compareIds))
+                            }
+                        },
+                        enabled = data != null,
+                    ) { Icon(Icons.Filled.Share, "Exportar imagen") }
+                }
+                Spacer(Modifier.height(4.dp))
+                MonthBar(ui, vm)
+                if (data == null || person == null) {
+                    EmptyState(ui)
+                    return@Column
+                }
+                CompareBar(ui, data, vm, onAdd = { pickCompare = true })
+                Column(Modifier.capturable(capture).padding(vertical = 8.dp)) {
+                    SaldoStrip(data, person, ui.month)
+                    SpecialDaysLine(data, ui, vm)
+                    MonthGrid(ui, data, person.id, onSwipe = vm::goMonth) { d ->
+                        if (!vm.applyTool(d)) openDay = d.toString()
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    SummaryCard(data, person, ui.month)
+                }
+                Spacer(Modifier.height(if (ui.editing) 220.dp else 88.dp))
+            }
+        }
+
+        if (data != null && person != null) {
+            AnimatedVisibility(
+                visible = !ui.editing,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            ) {
+                androidx.compose.material3.FloatingActionButton(onClick = { vm.setEditing(true) }) {
+                    Icon(Icons.Filled.Edit, "Editar con barra rápida")
+                }
+            }
+            AnimatedVisibility(
+                visible = ui.editing,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically { it },
+                exit = slideOutVertically { it },
+            ) {
+                QuickBar(ui, data, vm)
+            }
+        }
+    }
+
+    if (data != null && person != null) {
+        openDay?.let(LocalDate::parse)?.let { day ->
+            DaySheet(day, data, person, ui, vm, onDismiss = { openDay = null })
+        }
+        if (pickPerson) {
+            PersonSheet(data, person.id, ui.recents, multi = false, selected = emptySet(),
+                onPick = { vm.setPerson(it); pickPerson = false }, onClear = {}, onDismiss = { pickPerson = false })
+        }
+        if (pickCompare) {
+            PersonSheet(data, person.id, ui.recents, multi = true, selected = ui.compareIds,
+                onPick = vm::toggleCompare, onClear = vm::clearCompare, onDismiss = { pickCompare = false })
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(ui: UiState) {
+    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (ui.conn == Conn.Syncing) CircularProgressIndicator(Modifier.padding(bottom = 16.dp))
+        Text(
+            if (ui.conn == Conn.Syncing) "Descargando la base de la PC…"
+            else "Aún no hay base en el móvil.\nLa primera vez hay que conectarse a la PC (misma Wi-Fi) para copiarla.",
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Personas con las que se compara + modo Turnos/Libres + leyenda. */
+@Composable
+private fun CompareBar(ui: UiState, data: ShifterState, vm: MainViewModel, onAdd: () -> Unit) {
+    val others = ui.compareIds.mapNotNull(data::person)
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            onClick = onAdd,
+            shape = RoundedCornerShape(50),
+            color = if (others.isEmpty()) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.primaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Text(
+                if (others.isEmpty()) "⇄  Comparar" else "⇄  ${others.size}",
+                Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        if (others.isNotEmpty()) {
+            SingleChoiceSegmentedButtonRow {
+                listOf(CompareMode.Shifts to "Turnos", CompareMode.Free to "Libres").forEachIndexed { i, (mode, label) ->
+                    SegmentedButton(
+                        selected = ui.compareMode == mode,
+                        onClick = { vm.setCompareMode(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(i, 2),
+                        icon = {},
+                    ) { Text(label, fontSize = 12.sp) }
+                }
+            }
+            others.forEach { p ->
+                Surface(
+                    onClick = { vm.toggleCompare(p.id) },
+                    shape = RoundedCornerShape(50),
+                    color = p.color.toColor().copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, p.color.toColor()),
+                ) {
+                    Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(p, 22)
+                        Spacer(Modifier.width(6.dp))
+                        Text(p.display, style = MaterialTheme.typography.labelLarge)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Filled.Close, "Quitar", Modifier.size(14.dp))
+                    }
+                }
+            }
+        }
+    }
+    if (others.isNotEmpty()) {
+        val p = LocalPalette.current
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Legend(p.ok, if (ui.compareMode == CompareMode.Free) "libres juntos" else "mismo turno")
+            Legend(p.warn, if (ui.compareMode == CompareMode.Free) "libre distinto" else "se solapan")
+            Legend(p.danger, "no coinciden")
+        }
+    }
+}
+
+@Composable
+private fun Legend(color: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 14.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(color))
+        Spacer(Modifier.width(5.dp))
+        Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SpecialDaysLine(data: ShifterState, ui: UiState, vm: MainViewModel) {
+    val month = ui.month
+    val pid = ui.person?.id ?: return
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    val pay = data.payTarget(month)
+    val meet = data.meetTarget(month)
+    fun fmt(d: LocalDate) = "${dayName(d.dayOfWeek, short = true).take(3).lowercase()} ${d.dayOfMonth}"
+    // Como las cajas Pago/Reunión de la web: fecha + turnos que faltan; al tocar se abre su ventana
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        fun turns(n: Int) = "Faltan $n turno${if (n != 1) "s" else ""}"
+        if (pay != null) SpecialChip("$", PayColor, "Pago ${fmt(pay.date)}", turns(data.turnsUntil(pid, pay.date)), "pay" in ui.highlight, Modifier.weight(1f)) { open = "pay" }
+        SpecialChip("⚑", MeetColor, "Reunión ${fmt(meet.date)}", turns(data.turnsUntil(pid, meet.date)), "meet" in ui.highlight, Modifier.weight(1f)) { open = "meet" }
+    }
+    open?.let { SpecialSheet(it, data, ui, vm) { open = null } }
+}
+
+@Composable
+private fun SpecialChip(symbol: String, color: Color, title: String, sub: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (on) color.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, if (on) color else MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Badge(symbol, color, 22)
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Ventana de Pago / Reunión de la web: faltan N días · M turnos, día del mes editable, por defecto y resaltar. */
+@Composable
+private fun SpecialSheet(kind: String, data: ShifterState, ui: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
+    val ym = ui.month
+    val pay = kind == "pay"
+    val base = if (pay) "pay_day" else "meeting_day"
+    val monthLower = monthName(ym.month).lowercase()
+    val custom = data.hasCustom(base, ym)
+    val eff = if (pay) data.payDay(ym) else data.meetingDay(ym)
+    val target = if (pay) data.payTarget(ym) else data.meetTarget(ym)
+    var value by rememberSaveable(kind, ym.toString()) {
+        mutableStateOf((if (pay) data.payDayConfigured(ym) else data.meetingDayConfigured(ym)).toString())
+    }
+    val today = LocalDate.now()
+    fun label(d: LocalDate) = "${dayName(d.dayOfWeek)} ${d.dayOfMonth} de ${monthName(d.month).lowercase()}"
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Badge(if (pay) "$" else "⚑", if (pay) PayColor else MeetColor, 32) },
+        title = { Text(if (pay) "Pago" else "Reunión") },
+        text = {
+            Column {
+                val extra = buildList {
+                    if (pay && eff != null && eff.dayOfMonth != minOf(data.payDayConfigured(ym), ym.lengthOfMonth())) add("trasladado por caer en domingo")
+                    if (!pay && !custom && data.meetingDayConfigured(ym) == 0) add("último viernes del mes")
+                    if (custom) add("excepción de este mes")
+                }
+                Text(
+                    (eff?.let(::label) ?: "sin día configurado") + if (extra.isNotEmpty()) " (${extra.joinToString(", ")})" else "",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                if (target != null) {
+                    if (target.rolled) Text(
+                        "${if (pay) "El pago" else "La reunión"} de este mes ya pasó: se cuenta hasta ${if (pay) "el próximo" else "la siguiente"} (${label(target.date)}).",
+                        Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = LocalPalette.current.warn,
+                    )
+                    val days = java.time.temporal.ChronoUnit.DAYS.between(today, target.date).coerceAtLeast(0)
+                    val turns = data.turnsUntil(ui.person?.id ?: -1, target.date)
+                    Text(
+                        "Faltan $days día${if (days != 1L) "s" else ""} · $turns turno${if (turns != 1) "s" else ""}",
+                        Modifier.padding(top = 10.dp), style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text("de ${ui.person?.display ?: ""}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value, { value = it.filter(Char::isDigit).take(2) },
+                    label = { Text("${if (pay) "Día de pago" else "Día de reunión"} de $monthLower") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                )
+                Text(
+                    if (pay) "Solo aplica a $monthLower. Los demás meses usan el día por defecto (${data.setting("pay_day", "22")}). Si cae en domingo se adelanta al viernes."
+                    else "0 = automático (último viernes del mes). Solo aplica a $monthLower.",
+                    Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Resaltar en calendario", Modifier.weight(1f))
+                    Switch(checked = kind in ui.highlight, onCheckedChange = { vm.toggleHighlight(kind) })
+                }
+                if (custom) TextButton(onClick = { vm.saveSpecialDay(base, ym, ""); onDismiss() }, enabled = ui.canEdit) {
+                    Text(if (pay) "Volver al día por defecto" else "Volver al automático")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { vm.saveSpecialDay(base, ym, value); onDismiss() }, enabled = ui.canEdit && value.isNotEmpty() && (value.toIntOrNull() ?: 99) <= 31) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+@Composable
+private fun Badge(symbol: String, color: Color, sizeDp: Int) {
+    Box(Modifier.size(sizeDp.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+        Text(symbol, color = contrastOn(color), fontSize = (sizeDp * 0.6f).sp, fontWeight = FontWeight.Black, lineHeight = (sizeDp * 0.6f).sp)
+    }
+}
+
+@Composable
+fun MonthGrid(ui: UiState, data: ShifterState, personId: Int, onSwipe: (Int) -> Unit, onDay: (LocalDate) -> Unit) {
+    val month = ui.month
+    val first = if (data.firstDayMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
+    val days = remember(month, first) {
+        val start = month.atDay(1)
+        val offset = (start.dayOfWeek.value - first.value + 7) % 7
+        val gridStart = start.minusDays(offset.toLong())
+        val weeks = (offset + month.lengthOfMonth() + 6) / 7
+        (0 until weeks * 7).map { gridStart.plusDays(it.toLong()) }
+    }
+    // pago y reunión de los tres meses visibles
+    val specials = remember(data, month) {
+        listOf(month.minusMonths(1), month, month.plusMonths(1)).flatMap { ym ->
+            listOfNotNull(data.payDay(ym)?.let { it to "pay" }, data.meetingDay(ym) to "meet")
+        }.groupBy({ it.first }, { it.second })
+    }
+    val today = LocalDate.now()
+    // opciones de la web (Opciones → Calendario / Apariencia)
+    val base = LocalPalette.current
+    val palette = base.copy(
+        weekend = data.setting("weekend_border_color").let { if (it.isEmpty()) base.weekend else ShifterState.parseColor(it, 0xFFF1C40F).toColor() },
+        weekendLetter = data.setting("weekend_letter_color").let { if (it.isEmpty()) base.weekendLetter else ShifterState.parseColor(it, 0xFFE74C3C).toColor() },
+    )
+    val showWeekend = data.flag("highlight_weekends")
+    val showAdjacent = data.flag("show_adjacent_days")
+    val showWeekNo = data.flag("show_week_of_month")
+    val showWeekHours = data.flag("show_week_hours")
+    val target = data.setting("weekly_hours_target", "40").toDoubleOrNull() ?: 40.0
+    // días con cambio pendiente de esta persona y días elegidos en "Crear cambio"
+    val pendingSwapDays = remember(data, personId) {
+        data.swaps.filter { it.pending && (it.personA == personId || it.personB == personId) }
+            .flatMap { (it.itemsA + it.itemsB).map { i -> i.date } }.toSet()
+    }
+    val selected = ui.swap?.let { sw -> (sw.mine.map { it.date } + sw.days).toSet() }.orEmpty()
+    // cambios aplicados: lo de antes se dibuja abajo del turno nuevo (como la web)
+    val before = remember(data, personId) { data.appliedBefore(personId) }
+    // "Resaltar en calendario" de Pago / Reunión
+    val highlighted = buildMap {
+        if ("pay" in ui.highlight) data.payDay(month)?.let { put(it.toString(), PayColor) }
+        if ("meet" in ui.highlight) put(data.meetingDay(month).toString(), MeetColor)
+    }
+    var drag by remember { mutableStateOf(0f) }
+    Column(
+        Modifier.padding(horizontal = 10.dp).pointerInput(month) {
+            detectHorizontalDragGestures(
+                onDragStart = { drag = 0f },
+                onDragEnd = { if (abs(drag) > 120) onSwipe(if (drag < 0) 1 else -1) },
+                onHorizontalDrag = { _, dx -> drag += dx },
+            )
+        },
+    ) {
+        val weekCol = showWeekNo || showWeekHours
+        Row {
+            if (weekCol) Spacer(Modifier.width(34.dp))
+            for (i in 0 until 7) {
+                val dow = first.plus(i.toLong())
+                val weekend = dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY
+                Text(
+                    dayName(dow, short = true).take(3).uppercase(),
+                    Modifier.weight(1f).padding(bottom = 6.dp),
+                    textAlign = TextAlign.Center,
+                    style = captionStyle,
+                    color = if (weekend) palette.weekendLetter else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        days.chunked(7).forEachIndexed { wi, week ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (weekCol) {
+                    // como la columna S1/S2 de la web: semana del mes y horas de la persona en esa semana (solo días del mes)
+                    val hours = week.filter { YearMonth.from(it) == month }.sumOf { d -> data.of(personId, d.toString()).sumOf { data.hoursOf(it) } }
+                    Column(Modifier.width(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (showWeekNo) Text("S${wi + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (showWeekHours) Text(
+                            "%.0fh".format(hours),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (hours > target) palette.danger else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                week.forEach { d ->
+                    val key = d.toString()
+                    val inMonth = YearMonth.from(d) == month
+                    if (!inMonth && !showAdjacent) {
+                        Spacer(Modifier.weight(1f).aspectRatio(0.68f))
+                        return@forEach
+                    }
+                    CompositionLocalProvider(LocalPalette provides palette) {
+                        DayCell(
+                            date = d,
+                            inMonth = inMonth,
+                            list = data.of(personId, key),
+                            data = data,
+                            isToday = d == today,
+                            special = specials[d].orEmpty(),
+                            match = if (ui.compareIds.isEmpty()) null else data.matchScore(personId, ui.compareIds, key, ui.compareMode),
+                            weekendBorder = showWeekend,
+                            selected = key in selected,
+                            manual = (personId to key) in data.manualChanges,
+                            pendingSwap = key in pendingSwapDays,
+                            saldo = data.balanceOn(personId, key),
+                            before = before[key].orEmpty(),
+                            highlight = highlighted[key],
+                            modifier = Modifier.weight(1f),
+                            onClick = { onDay(d) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayCell(
+    date: LocalDate,
+    inMonth: Boolean,
+    list: List<Assignment>,
+    data: ShifterState,
+    isToday: Boolean,
+    special: List<String>,
+    match: Int?,
+    weekendBorder: Boolean,
+    selected: Boolean,
+    manual: Boolean,
+    pendingSwap: Boolean,
+    saldo: Int = 0,
+    before: List<dev.shifter.mobile.SwapItem> = emptyList(),
+    highlight: Color? = null,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    val shape = RoundedCornerShape(10.dp)
+    val sorted = list.sortedWith(ShifterState.cellOrder(data))
+    val main = sorted.take(2).mapNotNull { a -> data.shift(a.shiftId)?.let { a to it } }
+    val old = before.take((3 - main.size).coerceAtLeast(1)) // turno de antes de un cambio aplicado, abajo
+    val rows = main.size + old.size
+    val weekend = date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
+    val border = when {
+        highlight != null -> BorderStroke(4.dp, highlight)
+        selected -> BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface)
+        isToday -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        pendingSwap && inMonth -> BorderStroke(2.dp, palette.warn)
+        weekend && inMonth && weekendBorder -> BorderStroke(1.5.dp, palette.weekend.copy(alpha = 0.8f))
+        else -> null
+    }
+    Box(
+        modifier
+            .aspectRatio(0.68f)
+            .alpha(if (inMonth) 1f else 0.42f)
+            .clip(shape)
+            .background(if (main.isEmpty()) palette.cellEmpty else main.first().second.color.toColor())
+            .then(if (border != null) Modifier.border(border, shape) else Modifier)
+            .clickable(onClick = onClick),
+    ) {
+        if (main.isNotEmpty() || old.isNotEmpty()) {
+            // franja superior libre para el número del día, con el color del primer turno
+            Column(Modifier.fillMaxSize().padding(top = 12.dp)) {
+                old.takeIf { main.isEmpty() }?.let { Spacer(Modifier.weight(1f)) }
+                main.forEach { (a, s) ->
+                    val bg = s.color.toColor()
+                    val fg = contrastOn(bg)
+                    Box(Modifier.weight(1f).fillMaxWidth().background(bg), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                s.abbr + if (a.isLead) "▲" else "",
+                                color = fg,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = if (rows == 1) 17.sp else 12.sp,
+                                maxLines = 1,
+                            )
+                            if (a.task.isNotEmpty()) {
+                                Text(
+                                    a.task,
+                                    color = fg,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Clip,
+                                    modifier = Modifier
+                                        .padding(top = 1.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(fg.copy(alpha = 0.18f))
+                                        .padding(horizontal = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                old.forEach { s ->
+                    val bg = s.color.toColor()
+                    Box(Modifier.weight(1f).fillMaxWidth().background(bg), contentAlignment = Alignment.Center) {
+                        Text(s.abbr, color = contrastOn(bg), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+        val numColor = if (main.isNotEmpty()) contrastOn(main.first().second.color.toColor()).copy(alpha = 0.85f)
+        else MaterialTheme.colorScheme.onSurfaceVariant
+        Text("%02d".format(date.dayOfMonth), Modifier.padding(start = 4.dp, top = 2.dp), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = numColor)
+        Row(Modifier.align(Alignment.TopEnd).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+            if ("pay" in special) Badge("$", PayColor, 13)
+            if ("meet" in special) Badge("⚑", MeetColor, 13)
+        }
+        if (manual || pendingSwap) {
+            Row(Modifier.align(Alignment.BottomStart).padding(start = 2.dp, bottom = if (match != null) 6.dp else 2.dp)) {
+                if (manual) Badge("✎", Color(0xFF64748B), 13)
+                if (pendingSwap) Badge("⇄", palette.warn, 13)
+            }
+        }
+        if (saldo != 0 && inMonth) {
+            // horas que deja este día en el saldo (+ se le deben, − debe)
+            Text(
+                fmtSaldo(saldo).replace(" h", "h"),
+                Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = if (match != null) 6.dp else 2.dp)
+                    .clip(RoundedCornerShape(5.dp)).background(if (saldo > 0) Color(0xFF16A34A) else Color(0xFFDC2626))
+                    .padding(horizontal = 3.dp),
+                color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+            )
+        }
+        if (match != null) {
+            val c = when (match) { 3 -> palette.ok; 2 -> palette.warn; else -> palette.danger }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(5.dp).background(c))
+        }
+    }
+}
+
+/** Saldo de horas de la persona al cierre del mes que se ve, con lo que sigue pendiente (como la franja de la web). */
+@Composable
+private fun SaldoStrip(data: ShifterState, person: Person, month: YearMonth) {
+    val info = remember(data, person.id, month) { data.balanceUpTo(person.id, month.plusMonths(1).atDay(1).toString()) }
+    if (info.total == 0 && info.open.isEmpty()) return
+    val palette = LocalPalette.current
+    val c = when { info.total > 0 -> palette.ok; info.total < 0 -> palette.danger; else -> MaterialTheme.colorScheme.outline }
+    Surface(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, c.copy(alpha = 0.6f)),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text("Saldo de horas: ${person.display} ${saldoPhrase(info.total)}", color = c, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+            info.open.forEach { b ->
+                val d = LocalDate.parse(b.date)
+                Text(
+                    "${d.dayOfMonth}/${d.monthValue} ${fmtSaldo(b.minutes)} · ${b.reason.ifEmpty { "Ajuste propio" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryCard(data: ShifterState, person: Person, month: YearMonth) {
+    val s = remember(data, person.id, month) { data.summary(person.id, month) }
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.padding(vertical = 16.dp)) {
+            Stat("Horas", "%.0f".format(s.hours), Modifier.weight(1f))
+            Stat("Trabajados", "${s.worked}", Modifier.weight(1f))
+            Stat("Libres", "${s.off}", Modifier.weight(1f))
+            Stat("Noches", "${s.nights}", Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+fun Stat(label: String, value: String, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleLarge)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DaySheet(date: LocalDate, data: ShifterState, person: Person, ui: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
+    val mine = data.of(person.id, date.toString())
+    val ym = YearMonth.from(date)
+    var editing by rememberSaveable { mutableStateOf<Int?>(null) } // -1 = nueva
+    editing?.let { id ->
+        AssignmentDialog(data, date, data.assignments.firstOrNull { it.id == id }, vm, onDismiss = { editing = null })
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState())) {
+            Text("${dayName(date.dayOfWeek)} ${date.dayOfMonth} de ${monthName(date.month).lowercase()}", style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                Avatar(person, 20)
+                Spacer(Modifier.width(8.dp))
+                Text(person.display, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!ui.online) {
+                Text("Sin PC: se guarda en el móvil y se envía al sincronizar", Modifier.padding(top = 10.dp), color = LocalPalette.current.warn, style = MaterialTheme.typography.labelLarge)
+            }
+
+            SectionTitle("Turno")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                data.pickerShifts.forEach { s ->
+                    val on = mine.any { it.shiftId == s.id }
+                    val bg = s.color.toColor()
+                    Surface(
+                        onClick = { vm.setShift(person.id, date, s.id) },
+                        enabled = ui.canEdit,
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (on) bg else bg.copy(alpha = 0.16f),
+                        border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.onSurface else bg.copy(alpha = 0.5f)),
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(s.abbr, fontWeight = FontWeight.ExtraBold, color = if (on) contrastOn(bg) else MaterialTheme.colorScheme.onSurface)
+                            Text(s.name, fontSize = 10.sp, maxLines = 1, color = if (on) contrastOn(bg).copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            if (mine.isNotEmpty()) {
+                TextButton(onClick = { vm.setShift(person.id, date, null) }, enabled = ui.canEdit, modifier = Modifier.padding(top = 4.dp)) {
+                    Icon(Icons.Filled.Delete, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Borrar el día")
+                }
+            }
+
+            val groups = mine.mapNotNull { data.shift(it.shiftId)?.group }.toSet()
+            val taskGroups = ShifterState.TASK_GROUPS.filter { it.second in groups }
+            if (taskGroups.isNotEmpty()) {
+                SectionTitle("Asignación")
+                taskGroups.forEach { (label, group, codes) ->
+                    val current = mine.firstOrNull { data.shift(it.shiftId)?.group == group }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                        Text(label, Modifier.width(52.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            codes.forEach { code ->
+                                val on = current?.task.equals(code, ignoreCase = true)
+                                FilledTonalButton(
+                                    onClick = { vm.setTask(person.id, date, code) },
+                                    enabled = ui.canEdit,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(34.dp),
+                                    colors = if (on) ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ) else ButtonDefaults.filledTonalButtonColors(),
+                                ) { Text(code) }
+                            }
+                        }
+                    }
+                }
+                val leadGroup = mine.mapNotNull { data.shift(it.shiftId) }.firstOrNull { !it.isOff && it.group in setOf("mañana", "tarde", "noche") }
+                if (leadGroup != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                        Text("Jefe de turno ▲", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Switch(checked = mine.any { it.isLead }, onCheckedChange = { vm.toggleLead(person.id, date, leadGroup.group) }, enabled = ui.canEdit)
+                    }
+                }
+            }
+
+            SectionTitle("Días especiales de ${monthName(date.month).lowercase()}")
+            SpecialRow("$", PayColor, "Día de pago", data.payDay(ym), date, data.hasCustom("pay_day", ym), ui.canEdit,
+                onSet = { vm.setSpecialDay("pay_day", ym, date) }, onReset = { vm.setSpecialDay("pay_day", ym, null) })
+            SpecialRow("⚑", MeetColor, "Reunión", data.meetingDay(ym), date, data.hasCustom("meeting_day", ym), ui.canEdit,
+                onSet = { vm.setSpecialDay("meeting_day", ym, date) }, onReset = { vm.setSpecialDay("meeting_day", ym, null) })
+
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Cambio por excepción", style = MaterialTheme.typography.bodyLarge)
+                    Text("Marca el día como cambiado a mano", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = (person.id to date.toString()) in data.manualChanges, onCheckedChange = { vm.toggleManual(person.id, date) }, enabled = ui.canEdit)
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Equipo este día")
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { editing = -1 }, enabled = ui.canEdit) { Text("+ Añadir") }
+            }
+            TeamDayList(data, date, highlight = person.id, onEdit = if (ui.canEdit) { a -> editing = a.id } else null)
+        }
+    }
+}
+
+@Composable
+private fun SpecialRow(
+    symbol: String, color: Color, label: String, current: LocalDate?, date: LocalDate, custom: Boolean, enabled: Boolean,
+    onSet: () -> Unit, onReset: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Badge(symbol, color, 24)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                (current?.let { "${dayName(it.dayOfWeek)} ${it.dayOfMonth}" } ?: "sin fecha") + if (custom) " · cambiado" else " · por defecto",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (current != date) OutlinedButton(onClick = onSet, enabled = enabled) { Text("Poner aquí") }
+        else if (custom) TextButton(onClick = onReset, enabled = enabled) { Text("Restablecer") }
+        else Text("Este día", style = MaterialTheme.typography.labelLarge, color = color)
+    }
+}
+
+@Composable
+fun SectionTitle(text: String) {
+    Text(text.uppercase(), Modifier.padding(top = 20.dp, bottom = 10.dp), style = captionStyle, color = MaterialTheme.colorScheme.primary)
+}
+
+/** Personas del día agrupadas por turno (lo usan la hoja de día y la pestaña Equipo). */
+@Composable
+fun TeamDayList(data: ShifterState, date: LocalDate, highlight: Int? = null, onEdit: ((Assignment) -> Unit)? = null) {
+    val rows = remember(data, date) {
+        data.on(date.toString())
+            .mapNotNull { a -> data.shift(a.shiftId)?.let { s -> data.person(a.personId)?.let { p -> Triple(a, s, p) } } }
+            .sortedWith(compareBy({ it.second.isOff }, { ShifterState.GROUP_ORDER[it.second.group] ?: 9 }, { it.third.display.lowercase() }))
+    }
+    if (rows.isEmpty()) {
+        Text("Nadie tiene turno asignado.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    var lastGroup: String? = null
+    rows.forEach { (a, s, p) ->
+        if (s.name != lastGroup) {
+            if (lastGroup != null) HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(s.color.toColor()))
+                Spacer(Modifier.width(8.dp))
+                Text(s.name, style = MaterialTheme.typography.labelLarge)
+                s.hours?.let { Text("  $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            lastGroup = s.name
+        }
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .then(if (onEdit != null) Modifier.clickable { onEdit(a) } else Modifier)
+                .padding(start = 18.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Avatar(p, 26)
+            Spacer(Modifier.width(10.dp))
+            Text(p.display + if (a.isLead) "  ▲" else "", Modifier.weight(1f), fontWeight = if (p.id == highlight) FontWeight.Bold else FontWeight.Normal)
+            if (a.task.isNotEmpty()) {
+                Text(
+                    a.task,
+                    Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+    }
+}

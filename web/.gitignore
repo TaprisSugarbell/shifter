@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+data/*.db
+data/*.db-*
+data/bot_state.json
+data/backup-*/
+*.stackdump

@@ -1,0 +1,10 @@
+﻿# Finales de línea iguales en laptop y PC (evita diffs falsos y scripts rotos)
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+gradlew text eol=lf
+*.jar binary
+*.png binary
+*.webp binary
+*.apk binary
+*.db binary

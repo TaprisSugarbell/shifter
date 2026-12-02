@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- calendario con tres franjas de turno -->
+    <path android:fillColor="#FFE8EAED" android:pathData="M34,36h40a6,6 0,0 1,6 6v28a6,6 0,0 1,-6 6h-40a6,6 0,0 1,-6 -6v-28a6,6 0,0 1,6 -6z"/>
+    <path android:fillColor="#FF4DA3FF" android:pathData="M28,42a6,6 0,0 1,6 -6h40a6,6 0,0 1,6 6v4h-52z"/>
+    <path android:fillColor="#FFF6A92B" android:pathData="M34,52h11v8h-11z"/>
+    <path android:fillColor="#FFE8753A" android:pathData="M49,52h11v8h-11z"/>
+    <path android:fillColor="#FF7B6CF0" android:pathData="M64,52h10v8h-10z"/>
+    <path android:fillColor="#FF9AA0A6" android:pathData="M34,64h11v6h-11z"/>
+    <path android:fillColor="#FF7B6CF0" android:pathData="M49,64h11v6h-11z"/>
+</vector>

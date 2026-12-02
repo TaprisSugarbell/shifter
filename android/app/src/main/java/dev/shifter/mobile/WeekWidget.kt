@@ -1,0 +1,169 @@
+package dev.shifter.mobile
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.view.View
+import android.widget.RemoteViews
+import dev.shifter.mobile.ui.dayName
+import org.json.JSONArray
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlin.concurrent.thread
+
+/** Perfil que muestra cada widget (se elige al añadirlo y con ⚙). */
+object WidgetPrefs {
+    private fun prefs(c: Context) = c.getSharedPreferences("shifter_widgets", Context.MODE_PRIVATE)
+    fun person(c: Context, widgetId: Int): Int? = prefs(c).getInt("person_$widgetId", -1).takeIf { it >= 0 }
+    fun setPerson(c: Context, widgetId: Int, personId: Int) = prefs(c).edit().putInt("person_$widgetId", personId).apply()
+    fun clear(c: Context, widgetId: Int) = prefs(c).edit().remove("person_$widgetId").apply()
+}
+
+/** La misma base que ve la app: la última copia de la PC + los cambios del móvil aún no enviados. */
+object WidgetData {
+    fun load(c: Context): ShifterState? {
+        val store = Store(c)
+        var st = store.loadBase()?.let { runCatching { ShifterState.parse(it) }.getOrNull() } ?: return null
+        val ops = store.loadOutbox()?.let { t ->
+            runCatching { JSONArray(t).let { a -> (0 until a.length()).map { Op.fromJson(a.getJSONObject(it)) } } }.getOrNull()
+        }.orEmpty()
+        for (op in ops) st = runCatching { Engine.run(st, op.method, op.path, op.body).first }.getOrElse { st }
+        return st
+    }
+}
+
+/** Widget "Semana": de lunes (o domingo, según la web) al último día de la semana actual, con hoy resaltado. */
+class WeekWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
+        val pending = goAsync()
+        thread {
+            try { update(context, manager, appWidgetIds) } finally { pending.finish() }
+        }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { WidgetPrefs.clear(context, it) }
+    }
+
+    companion object {
+        private val DAY_IDS = listOf(R.id.d0, R.id.d1, R.id.d2, R.id.d3, R.id.d4, R.id.d5, R.id.d6)
+        private val NAME_IDS = listOf(R.id.d0_name, R.id.d1_name, R.id.d2_name, R.id.d3_name, R.id.d4_name, R.id.d5_name, R.id.d6_name)
+        private val NUM_IDS = listOf(R.id.d0_num, R.id.d1_num, R.id.d2_num, R.id.d3_num, R.id.d4_num, R.id.d5_num, R.id.d6_num)
+        private val S1_IDS = listOf(R.id.d0_s1, R.id.d1_s1, R.id.d2_s1, R.id.d3_s1, R.id.d4_s1, R.id.d5_s1, R.id.d6_s1)
+        private val S2_IDS = listOf(R.id.d0_s2, R.id.d1_s2, R.id.d2_s2, R.id.d3_s2, R.id.d4_s2, R.id.d5_s2, R.id.d6_s2)
+        private const val MUTED = 0xFF9AA0A8.toInt()
+        private const val FG = 0xFFE8EAED.toInt()
+        private const val ACCENT = 0xFF4DA3FF.toInt()
+
+        /** Redibuja todos los widgets (la app lo llama al cambiar la base). */
+        fun refreshAll(context: Context) {
+            val app = context.applicationContext
+            val manager = AppWidgetManager.getInstance(app)
+            val ids = manager.getAppWidgetIds(ComponentName(app, WeekWidget::class.java))
+            if (ids.isNotEmpty()) thread { update(app, manager, ids) }
+        }
+
+        fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
+            val data = runCatching { WidgetData.load(context) }.getOrNull()
+            ids.forEach { id -> manager.updateAppWidget(id, build(context, data, id)) }
+        }
+
+        private fun contrast(color: Int): Int {
+            val r = (color shr 16) and 0xFF; val g = (color shr 8) and 0xFF; val b = color and 0xFF
+            return if ((0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6) 0xFF1A1A1A.toInt() else 0xFFFFFFFF.toInt()
+        }
+
+        private fun build(context: Context, data: ShifterState?, widgetId: Int): RemoteViews {
+            val v = RemoteViews(context.packageName, R.layout.widget_week)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            v.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, widgetId, open, flags))
+            val config = Intent(context, WidgetConfigActivity::class.java)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                .setData(Uri.parse("shifter://widget/$widgetId")) // un PendingIntent distinto por widget
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            v.setOnClickPendingIntent(R.id.w_config, PendingIntent.getActivity(context, widgetId, config, flags))
+
+            val person = WidgetPrefs.person(context, widgetId)?.let { data?.person(it) }
+            if (data == null || person == null) {
+                v.setTextViewText(R.id.w_title, "Shifter")
+                v.setTextViewText(R.id.w_sub, "")
+                v.setViewVisibility(R.id.w_week, View.GONE)
+                v.setViewVisibility(R.id.w_empty, View.VISIBLE)
+                v.setTextViewText(
+                    R.id.w_empty,
+                    if (data == null) "Abre Shifter y sincroniza con la PC" else "Toca ⚙ para elegir el perfil",
+                )
+                return v
+            }
+            v.setViewVisibility(R.id.w_week, View.VISIBLE)
+            v.setViewVisibility(R.id.w_empty, View.GONE)
+
+            val today = LocalDate.now()
+            val first = if (data.firstDayMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
+            val start = today.minusDays(((today.dayOfWeek.value - first.value + 7) % 7).toLong())
+            val end = start.plusDays(6)
+            fun mon(d: LocalDate) = d.month.getDisplayName(TextStyle.SHORT, Locale("es")).trimEnd('.')
+            v.setTextViewText(R.id.w_title, person.display)
+            v.setTextViewText(
+                R.id.w_sub,
+                if (start.month == end.month) "${start.dayOfMonth}–${end.dayOfMonth} ${mon(end)}"
+                else "${start.dayOfMonth} ${mon(start)} – ${end.dayOfMonth} ${mon(end)}",
+            )
+
+            val before = data.appliedBefore(person.id) // cambio aplicado: el turno de antes va abajo
+            for (i in 0 until 7) {
+                val date = start.plusDays(i.toLong())
+                val isToday = date == today
+                v.setInt(DAY_IDS[i], "setBackgroundResource", if (isToday) R.drawable.widget_today else R.drawable.widget_day)
+                v.setTextViewText(NAME_IDS[i], dayName(date.dayOfWeek, short = true).take(3).uppercase().trimEnd('.'))
+                v.setTextColor(NAME_IDS[i], if (isToday) ACCENT else MUTED)
+                v.setTextViewText(NUM_IDS[i], date.dayOfMonth.toString())
+                v.setTextColor(NUM_IDS[i], if (isToday) ACCENT else FG)
+
+                val list = data.of(person.id, date.toString())
+                    .filter { data.shift(it.shiftId) != null }
+                    .sortedWith(ShifterState.cellOrder(data))
+                    .take(2)
+                val blocks = listOf(S1_IDS[i], S2_IDS[i])
+                val old = before[date.toString()]?.firstOrNull()
+                blocks.forEachIndexed { k, id ->
+                    val a = list.getOrNull(k)
+                    if (a == null && k == 1 && old != null && list.isNotEmpty()) {
+                        val oc = old.color.toInt()
+                        v.setViewVisibility(id, View.VISIBLE)
+                        v.setTextViewText(id, old.abbr)
+                        v.setInt(id, "setBackgroundColor", oc)
+                        v.setTextColor(id, contrast(oc))
+                        return@forEachIndexed
+                    }
+                    if (a == null) {
+                        if (k == 0) {
+                            v.setTextViewText(id, "·")
+                            v.setTextColor(id, MUTED)
+                            v.setInt(id, "setBackgroundColor", 0)
+                            v.setViewVisibility(id, View.VISIBLE)
+                        } else {
+                            v.setViewVisibility(id, View.GONE)
+                        }
+                        return@forEachIndexed
+                    }
+                    val s = data.shift(a.shiftId)!!
+                    val color = s.color.toInt()
+                    val task = a.task.trim()
+                    v.setViewVisibility(id, View.VISIBLE)
+                    v.setTextViewText(id, if (task.isEmpty()) s.abbr + if (a.isLead) "▲" else "" else "${s.abbr}${if (a.isLead) "▲" else ""}\n$task")
+                    v.setInt(id, "setBackgroundColor", color)
+                    v.setTextColor(id, contrast(color))
+                }
+            }
+            return v
+        }
+    }
+}

@@ -1,0 +1,475 @@
+package dev.shifter.mobile.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.shifter.mobile.MainViewModel
+import dev.shifter.mobile.ShifterState
+import dev.shifter.mobile.SwapItem
+import dev.shifter.mobile.Tool
+import dev.shifter.mobile.UiState
+import dev.shifter.mobile.fmtSaldo
+import dev.shifter.mobile.ownAdjustDelta
+import dev.shifter.mobile.saldoPhrase
+import java.time.LocalDate
+
+/** Barra de edición rápida (como la de la web). Se abre con el lápiz y se cierra con ▼. */
+@Composable
+fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var confirm by rememberSaveable { mutableStateOf<String?>(null) }
+    var sequence by rememberSaveable { mutableStateOf(false) }
+    val person = ui.person
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        shadowElevation = 12.dp,
+        tonalElevation = 3.dp,
+    ) {
+        if (ui.tool == Tool.Swap && ui.swap != null) {
+            SwapPanel(ui, data, vm)
+            return@Surface
+        }
+        Column(Modifier.padding(top = 6.dp, bottom = 10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { vm.setEditing(false) }) { Icon(Icons.Filled.KeyboardArrowDown, "Cerrar edición") }
+                SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                    listOf("Turnos", "Asignac.", "Más").forEachIndexed { i, label ->
+                        SegmentedButton(
+                            selected = tab == i,
+                            onClick = { tab = i; vm.pickTool(null) },
+                            shape = SegmentedButtonDefaults.itemShape(i, 3),
+                            icon = {},
+                        ) { Text(label, fontSize = 13.sp, maxLines = 1) }
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+            }
+            Text(
+                when (val t = ui.tool) {
+                    null -> if (tab == 2) "Acciones para ${person?.display ?: ""} en ${monthName(ui.month.month).lowercase()}"
+                    else "Elige una herramienta y toca los días · ${person?.display ?: ""}"
+                    Tool.Clear -> "Toca los días que quieres borrar"
+                    Tool.Lead -> "Toca un día para marcar o quitar jefe de turno"
+                    Tool.Manual -> "Toca días para poner/quitar la marca ✎ (no cambia turnos ni horas)"
+                    Tool.Swap -> ""
+                    is Tool.ShiftTool -> "Toca días para poner ${data.shift(t.shiftId)?.name ?: ""} (otra vez = quitar)"
+                    is Tool.TaskTool -> "Toca días para poner la asignación ${t.code}"
+                },
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (ui.tool == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (tab) {
+                    0 -> {
+                        ToolChip("Borrar", null, ui.tool == Tool.Clear, outline = MaterialTheme.colorScheme.error) { vm.pickTool(Tool.Clear) }
+                        data.pickerShifts.forEach { s ->
+                            ToolChip(s.abbr, s.color.toColor(), ui.tool == Tool.ShiftTool(s.id)) { vm.pickTool(Tool.ShiftTool(s.id)) }
+                        }
+                    }
+                    1 -> {
+                        ToolChip("Jefe ▲", null, ui.tool == Tool.Lead) { vm.pickTool(Tool.Lead) }
+                        ShifterState.TASK_GROUPS.forEach { (_, group, codes) ->
+                            val color = data.shifts.firstOrNull { it.group == group }?.color?.toColor()
+                            codes.forEach { code -> ToolChip(code, color, ui.tool == Tool.TaskTool(code)) { vm.pickTool(Tool.TaskTool(code)) } }
+                        }
+                    }
+                    else -> {
+                        ActionChip("Crear cambio", ui.tool == Tool.Swap) { vm.pickTool(Tool.Swap) }
+                        ActionChip("Marcar día ✎", ui.tool == Tool.Manual) { vm.pickTool(Tool.Manual) }
+                        ActionChip("Secuencia…", false) { sequence = true }
+                        ActionChip("Rellenar mes", false) { confirm = "fill" }
+                        ActionChip("Borrar mes", false, danger = true) { confirm = "clear" }
+                    }
+                }
+            }
+        }
+    }
+
+    confirm?.let { what ->
+        ConfirmDialog(
+            title = if (what == "fill") "Rellenar mes" else "Borrar mes",
+            text = if (what == "fill") "Los días vacíos de ${person?.display} se ponen en Libre y el día siguiente a cada Noche en Descanso."
+            else "Se borran todas las asignaciones de ${person?.display} en ${monthName(ui.month.month).lowercase()}. No se puede deshacer.",
+            confirmText = if (what == "fill") "Rellenar" else "Borrar",
+            danger = what == "clear",
+            onConfirm = { if (what == "fill") vm.fillMonth() else vm.clearMonth(); confirm = null },
+            onDismiss = { confirm = null },
+        )
+    }
+    if (sequence) SequenceDialog(ui, vm) { sequence = false }
+}
+
+@Composable
+private fun ToolChip(label: String, color: Color?, selected: Boolean, outline: Color? = null, onClick: () -> Unit) {
+    val bg = color ?: MaterialTheme.colorScheme.surfaceContainer
+    val fg = if (color != null) contrastOn(color) else (outline ?: MaterialTheme.colorScheme.onSurface)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        border = BorderStroke(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.onSurface else (outline ?: Color.Transparent)),
+        modifier = Modifier.height(52.dp).padding(top = if (selected) 0.dp else 6.dp),
+    ) {
+        Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+            Text(label, color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        }
+    }
+}
+
+@Composable
+private fun ActionChip(label: String, selected: Boolean, danger: Boolean = false, onClick: () -> Unit) {
+    val c = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) c.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected || danger) c else MaterialTheme.colorScheme.outline),
+        modifier = Modifier.height(46.dp),
+    ) {
+        Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+            Text(label, fontWeight = FontWeight.SemiBold, color = if (danger) c else MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+fun ConfirmDialog(title: String, text: String, confirmText: String, danger: Boolean = false, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(confirmText, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+/** "Secuencia desde": M M M L … (o asignaciones A B REL …) a partir de una fecha. */
+@Composable
+private fun SequenceDialog(ui: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
+    var start by rememberSaveable { mutableStateOf(ui.month.atDay(1).toString()) }
+    var text by rememberSaveable { mutableStateOf("") }
+    val date = runCatching { LocalDate.parse(start) }.getOrNull()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Secuencia") },
+        text = {
+            Column {
+                Text(
+                    "Turnos (M T N L D…) o asignaciones (A B REL J…) separados por espacios, desde la fecha. Sigue hasta fin de mes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(start, { start = it }, label = { Text("Desde (AAAA-MM-DD)") }, singleLine = true,
+                    isError = date == null, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+                OutlinedTextField(text, { text = it }, label = { Text("Secuencia") }, placeholder = { Text("M M M L L N D") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { date?.let { vm.applySequence(it, text); onDismiss() } }, enabled = date != null && text.isNotBlank()) { Text("Aplicar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+/** Panel "Cambio de turno": tus turnos ↔ los de otra persona, con búsqueda de sugerencias. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SwapPanel(ui: UiState, data: ShifterState, vm: MainViewModel) {
+    val sw = ui.swap ?: return
+    var pickB by rememberSaveable { mutableStateOf(false) }
+    val person = ui.person ?: return
+    Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Cambio de turno", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { vm.pickTool(null) }) { Text("Cancelar") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(sw.past, { v -> vm.swapSet { it.copy(past = v) } })
+            Text("Modo pasado", style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.width(12.dp))
+            Checkbox(sw.noReceiver, { v -> vm.swapSet { it.copy(noReceiver = v, mine = emptyList(), dayShifts = emptyMap(), suggestions = null) } })
+            Text("Solo yo", style = MaterialTheme.typography.bodyMedium)
+        }
+        if (sw.noReceiver) {
+            Text(
+                "Mueve, añade o quita tus turnos: elige el turno que queda y toca el día (p. ej. M y toca el 2, L y toca el 3). Si suma o resta horas queda en el saldo.",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                data.pickerShifts.filter { it.group in setOf("mañana", "tarde", "noche", "libre", "descanso") }.forEach { s ->
+                    val on = sw.newShiftId == s.id
+                    val bg = s.color.toColor()
+                    Surface(
+                        onClick = { vm.swapSet { it.copy(newShiftId = s.id) } },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (on) bg else bg.copy(alpha = 0.18f),
+                        border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.onSurface else bg),
+                    ) { Text(s.abbr, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontWeight = FontWeight.Bold, color = if (on) contrastOn(bg) else MaterialTheme.colorScheme.onSurface) }
+                }
+            }
+            Text(
+                "Días: " + sw.dayShifts.toSortedMap().entries.joinToString { (d, sid) -> "${LocalDate.parse(d).dayOfMonth} ${data.shift(sid)?.abbr ?: "?"}" }.ifEmpty { "—" },
+                Modifier.padding(vertical = 6.dp),
+            )
+            if (sw.dayShifts.isNotEmpty()) {
+                val delta = data.ownAdjustDelta(person.id, sw.dayShifts)
+                val palette = LocalPalette.current
+                Text(
+                    if (delta == 0) "Saldo: 0 h (mismas horas)" else "Saldo: ${fmtSaldo(delta)} · ${person.display} ${saldoPhrase(delta)}",
+                    color = when { delta > 0 -> palette.ok; delta < 0 -> palette.danger; else -> MaterialTheme.colorScheme.onSurfaceVariant },
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            ReasonField(sw.reason) { r -> vm.swapSet { it.copy(reason = r) } }
+            Button(onClick = { vm.swapPropose() }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), enabled = sw.dayShifts.isNotEmpty()) {
+                Text("Registrar ajuste")
+            }
+            return@Column
+        }
+        Text("1. Toca tus turnos en el calendario", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Pills(sw.mine.mapNotNull { a -> data.shift(a.shiftId)?.let { SwapItem(a.date, it.abbr, it.color, it.name) } })
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+            Text("2. Con: ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val b = sw.personB?.let(data::person)
+            OutlinedButton(onClick = { pickB = true }) { Text(b?.display ?: "Cualquiera") }
+            if (b != null) TextButton(onClick = { vm.swapSet { it.copy(personB = null, theirs = emptyList()) } }) { Text("Quitar") }
+            Spacer(Modifier.weight(1f))
+            Button(onClick = vm::swapSearch, enabled = sw.mine.isNotEmpty() && !sw.searching) { Text("Buscar cambios") }
+        }
+        // turnos de la otra persona (±7 días) para elegir a mano
+        sw.personB?.let { b ->
+            val near = sw.mine.flatMap { a -> (-7..7).map { LocalDate.parse(a.date).plusDays(it.toLong()).toString() } }.toSet()
+            val theirs = data.assignments.filter { it.personId == b && it.date in near && data.shift(it.shiftId)?.let { s -> !s.isOff && s.group != "asueto" } == true }
+                .sortedBy { it.date }
+            if (theirs.isNotEmpty()) {
+                Text("Sus turnos cercanos (toca para elegir):", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    theirs.forEach { a ->
+                        val s = data.shift(a.shiftId)!!
+                        val on = a.id in sw.theirs
+                        val bg = s.color.toColor()
+                        Surface(
+                            onClick = { vm.swapSet { d -> d.copy(theirs = if (on) d.theirs - a.id else d.theirs + a.id) } },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (on) bg else bg.copy(alpha = 0.18f),
+                            border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.onSurface else bg),
+                        ) {
+                            Text("${s.abbr} ${LocalDate.parse(a.date).dayOfMonth}", Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                fontWeight = FontWeight.Bold, color = if (on) contrastOn(bg) else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+                if (sw.theirs.isNotEmpty()) {
+                    Button(onClick = { vm.swapPropose() }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Proponer cambio") }
+                }
+            }
+        }
+        ReasonField(sw.reason) { r -> vm.swapSet { it.copy(reason = r) } }
+        if (sw.searching) Row(Modifier.padding(12.dp)) { CircularProgressIndicator() }
+        sw.suggestions?.forEach { sug ->
+            val p = data.person(sug.personId) ?: return@forEach
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+                Avatar(p, 22)
+                Spacer(Modifier.width(8.dp))
+                Text(p.display, style = MaterialTheme.typography.titleSmall)
+            }
+            sug.combos.forEach { c ->
+                Surface(
+                    onClick = { vm.swapPropose(sug.personId, c.ids, c.option) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                ) {
+                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Pills(c.items)
+                            val extra = listOfNotNull("%.0f h".format(c.hours), c.note.ifEmpty { null }, "⚠ 24 h seguidas".takeIf { c.warn24 })
+                            Text(extra.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        Text("Proponer", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+    }
+    if (pickB) {
+        PersonSheet(data, person.id, ui.recents, multi = false, selected = emptySet(),
+            onPick = { id -> vm.swapSet { it.copy(personB = id, theirs = emptyList(), suggestions = null) }; pickB = false },
+            onClear = {}, onDismiss = { pickB = false }, title = "Cambiar con…")
+    }
+}
+
+@Composable
+private fun ReasonField(value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value, { onChange(it.take(300)) },
+        label = { Text("Justificación (sale en Cambios)") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Pills(items: List<SwapItem>) {
+    if (items.isEmpty()) {
+        Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        items.forEach {
+            val bg = it.color.toColor()
+            val d = runCatching { LocalDate.parse(it.date) }.getOrNull()
+            Text(
+                "${it.abbr} ${d?.let { x -> "${x.dayOfMonth}/${x.monthValue}" } ?: it.date}",
+                Modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
+                color = contrastOn(bg),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/** Editar o crear una asignación de cualquier persona (popover del día en la web). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AssignmentDialog(
+    data: ShifterState,
+    date: LocalDate,
+    existing: dev.shifter.mobile.Assignment?,
+    vm: MainViewModel,
+    onDismiss: () -> Unit,
+) {
+    var personId by rememberSaveable { mutableStateOf(existing?.personId) }
+    var shiftId by rememberSaveable { mutableStateOf(existing?.shiftId ?: data.pickerShifts.firstOrNull()?.id) }
+    var task by rememberSaveable { mutableStateOf(existing?.task.orEmpty()) }
+    var start by rememberSaveable { mutableStateOf(existing?.customStart.orEmpty()) }
+    var end by rememberSaveable { mutableStateOf(existing?.customEnd.orEmpty()) }
+    var lead by rememberSaveable { mutableStateOf(existing?.isLead ?: false) }
+    var pick by rememberSaveable { mutableStateOf(false) }
+    var askDelete by rememberSaveable { mutableStateOf(false) }
+    val timeOk = { t: String -> t.isEmpty() || Regex("^([01][0-9]|2[0-3]):[0-5][0-9]$").matches(t) }
+    val shift = shiftId?.let(data::shift)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) "Añadir al ${date.dayOfMonth}/${date.monthValue}" else "Editar asignación") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val p = personId?.let(data::person)
+                if (existing == null) {
+                    OutlinedButton(onClick = { pick = true }, modifier = Modifier.fillMaxWidth()) { Text(p?.display ?: "Elegir persona") }
+                } else if (p != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) { Avatar(p, 24); Spacer(Modifier.width(8.dp)); Text(p.display, fontWeight = FontWeight.Bold) }
+                }
+                Text("Turno", Modifier.padding(top = 12.dp, bottom = 6.dp), style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    data.pickerShifts.forEach { s ->
+                        val on = shiftId == s.id
+                        val bg = s.color.toColor()
+                        Surface(
+                            onClick = { shiftId = s.id },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (on) bg else bg.copy(alpha = 0.18f),
+                            border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.onSurface else bg),
+                        ) { Text(s.abbr, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontWeight = FontWeight.Bold, color = if (on) contrastOn(bg) else MaterialTheme.colorScheme.onSurface) }
+                    }
+                }
+                OutlinedTextField(task, { task = it.uppercase().take(6) }, label = { Text("Asignación (A, B, REL…)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    OutlinedTextField(start, { start = it.take(5) }, label = { Text("Inicio") }, placeholder = { Text(shift?.start ?: "HH:MM") },
+                        singleLine = true, isError = !timeOk(start), modifier = Modifier.weight(1f))
+                    OutlinedTextField(end, { end = it.take(5) }, label = { Text("Fin") }, placeholder = { Text(shift?.end ?: "HH:MM") },
+                        singleLine = true, isError = !timeOk(end), modifier = Modifier.weight(1f))
+                }
+                Text("Vacío = horario del turno", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (existing != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                        Checkbox(lead, { lead = it })
+                        Text("Jefe de turno ▲")
+                    }
+                    TextButton(onClick = { askDelete = true }) { Text("Eliminar asignación", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = personId != null && shiftId != null && timeOk(start) && timeOk(end),
+                onClick = {
+                    val s = shiftId!!
+                    if (existing == null) vm.addAssignment(personId!!, date, s, task.trim(), start.ifEmpty { null }, end.ifEmpty { null })
+                    else vm.updateAssignment(existing.id, s, task.trim(), start.ifEmpty { null }, end.ifEmpty { null }, lead)
+                    onDismiss()
+                },
+            ) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+    if (pick) {
+        PersonSheet(data, null, emptyList(), multi = false, selected = emptySet(),
+            onPick = { personId = it; pick = false }, onClear = {}, onDismiss = { pick = false }, title = "¿Quién?")
+    }
+    if (askDelete && existing != null) {
+        ConfirmDialog("Eliminar", "Se elimina esta asignación del día.", "Eliminar", danger = true,
+            onConfirm = { vm.deleteAssignment(existing.id); askDelete = false; onDismiss() }, onDismiss = { askDelete = false })
+    }
+}

@@ -1,0 +1,237 @@
+package dev.shifter.mobile
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Person(
+    val id: Int,
+    val name: String,
+    val nick: String,
+    val emoji: String,
+    val color: Long,
+    val isPrimary: Boolean,
+    val pinned: Boolean,
+    val pinOrder: Int,
+    val profile: Map<String, String> = emptyMap(),
+) {
+    val display: String get() = nick.trim().ifEmpty { name }
+}
+
+data class Shift(
+    val id: Int,
+    val name: String,
+    val abbr: String,
+    val color: Long,
+    val start: String?,
+    val end: String?,
+    val isOff: Boolean,
+    val group: String,
+    val sortOrder: Int,
+) {
+    val hours: String? get() = if (start != null && end != null && group != "asueto") "$start–$end" else null
+}
+
+data class Assignment(
+    val id: Int,
+    val personId: Int,
+    val date: String,
+    val shiftId: Int,
+    val task: String,
+    val customStart: String?,
+    val customEnd: String?,
+    val isLead: Boolean,
+)
+
+data class SwapItem(val date: String, val abbr: String, val color: Long, val shiftName: String)
+
+data class Swap(
+    val id: Int,
+    val personA: Int,
+    val personB: Int,
+    val status: String,
+    val note: String,
+    val createdAt: String,
+    val exception: Boolean,
+    val itemsA: List<SwapItem>,
+    val itemsB: List<SwapItem>,
+    /** Justificación escrita al crear el cambio. */
+    val reason: String = "",
+    /** Saldo de horas que dejó (ajuste propio): + se le deben, − debe. */
+    val minutes: Int = 0,
+    /** Ajuste propio: lo que había antes en esos días. */
+    val prev: List<SwapItem> = emptyList(),
+) {
+    val pending: Boolean get() = status == "pendiente"
+    val hasReceiver: Boolean get() = personA != personB
+}
+
+/** Anotación del saldo de horas: + se le deben horas a la persona, − la persona debe. */
+data class BalanceEntry(
+    val id: Int,
+    val personId: Int,
+    val date: String,
+    val minutes: Int,
+    val reason: String,
+    val swapId: Int?,
+)
+
+data class ShifterState(
+    val people: List<Person>,
+    val shifts: List<Shift>,
+    val assignments: List<Assignment>,
+    val swaps: List<Swap>,
+    val firstDayMonday: Boolean,
+    val settings: Map<String, String> = emptyMap(),
+    val manualChanges: Set<Pair<Int, String>> = emptySet(),
+    val balance: List<BalanceEntry> = emptyList(),
+) {
+    private val shiftById = shifts.associateBy { it.id }
+    private val byPersonDate = assignments.groupBy { it.personId to it.date }
+    private val byDate = assignments.groupBy { it.date }
+
+    fun shift(id: Int): Shift? = shiftById[id]
+    fun person(id: Int): Person? = people.firstOrNull { it.id == id }
+    fun of(personId: Int, date: String): List<Assignment> = byPersonDate[personId to date].orEmpty()
+    fun on(date: String): List<Assignment> = byDate[date].orEmpty()
+    val primary: Person? get() = people.firstOrNull { it.isPrimary } ?: people.firstOrNull()
+
+    /** Orden de los turnos en la barra: el mismo que usa la web. */
+    val pickerShifts: List<Shift>
+        get() = shifts.sortedWith(compareBy({ GROUP_ORDER[it.group] ?: 9 }, { it.sortOrder }))
+
+    fun setting(key: String, default: String = "") = settings[key]?.takeIf { it.isNotEmpty() } ?: default
+    fun flag(key: String, default: Boolean = true) = settings[key]?.let { it == "1" } ?: default
+
+    companion object {
+        /** Campos de ficha de cada persona (tabla users del servidor). */
+        val PROFILE_FIELDS = listOf("phone", "email", "telegram", "employee_no", "hired_on", "notes")
+
+        val GROUP_ORDER = mapOf(
+            "mañana" to 0, "noche" to 1, "tarde" to 2, "asueto" to 3, "libre" to 4,
+            "descanso" to 5, "incapacidad" to 6, "vacacion" to 7, "notrabajado" to 8,
+        )
+
+        /** Asignaciones por grupo de turno (igual que TASK_GROUPS_UI de la web). */
+        val TASK_GROUPS = listOf(
+            Triple("Día", "mañana", listOf("A", "B", "E", "F", "G", "H")),
+            Triple("Extra", "mañana", listOf("MT", "PR", "FG", "CE", "HD", "CD")),
+            Triple("Tarde", "tarde", listOf("REL")),
+            Triple("Noche", "noche", listOf("J", "K", "I")),
+        )
+
+        /** Orden de los bloques de una celda: como la web, asueto/incapacidad/permiso abajo (el NT queda encima del asueto). */
+        fun cellOrder(data: ShifterState): Comparator<Assignment> = compareBy(
+            { data.shift(it.shiftId)?.group in setOf("asueto", "incapacidad", "permiso") },
+            { data.shift(it.shiftId)?.isOff == true },
+            { GROUP_ORDER[data.shift(it.shiftId)?.group] ?: 9 },
+        )
+
+        fun parse(text: String): ShifterState = parse(JSONObject(text))
+
+        fun parse(o: JSONObject): ShifterState {
+            val settings = o.optJSONObject("settings")
+            return ShifterState(
+                people = o.optJSONArray("people").objects().map {
+                    Person(
+                        id = it.getInt("id"),
+                        name = it.optString("name"),
+                        nick = it.optString("nick"),
+                        emoji = it.optString("emoji"),
+                        color = parseColor(it.optString("color"), 0xFF4DA3FF),
+                        isPrimary = it.optInt("is_primary") == 1,
+                        pinned = it.optInt("pinned") == 1,
+                        pinOrder = it.optInt("pin_order"),
+                        profile = PROFILE_FIELDS.associateWith { f -> it.optString(f) },
+                    )
+                },
+                shifts = o.optJSONArray("shifts").objects().map {
+                    Shift(
+                        id = it.getInt("id"),
+                        name = it.optString("name"),
+                        abbr = it.optString("abbr"),
+                        color = parseColor(it.optString("color"), 0xFF888888),
+                        start = it.optStringOrNull("start_time"),
+                        end = it.optStringOrNull("end_time"),
+                        isOff = it.optInt("is_off") == 1,
+                        group = it.optString("shift_group"),
+                        sortOrder = it.optInt("sort_order"),
+                    )
+                },
+                assignments = o.optJSONArray("assignments").objects().map {
+                    Assignment(
+                        id = it.getInt("id"),
+                        personId = it.getInt("person_id"),
+                        date = it.optString("date"),
+                        shiftId = it.getInt("shift_id"),
+                        task = it.optString("task"),
+                        customStart = it.optStringOrNull("custom_start"),
+                        customEnd = it.optStringOrNull("custom_end"),
+                        isLead = it.optInt("is_lead") == 1,
+                    )
+                },
+                swaps = o.optJSONArray("swaps").objects().map { sw ->
+                    val details = sw.optJSONObject("details")
+                    fun item(j: JSONObject) = SwapItem(
+                        date = j.optString("date"),
+                        abbr = j.optString("abbr"),
+                        color = parseColor(j.optString("color"), 0xFF888888),
+                        shiftName = j.optString("shift_name").ifEmpty { j.optString("name") },
+                    )
+                    fun items(key: String) = details?.optJSONArray(key).objects().map(::item)
+                    val own = sw.optInt("person_a") == sw.optInt("person_b")
+                    // ajuste propio: lo que quedó está en "targets" (los ids nuevos pueden no resolverse)
+                    val targets = sw.optJSONArray("targets").objects().map(::item)
+                    Swap(
+                        id = sw.getInt("id"),
+                        personA = sw.optInt("person_a"),
+                        personB = sw.optInt("person_b"),
+                        status = sw.optString("status"),
+                        note = sw.optString("note"),
+                        createdAt = sw.optString("created_at"),
+                        exception = sw.optInt("exception") == 1,
+                        itemsA = if (own && targets.isNotEmpty()) targets else items("a"),
+                        itemsB = items("b"),
+                        reason = sw.optString("reason"),
+                        minutes = sw.optInt("minutes"),
+                        prev = sw.optJSONArray("prev").objects().map(::item),
+                    )
+                },
+                balance = o.optJSONArray("balance").objects().map {
+                    BalanceEntry(
+                        id = it.getInt("id"),
+                        personId = it.optInt("person_id"),
+                        date = it.optString("date"),
+                        minutes = it.optInt("minutes"),
+                        reason = it.optString("reason"),
+                        swapId = if (it.isNull("swap_id")) null else it.optInt("swap_id"),
+                    )
+                },
+                firstDayMonday = settings?.optString("first_day", "monday") != "sunday",
+                manualChanges = o.optJSONArray("manual_changes").objects().map { it.optInt("person_id") to it.optString("date") }.toSet(),
+                settings = settings?.let { st -> st.keys().asSequence().associateWith { st.optString(it) } }.orEmpty(),
+            )
+        }
+
+        /** Quita datos que no deben quedarse guardados en el móvil (token del bot). */
+        fun sanitize(text: String): String {
+            val o = JSONObject(text)
+            o.optJSONObject("settings")?.remove("telegram_bot_token")
+            return o.toString()
+        }
+
+        fun parseColor(hex: String, fallback: Long): Long {
+            val h = hex.trim().removePrefix("#")
+            return when (h.length) {
+                6 -> h.toLongOrNull(16)?.let { 0xFF000000 or it } ?: fallback
+                3 -> h.map { "$it$it" }.joinToString("").toLongOrNull(16)?.let { 0xFF000000 or it } ?: fallback
+                else -> fallback
+            }
+        }
+    }
+}
+
+private fun JSONArray?.objects(): List<JSONObject> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+private fun JSONObject.optStringOrNull(key: String): String? =
+    if (isNull(key)) null else optString(key).ifEmpty { null }
