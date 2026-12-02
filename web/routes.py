@@ -39,10 +39,13 @@ ALLOWED_SETTINGS = {
     "swap_overlay_letters",
     "swap_highlight_cells",
     "telegram_bot_token",
+    "utc_clock",
+    "utc_offset",
 }
 
 TASK_GROUPS = {
-    "mañana": ["A", "B", "E", "F", "G", "H", "MT", "PR", "FG", "CE", "HD", "CD"],
+    # CAP = capacitación: de día, no obligatoria y la pueden tener varias personas
+    "mañana": ["A", "B", "E", "F", "G", "H", "MT", "PR", "FG", "CE", "HD", "CD", "CAP"],
     "tarde": ["REL"],
     "noche": ["I", "J", "K"],
 }
@@ -92,6 +95,13 @@ def night_day_conflict(conn, person_id, date, shift_group):
         ).fetchone():
             return "No se puede colocar: al día siguiente hay Mañana (sumaría 24h)"
     return None
+
+
+def set_setting(conn, key, value):
+    """Guarda una opción. Sin «INSERT … ON CONFLICT DO UPDATE»: ese ON CONFLICT anula el «OR REPLACE» de los
+    triggers de sincronización (stamps) y la segunda vez que cambiaba una opción daba UNIQUE constraint failed."""
+    if not conn.execute("UPDATE settings SET value = ? WHERE key = ?", (str(value), key)).rowcount:
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, ?)", (key, str(value)))
 
 
 def shift_minutes(conn, shift_id):
@@ -244,11 +254,8 @@ def update_settings():
         for key, value in data.items():
             if key not in ALLOWED_SETTINGS and not re.match(r"^(pay_day|meeting_day)_\d{4}-\d{2}$", key):
                 continue
-            conn.execute(
-                "INSERT INTO settings (key, value) VALUES (?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (key, str(value)),
-            )
+            set_setting(conn, key, value)
+
         conn.commit()
         return jsonify(dump_state(conn))
     finally:
@@ -298,12 +305,9 @@ def update_shift(shift_id):
         row = conn.execute("SELECT * FROM shifts WHERE id = ?", (shift_id,)).fetchone()
         if not row:
             return jsonify({"error": "Turno no encontrado"}), 404
-        conn.execute(
-            "UPDATE shifts SET name = ?, abbr = ?, color = ?, start_time = ?, end_time = ?, is_off = ? "
-            "WHERE id = ?",
-            (payload["name"], payload["abbr"] or payload["name"][0].upper(), payload["color"],
-             payload["start_time"], payload["end_time"], payload["is_off"], shift_id),
-        )
+        # Solo se cambia el nombre: letra, color, horario y tipo se quedan, y todas sus asignaciones
+        # siguen siendo el mismo turno (mismo id).
+        conn.execute("UPDATE shifts SET name = ? WHERE id = ?", (payload["name"], shift_id))
         conn.commit()
         return jsonify(dump_state(conn))
     finally:
@@ -312,13 +316,8 @@ def update_shift(shift_id):
 
 @api.delete("/api/shifts/<int:shift_id>")
 def delete_shift(shift_id):
-    conn = get_db()
-    try:
-        conn.execute("DELETE FROM shifts WHERE id = ?", (shift_id,))
-        conn.commit()
-        return jsonify(dump_state(conn))
-    finally:
-        conn.close()
+    # Borrar un turno borraría todos sus días de todas las personas: no se permite, solo renombrarlo.
+    return jsonify({"error": "Los turnos no se pueden borrar: solo se puede cambiar su nombre"}), 400
 
 
 def person_payload(data):
@@ -430,6 +429,11 @@ def update_person(person_id):
 def delete_person(person_id):
     conn = get_db()
     try:
+        # sus cambios de turno se conservan (son también de la otra persona): queda su nombre en el cambio
+        row = conn.execute("SELECT name FROM people WHERE id = ?", (person_id,)).fetchone()
+        if row:
+            conn.execute("UPDATE swaps SET name_a = ? WHERE person_a = ?", (row["name"], person_id))
+            conn.execute("UPDATE swaps SET name_b = ? WHERE person_b = ?", (row["name"], person_id))
         conn.execute("DELETE FROM people WHERE id = ?", (person_id,))
         conn.commit()
         return jsonify(dump_state(conn))
@@ -1019,7 +1023,8 @@ def create_swap():
 
             def capture_prev(pdate):
                 for row in conn.execute(
-                    "SELECT s.id AS sid, s.name, s.abbr, s.color, s.shift_group FROM assignments a "
+                    "SELECT s.id AS sid, s.name, s.abbr, s.color, s.shift_group, s.is_off, s.start_time, s.end_time, "
+                    "a.custom_start, a.custom_end FROM assignments a "
                     "JOIN shifts s ON s.id = a.shift_id WHERE a.person_id = ? AND a.date = ? "
                     "AND s.shift_group NOT IN ('asueto', 'incapacidad', 'permiso')",
                     (person_a, pdate),
@@ -1031,6 +1036,8 @@ def create_swap():
                         "name": row["name"],
                         "abbr": row["abbr"],
                         "color": row["color"],
+                        # horas reales de lo que había (respeta un horario escrito a mano, p. ej. 07–19)
+                        "minutes": 0 if row["is_off"] or row["shift_group"] == "notrabajado" else row_hours(row),
                     })
 
             new_ids = []
@@ -1076,9 +1083,30 @@ def create_swap():
                     "abbr": drows["abbr"] if drows else "D",
                     "color": drows["color"] if drows else "#7b8794",
                 })
+            # Ajustes propios anteriores de esta persona sobre estos días: se funden en este. Así «lo de antes» es lo
+            # que había de verdad antes del primero y el saldo no cuenta dos veces (antes daba −8 h en vez de 0).
+            new_dates = {t["date"] for t in targets}
+            merged_reasons = []
+            for old in conn.execute(
+                "SELECT * FROM swaps WHERE person_a = ? AND person_b = ? ORDER BY id", (person_a, person_a)
+            ).fetchall():
+                o_targets = json.loads(old["targets"] or "[]")
+                o_prev = json.loads(old["prev"] or "[]")
+                o_dates = {t.get("date") for t in o_targets if t.get("date")} | {p.get("date") for p in o_prev if p.get("date")}
+                if not (o_dates & new_dates):
+                    continue
+                prev_list[:] = [p for p in prev_list if p["date"] not in o_dates] + o_prev
+                targets.extend(t for t in o_targets if t.get("date") not in new_dates)
+                new_ids.extend(json.loads(old["ids_a"] or "[]"))
+                new_dates |= o_dates
+                if old["reason"]:
+                    merged_reasons.append(old["reason"])
+                conn.execute("DELETE FROM swaps WHERE id = ?", (old["id"],))
+            if merged_reasons:
+                reason = "; ".join(merged_reasons + ([reason] if reason else []))[:300]
             # saldo: horas que quedan − horas que había (Noche 16 h = 2 Mañanas). + se le deben, − debe
             delta_minutes = sum(shift_minutes(conn, t["shift_id"]) for t in targets) - sum(
-                shift_minutes(conn, t["shift_id"]) for t in prev_list
+                p["minutes"] if "minutes" in p else shift_minutes(conn, p["shift_id"]) for p in prev_list
             )
             chosen = {"ids_a": new_ids, "ids_b": [], "note": "Ajuste propio (sin otra persona)", "option": "", "targets": targets, "prev": prev_list}
             my_dates = {r["date"] for r in rows_a}
@@ -1540,6 +1568,16 @@ def undo_own_adjust(conn, row):
         return
     person = row["person_a"]
     for day in {t.get("date") for t in targets if t.get("date")}:
+        # si ese día se cambió a mano después del ajuste, se respeta lo nuevo (no se pisa)
+        now = {
+            r["shift_id"] for r in conn.execute(
+                "SELECT shift_id FROM assignments WHERE person_id = ? AND date = ? "
+                "AND shift_id NOT IN (SELECT id FROM shifts WHERE shift_group IN ('asueto', 'incapacidad', 'permiso'))",
+                (person, day),
+            )
+        }
+        if now != {t.get("shift_id") for t in targets if t.get("date") == day}:
+            continue
         conn.execute(
             "DELETE FROM assignments WHERE person_id = ? AND date = ? "
             "AND shift_id NOT IN (SELECT id FROM shifts WHERE shift_group IN ('asueto', 'incapacidad', 'permiso'))",
@@ -1982,7 +2020,8 @@ def _export_name(fallback):
 def export_json():
     conn = get_db()
     try:
-        payload = {"version": 1, **dump_state(conn)}
+        # copia completa: también el historial de cambios de turno (antes solo iban los pendientes)
+        payload = {"version": 1, **dump_state(conn, all_swaps=True)}
     finally:
         conn.close()
     body = json.dumps(payload, ensure_ascii=False, indent=2)
@@ -1990,6 +2029,77 @@ def export_json():
         body,
         mimetype="application/json",
         headers={"Content-Disposition": f"attachment; filename=shifter_{_export_name('export')}.json"},
+    )
+
+
+# --- Plan de una persona (.shifter): se comparte para usar la app sin PC ---
+# Solo lleva lo de esa persona: su nombre y color, los turnos, sus días, sus cambios (con el nombre de la otra
+# persona del cambio), su saldo de horas y las opciones del calendario. No van apodos, emojis, fichas,
+# el token del bot ni los planes de los demás.
+PLAN_FORMAT = "shifter-plan"
+PLAN_SETTINGS = {
+    "first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "weekly_hours_target",
+    "weekend_border_color", "weekend_letter_color", "pay_day", "meeting_day", "show_adjacent_days", "export_tasks",
+}
+
+
+def build_plan(conn, person_id):
+    person = conn.execute("SELECT id, name, color FROM people WHERE id = ?", (person_id,)).fetchone()
+    if not person:
+        return None
+    full = dump_state(conn, all_swaps=True)
+    names = {p["id"]: p["name"] for p in full["people"]}
+    swaps = []
+    for sw in full["swaps"]:
+        if person_id not in (sw["person_a"], sw["person_b"]):
+            continue
+        sw = dict(sw)
+        other = sw["person_b"] if sw["person_a"] == person_id else sw["person_a"]
+        sw["other_name"] = names.get(other, "") if other != person_id else ""
+        swaps.append(sw)
+    # asuetos: son de todo el equipo; van todos aunque a esta persona le falte alguno
+    asueto_ids = {s["id"] for s in full["shifts"] if s.get("shift_group") == "asueto"}
+    mine = {a["date"] for a in full["assignments"] if a["person_id"] == person_id and a["shift_id"] in asueto_ids}
+    missing_asuetos = []
+    if asueto_ids:
+        aid = min(asueto_ids)
+        for i, day in enumerate(sorted({a["date"] for a in full["assignments"] if a["shift_id"] in asueto_ids} - mine)):
+            missing_asuetos.append({"id": -(i + 1), "person_id": person_id, "date": day, "shift_id": aid, "task": "",
+                                    "custom_start": None, "custom_end": None, "is_lead": 0})
+    return {
+        "format": PLAN_FORMAT,
+        "version": 1,
+        "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "person_id": person_id,
+        "settings": {
+            k: v for k, v in full["settings"].items()
+            if k in PLAN_SETTINGS or re.match(r"^(pay_day|meeting_day)_\d{4}-\d{2}$", k)
+        },
+        "shifts": full["shifts"],
+        "people": [{"id": person["id"], "name": person["name"], "color": person["color"], "is_primary": 1}],
+        "assignments": [a for a in full["assignments"] if a["person_id"] == person_id] + missing_asuetos,
+        "swaps": swaps,
+        "manual_changes": [m for m in full["manual_changes"] if m["person_id"] == person_id],
+        "balance": [b for b in full["balance"] if b["person_id"] == person_id],
+    }
+
+
+@api.get("/api/export/plan")
+def export_plan():
+    person_id = request.args.get("person_id", type=int)
+    conn = get_db()
+    try:
+        plan = build_plan(conn, person_id) if person_id else None
+    finally:
+        conn.close()
+    if not plan:
+        return jsonify({"error": "Persona no encontrada"}), 404
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", plan["people"][0]["name"]).strip("_") or "plan"
+    body = json.dumps(plan, ensure_ascii=False, separators=(",", ":"))
+    return Response(
+        body,
+        mimetype="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename=plan_{safe}_{date.today().isoformat()}.shifter"},
     )
 
 
@@ -2022,7 +2132,27 @@ def export_csv():
 
 @api.get("/api/export/sqlite")
 def export_sqlite():
-    return send_file(DB_PATH, as_attachment=True, download_name=f"shifter_{_export_name('backup')}.db")
+    # copia sin el token del bot de Telegram: quien la reciba no puede controlar el bot
+    fd, tmp_path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    src = sqlite3.connect(DB_PATH)
+    dst = sqlite3.connect(tmp_path)
+    try:
+        src.backup(dst)
+        dst.execute("UPDATE settings SET value = '' WHERE key = 'telegram_bot_token'")
+        dst.commit()
+        dst.execute("VACUUM")  # que el token borrado no quede en páginas libres del archivo
+    finally:
+        dst.close()
+        src.close()
+    with open(tmp_path, "rb") as f:
+        data = f.read()
+    os.remove(tmp_path)
+    return Response(
+        data,
+        mimetype="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename=shifter_{_export_name('backup')}.db"},
+    )
 
 
 @api.post("/api/import/json")
@@ -2071,22 +2201,34 @@ def import_json():
                  assignment.get("custom_start"), assignment.get("custom_end"),
                  1 if assignment.get("is_lead") else 0),
             )
-        # el saldo se conserva como anotaciones sueltas (los cambios no se importan)
+        # cambios de turno y saldo: se restauran con sus ids (las asignaciones conservan los suyos)
+        conn.execute("DELETE FROM swaps")
         conn.execute("DELETE FROM balance")
+        swap_ids = set()
+        for sw in data.get("swaps") or []:
+            if not isinstance(sw, dict) or not sw.get("person_a") or not sw.get("person_b"):
+                continue
+            conn.execute(
+                "INSERT INTO swaps (id, person_a, person_b, ids_a, ids_b, status, created_at, exception, note, option, "
+                "targets, prev, reason, minutes) VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now', 'localtime')), ?, ?, ?, ?, ?, ?, ?)",
+                (sw.get("id"), sw["person_a"], sw["person_b"], json.dumps(sw.get("ids_a") or []), json.dumps(sw.get("ids_b") or []),
+                 sw.get("status") or "pendiente", sw.get("created_at"), 1 if sw.get("exception") else 0, sw.get("note") or "",
+                 sw.get("option") or "", json.dumps(sw.get("targets") or []), json.dumps(sw.get("prev") or []),
+                 str(sw.get("reason") or "")[:300], int(sw.get("minutes") or 0)),
+            )
+            swap_ids.add(sw.get("id"))
         for b in data.get("balance") or []:
             if isinstance(b, dict) and b.get("person_id") and b.get("date") and b.get("minutes"):
                 conn.execute(
-                    "INSERT INTO balance (person_id, date, minutes, reason) VALUES (?, ?, ?, ?)",
-                    (b["person_id"], b["date"], int(b["minutes"]), str(b.get("reason") or "")[:300]),
+                    "INSERT INTO balance (person_id, date, minutes, reason, swap_id) VALUES (?, ?, ?, ?, ?)",
+                    (b["person_id"], b["date"], int(b["minutes"]), str(b.get("reason") or "")[:300],
+                     b.get("swap_id") if b.get("swap_id") in swap_ids else None),
                 )
         if data.get("settings"):
             for key, value in data["settings"].items():
                 if key in ALLOWED_SETTINGS:
-                    conn.execute(
-                        "INSERT INTO settings (key, value) VALUES (?, ?) "
-                        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        (key, str(value)),
-                    )
+                    set_setting(conn, key, value)
+
         conn.commit()
         return jsonify(dump_state(conn))
     except sqlite3.Error:

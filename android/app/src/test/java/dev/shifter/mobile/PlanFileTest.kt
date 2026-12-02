@@ -1,0 +1,109 @@
+package dev.shifter.mobile
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlanFileTest {
+    private val base = """
+    {"settings": {"first_day": "monday", "telegram_bot_token": "TOKEN_SECRETO", "pay_day": "22"},
+     "people": [
+       {"id": 1, "name": "Javier", "nick": "Yo", "emoji": "🦄", "color": "#4da3ff", "is_primary": 1, "phone": "555"},
+       {"id": 2, "name": "Angela", "nick": "Angelita", "emoji": "🌸", "color": "#f472b6"}],
+     "shifts": [
+       {"id": 1, "name": "Mañana", "abbr": "M", "color": "#a0649c", "start_time": "07:00", "end_time": "15:00", "is_off": 0, "shift_group": "mañana"},
+       {"id": 4, "name": "Libre", "abbr": "L", "color": "#67ad85", "is_off": 1, "shift_group": "libre"}],
+     "assignments": [
+       {"id": 1, "person_id": 2, "date": "2026-12-02", "shift_id": 1},
+       {"id": 2, "person_id": 1, "date": "2026-12-02", "shift_id": 4}],
+     "swaps": [
+       {"id": 7, "person_a": 2, "person_b": 1, "status": "aprobado", "details": {"a": [], "b": []}},
+       {"id": 8, "person_a": 1, "person_b": 1, "status": "aprobado", "details": {"a": [], "b": []}}],
+     "balance": [
+       {"id": 1, "person_id": 2, "date": "2026-12-01", "minutes": 480, "reason": "noche", "swap_id": null},
+       {"id": 2, "person_id": 1, "date": "2026-11-25", "minutes": 480, "reason": "extra", "swap_id": null}]}
+    """.trimIndent()
+
+    @Test fun exportOnlyCarriesThatPerson() {
+        val st = ShifterState.parse(base)
+        val text = PlanFile.export(base, st, 2)
+        listOf("TOKEN_SECRETO", "Angelita", "🌸", "🦄", "Yo\"", "555", "\"nick\"", "\"extra\"", "2026-12-02\",\"shift_id\":4").forEach {
+            assertFalse("no debe llevar $it", text.contains(it))
+        }
+        val offer = PlanFile.read(text)
+        assertEquals(2, offer.personId)
+        assertEquals("Angela", offer.name)
+        assertEquals(1, offer.days)
+        assertEquals(1, offer.swaps) // el cambio de Javier consigo mismo no va
+        val plan = ShifterState.parse(JSONObject(text))
+        assertEquals(listOf(2), plan.people.map { it.id })
+        assertTrue(plan.people.single().isPrimary)
+        assertEquals("Javier", plan.swaps.single().otherName) // la otra persona del cambio, solo el nombre
+        assertEquals(listOf(480), plan.balance.map { it.minutes })
+        assertEquals("22", plan.settings["pay_day"])
+    }
+
+    private val withAsueto = base
+        .replace("""{"id": 4, "name": "Libre"""", """{"id": 6, "name": "Asueto", "abbr": "A", "color": "#00e1ff", "is_off": 1, "shift_group": "asueto"},
+       {"id": 4, "name": "Libre"""")
+        .replace("""{"id": 2, "person_id": 1, "date": "2026-12-02", "shift_id": 4}""",
+            """{"id": 2, "person_id": 1, "date": "2026-12-02", "shift_id": 4}, {"id": 3, "person_id": 1, "date": "2026-12-25", "shift_id": 6}""")
+
+    @Test fun exportCarriesTeamAsuetos() {
+        // el 25/12 solo lo tiene Javier, pero el asueto es de todos: va en el plan de Angela
+        val st = ShifterState.parse(withAsueto)
+        val plan = ShifterState.parse(JSONObject(PlanFile.export(withAsueto, st, 2)))
+        assertEquals(listOf("2026-12-25"), plan.assignments.filter { plan.shift(it.shiftId)?.group == "asueto" }.map { it.date })
+    }
+
+    @Test fun addingPlanKeepsEverythingElse() {
+        val plan = PlanFile.export(withAsueto, ShifterState.parse(withAsueto), 2)
+        // móvil de otra persona: solo «Yo», con una Mañana suya
+        val mine = JSONObject(PlanFile.emptyBase()).apply {
+            getJSONArray("assignments").put(JSONObject().put("id", 1).put("person_id", 1).put("date", "2026-12-03").put("shift_id", 1).put("task", ""))
+        }.toString()
+        val (text, pid) = PlanFile.addPlan(mine, plan)
+        val st = ShifterState.parse(text)
+        assertEquals(listOf("Yo", "Angela"), st.people.map { it.name })
+        assertEquals(1, st.of(1, "2026-12-03").size) // lo de «Yo» sigue
+        assertEquals("M", st.shift(st.of(pid, "2026-12-02").single().shiftId)?.abbr) // turno emparejado por letra
+        assertEquals(10, st.shifts.size) // no duplica turnos
+        // el asueto del plan se pone a todo el equipo
+        assertEquals("asueto", st.shift(st.of(1, "2026-12-25").single().shiftId)?.group)
+        assertEquals(1, st.swaps.size)
+        assertEquals(480, st.balanceUpTo(pid).total)
+        assertTrue(st.swaps.single().let { it.personA == pid && it.otherName == "Javier" })
+
+        // volver a abrir un plan de Angela la actualiza, no la duplica
+        val (again, pid2) = PlanFile.addPlan(text, plan)
+        val st2 = ShifterState.parse(again)
+        assertEquals(pid, pid2)
+        assertEquals(2, st2.people.size)
+        assertEquals(1, st2.of(pid, "2026-12-02").size)
+        assertEquals(1, st2.swaps.size)
+        assertEquals(480, st2.balanceUpTo(pid).total)
+        assertTrue(PlanFile.isPristine(ShifterState.parse(PlanFile.emptyBase())))
+        assertFalse(PlanFile.isPristine(st2))
+    }
+
+    @Test fun rejectsOtherFiles() {
+        listOf("hola", "{}", """{"format":"otro"}""", """{"format":"shifter-plan","version":9}""").forEach {
+            try {
+                PlanFile.read(it); throw AssertionError("debió rechazar $it")
+            } catch (e: IllegalArgumentException) { /* ok */ }
+        }
+    }
+
+    @Test fun standaloneEditsKeepSwapsAndBalance() {
+        val st = ShifterState.parse(base)
+        val (after, _) = Engine.run(st, "POST", "/api/assignments/set",
+            JSONObject().put("person_id", 2).put("date", "2026-12-03").put("shift_id", 4))
+        val merged = ShifterState.parse(PlanFile.merge(base, after))
+        assertEquals(4, merged.of(2, "2026-12-03").single().shiftId)
+        assertEquals(2, merged.swaps.size)
+        assertEquals(2, merged.balance.size)
+        assertEquals("Yo", merged.person(1)?.nick) // la base propia del móvil no pierde nada
+    }
+}

@@ -64,6 +64,7 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
     var sequence by rememberSaveable { mutableStateOf(false) }
+    var taskGroup by rememberSaveable { mutableStateOf<String?>(null) } // Asignac.: turno elegido (mañana/noche)
     val person = ui.person
     Surface(
         Modifier.fillMaxWidth(),
@@ -83,7 +84,7 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                     listOf("Turnos", "Asignac.", "Más").forEachIndexed { i, label ->
                         SegmentedButton(
                             selected = tab == i,
-                            onClick = { tab = i; vm.pickTool(null) },
+                            onClick = { tab = i; taskGroup = null; vm.pickTool(null) },
                             shape = SegmentedButtonDefaults.itemShape(i, 3),
                             icon = {},
                         ) { Text(label, fontSize = 13.sp, maxLines = 1) }
@@ -93,8 +94,12 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
             }
             Text(
                 when (val t = ui.tool) {
-                    null -> if (tab == 2) "Acciones para ${person?.display ?: ""} en ${monthName(ui.month.month).lowercase()}"
-                    else "Elige una herramienta y toca los días · ${person?.display ?: ""}"
+                    null -> when {
+                        tab == 2 -> "Acciones para ${person?.display ?: ""} en ${monthName(ui.month.month).lowercase()}"
+                        tab == 1 && taskGroup != null -> "Elige la asignación de ${if (taskGroup == "noche") "Noche" else "Mañana"} y toca los días"
+                        tab == 1 -> "Elige Jefe o el turno para ver sus asignaciones · ${person?.display ?: ""}"
+                        else -> "Elige una herramienta y toca los días · ${person?.display ?: ""}"
+                    }
                     Tool.Clear -> "Toca los días que quieres borrar"
                     Tool.Lead -> "Toca un día para marcar o quitar jefe de turno"
                     Tool.Manual -> "Toca días para poner/quitar la marca ✎ (no cambia turnos ni horas)"
@@ -120,10 +125,23 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                         }
                     }
                     1 -> {
-                        ToolChip("Jefe ▲", null, ui.tool == Tool.Lead) { vm.pickTool(Tool.Lead) }
-                        ShifterState.TASK_GROUPS.forEach { (_, group, codes) ->
-                            val color = data.shifts.firstOrNull { it.group == group }?.color?.toColor()
-                            codes.forEach { code -> ToolChip(code, color, ui.tool == Tool.TaskTool(code)) { vm.pickTool(Tool.TaskTool(code)) } }
+                        // primero el turno (Mañana, Tarde, Noche) y al tocarlo sus asignaciones; Tarde es siempre REL
+                        val current = (ui.tool as? Tool.TaskTool)?.code?.let { c -> ShifterState.TASK_GROUPS.firstOrNull { c in it.third }?.second }
+                        val group = taskGroup ?: current
+                        if (group == null) {
+                            ToolChip("Jefe ▲", null, ui.tool == Tool.Lead) { vm.pickTool(Tool.Lead) }
+                            listOf("mañana" to "Mañana", "tarde" to "Tarde", "noche" to "Noche").forEach { (g, label) ->
+                                val color = data.shifts.firstOrNull { it.group == g && !it.isOff }?.color?.toColor()
+                                ToolChip(label, color, false) {
+                                    if (g == "tarde") vm.pickTool(Tool.TaskTool("REL")) else taskGroup = g
+                                }
+                            }
+                        } else {
+                            ToolChip("‹", null, false) { taskGroup = null; vm.pickTool(null) }
+                            val color = data.shifts.firstOrNull { it.group == group && !it.isOff }?.color?.toColor()
+                            ShifterState.TASK_GROUPS.filter { it.second == group }.flatMap { it.third }.forEach { code ->
+                                ToolChip(code, color, ui.tool == Tool.TaskTool(code)) { vm.pickTool(Tool.TaskTool(code)) }
+                            }
                         }
                     }
                     else -> {

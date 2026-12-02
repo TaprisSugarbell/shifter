@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vista previa del widget en la lista de widgets del launcher (datos de ejemplo) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:orientation="horizontal"
+    android:paddingLeft="8dp" android:paddingTop="6dp" android:paddingRight="8dp" android:paddingBottom="8dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_marginLeft="2dp" android:layout_marginRight="2dp" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:paddingTop="2dp" android:paddingBottom="2dp" android:textSize="11sp" android:text="L 1"
+                android:textColor="#9AA0A8" />
+            <TextView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+                android:layout_marginTop="3dp" android:background="@drawable/widget_pill" android:backgroundTint="#efab6b"
+                android:gravity="center" android:text="N" android:textColor="#1A1A1A" android:textSize="14sp" android:textStyle="bold" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_marginLeft="2dp" android:layout_marginRight="2dp" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:paddingTop="2dp" android:paddingBottom="2dp" android:textSize="11sp" android:text="M 2"
+                android:textColor="#9AA0A8" />
+            <TextView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+                android:layout_marginTop="3dp" android:background="@drawable/widget_pill" android:backgroundTint="#184677"
+                android:gravity="center" android:text="D" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_marginLeft="2dp" android:layout_marginRight="2dp" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:paddingTop="2dp" android:paddingBottom="2dp" android:textSize="11sp" android:text="X 3"
+                android:background="@drawable/widget_today"
+                android:textColor="#FFFFFF" />
+            <TextView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+                android:layout_marginTop="3dp" android:background="@drawable/widget_pill" android:backgroundTint="#a0649c"
+                android:gravity="center" android:text="M" android:textColor="#1A1A1A" android:textSize="14sp" android:textStyle="bold" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_marginLeft="2dp" android:layout_marginRight="2dp" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:paddingTop="2dp" android:paddingBottom="2dp" android:textSize="11sp" android:text="J 4"
+                android:textColor="#9AA0A8" />
+            <TextView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+                android:layout_marginTop="3dp" android:background="@drawable/widget_pill" android:backgroundTint="#67ad85"
+                android:gravity="center" android:text="L" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_marginLeft="2dp" android:layout_marginRight="2dp" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:paddingTop="2dp" android:paddingBottom="2dp" android:textSize="11sp" android:text="V 5"
+                android:textColor="#9AA0A8" />
+            <TextView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+                android:layout_marginTop="3dp" android:background="@drawable/widget_pill" android:backgroundTint="#a0649c"
+                android:gravity="center" android:text="M" android:textColor="#1A1A1A" android:textSize="14sp" android:textStyle="bold" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_marginLeft="2dp" android:layout_marginRight="2dp" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:paddingTop="2dp" android:paddingBottom="2dp" android:textSize="11sp" android:text="S 6"
+                android:textColor="#9AA0A8" />
+            <TextView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+                android:layout_marginTop="3dp" android:background="@drawable/widget_pill" android:backgroundTint="#efab6b"
+                android:gravity="center" android:text="N" android:textColor="#1A1A1A" android:textSize="14sp" android:textStyle="bold" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_marginLeft="2dp" android:layout_marginRight="2dp" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:paddingTop="2dp" android:paddingBottom="2dp" android:textSize="11sp" android:text="D 7"
+                android:textColor="#9AA0A8" />
+            <TextView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+                android:layout_marginTop="3dp" android:background="@drawable/widget_pill" android:backgroundTint="#184677"
+                android:gravity="center" android:text="D" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" />
+        </LinearLayout>
+</LinearLayout>

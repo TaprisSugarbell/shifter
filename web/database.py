@@ -21,6 +21,8 @@ DEFAULT_SETTINGS = {
     "swap_overlay_letters": "1",
     "swap_highlight_cells": "1",
     "telegram_bot_token": "",
+    "utc_clock": "0",  # reloj UTC desactivado por defecto
+    "utc_offset": "5",  # minutos que va adelantado «mi UTC»
 }
 
 DEFAULT_SHIFTS = [
@@ -158,6 +160,7 @@ def init_db():
             conn.execute("ALTER TABLE swaps ADD COLUMN minutes INTEGER NOT NULL DEFAULT 0")
     except sqlite3.Error:
         pass
+    migrate_swaps_keep_on_delete(conn)
     a_cols = {row[1] for row in conn.execute("PRAGMA table_info(assignments)")}
     if "is_lead" not in a_cols:
         conn.execute("ALTER TABLE assignments ADD COLUMN is_lead INTEGER NOT NULL DEFAULT 0")
@@ -221,6 +224,54 @@ def init_db():
     sync_users(conn)
     conn.commit()
     conn.close()
+
+
+def migrate_swaps_keep_on_delete(conn):
+    """Los cambios de turno ya no se borran al borrar a una persona (estropearía los de las demás):
+    se quita el ON DELETE CASCADE hacia people y se guarda el nombre de cada lado (name_a, name_b)."""
+    fks = [row for row in conn.execute("PRAGMA foreign_key_list(swaps)") if row["table"] == "people"]
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(swaps)")}
+    if not fks and {"name_a", "name_b"} <= cols:
+        return
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")  # que DROP no borre en cascada el saldo ligado a los cambios
+    try:
+        conn.executescript(
+            """
+            BEGIN;
+            CREATE TABLE swaps_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                person_a INTEGER NOT NULL,
+                person_b INTEGER NOT NULL,
+                ids_a TEXT NOT NULL DEFAULT '[]',
+                ids_b TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL DEFAULT 'pendiente',
+                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                exception INTEGER NOT NULL DEFAULT 0,
+                note TEXT NOT NULL DEFAULT '',
+                option TEXT NOT NULL DEFAULT '',
+                targets TEXT NOT NULL DEFAULT '',
+                prev TEXT NOT NULL DEFAULT '',
+                reason TEXT NOT NULL DEFAULT '',
+                minutes INTEGER NOT NULL DEFAULT 0,
+                name_a TEXT NOT NULL DEFAULT '',
+                name_b TEXT NOT NULL DEFAULT ''
+            );
+            INSERT INTO swaps_new (id, person_a, person_b, ids_a, ids_b, status, created_at, exception, note, option,
+                                   targets, prev, reason, minutes, name_a, name_b)
+            SELECT s.id, s.person_a, s.person_b, s.ids_a, s.ids_b, s.status, s.created_at, s.exception, s.note, s.option,
+                   s.targets, s.prev, s.reason, s.minutes,
+                   COALESCE((SELECT name FROM people WHERE id = s.person_a), ''),
+                   COALESCE((SELECT name FROM people WHERE id = s.person_b), '')
+            FROM swaps s;
+            DROP TABLE swaps;
+            ALTER TABLE swaps_new RENAME TO swaps;
+            CREATE INDEX IF NOT EXISTS idx_swaps_status ON swaps(status);
+            COMMIT;
+            """
+        )
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
 
 
 USER_FIELDS = ("phone", "email", "telegram", "employee_no", "hired_on", "notes")

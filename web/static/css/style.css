@@ -2252,3 +2252,7 @@ kbd {
 .saldo-form label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .saldo-form .muted { font-size: 12px; }
 .swap-reason { min-width: 220px; flex: 1; max-width: 360px; }
+
+/* --- Copias de seguridad --- */
+.backup-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; margin-top: 10px; }
+.backup-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: 8px; background: var(--bg3); }

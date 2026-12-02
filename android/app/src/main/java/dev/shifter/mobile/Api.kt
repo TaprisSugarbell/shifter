@@ -227,6 +227,18 @@ class Store(context: Context) {
     fun saveOutbox(body: String) = atomic(File(db, "outbox.json"), body)
     fun clearBase() { File(db, "base.json").delete(); baseEtag = null }
 
+    // --- copias de seguridad del móvil (sin PC): una cada 24 h, se guardan las últimas 14 ---
+    private val snaps = File(db, "snapshots").apply { mkdirs() }
+
+    fun snapshots(): List<File> = snaps.listFiles { f -> f.name.endsWith(".json") }?.sortedByDescending { it.lastModified() }.orEmpty()
+
+    fun saveSnapshot(body: String, tag: String = "") {
+        val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"))
+        atomic(File(snaps, "base_$stamp$tag.json"), body)
+        snapshots().filter { !it.name.contains("_") || it.name.count { c -> c == '_' } <= 2 }.drop(14).forEach { it.delete() }
+        snapshots().filter { it.name.count { c -> c == '_' } > 2 }.drop(10).forEach { it.delete() }
+    }
+
     private fun atomic(f: File, body: String) {
         val tmp = File(f.parentFile, f.name + ".tmp")
         tmp.writeText(body)

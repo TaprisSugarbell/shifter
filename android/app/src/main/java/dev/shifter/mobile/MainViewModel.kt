@@ -75,7 +75,13 @@ data class UiState(
     val highlight: Set<String> = emptySet(),
     val syncSeconds: Int = 60,
     val syncing: Boolean = false,
+    /** Ya se leyó la base guardada en el móvil (evita enseñar la bienvenida un instante al abrir). */
+    val ready: Boolean = false,
+    /** Plan .shifter recibido, esperando que se confirme abrirlo. */
+    val planOffer: PlanOffer? = null,
 ) {
+    /** Sin PC: los datos vienen de un plan compartido o se editan solo en este móvil. */
+    val standalone: Boolean get() = serverUrl.isEmpty()
     val person: Person? get() = data?.person(personId) ?: data?.primary
     /** Se edita siempre sobre la base del móvil; solo los cambios de turno con otra persona e importar necesitan la PC. */
     val canEdit: Boolean get() = data != null
@@ -106,13 +112,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // Base propia: la última copia de la PC + la cola de cambios hechos aquí y aún no enviados.
     private var base: ShifterState? = null
+    /** JSON de la base tal como está guardado (cambios de turno y saldo se conservan de aquí). */
+    private var baseText: String? = null
     private val outbox = mutableListOf<Op>()
     private var pushSoon: Job? = null
+    private val saveLock = Mutex()
 
     init {
         viewModelScope.launch {
             val (b, ops) = withContext(Dispatchers.IO) {
-                val text = store.loadBase()
+                // sin PC y sin nada guardado: la app arranca con su propia base (como una web nueva), no hace falta archivo
+                val text = store.loadBase() ?: if (store.serverUrl.isEmpty()) PlanFile.emptyBase().also { store.saveBase(it) } else null
+                baseText = text
                 val parsed = text?.let { runCatching { ShifterState.parse(it) }.getOrNull() }
                 val q = store.loadOutbox()?.let { t -> runCatching { JSONArray(t).let { a -> (0 until a.length()).map { Op.fromJson(a.getJSONObject(it)) } } }.getOrNull() }.orEmpty()
                 parsed to q
@@ -120,9 +131,137 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             base = b
             outbox.clear(); outbox += ops
             rebuild()
-            _ui.update { it.copy(syncedAt = store.lastSync.takeIf { t -> t > 0 }, conn = if (b == null) Conn.Syncing else Conn.Offline) }
+            _ui.update { it.copy(syncedAt = store.lastSync.takeIf { t -> t > 0 }, conn = if (b == null) Conn.Syncing else Conn.Offline, ready = true) }
+            dailySnapshot()
             sync()
         }
+    }
+
+    // --- plan compartido (.shifter) y modo sin PC ---
+
+    /** Llega un archivo (abrir con / compartir / elegir archivo): se valida y se pide confirmación. */
+    fun offerPlan(text: String?) {
+        if (text == null) return toast("No se pudo leer el archivo")
+        try {
+            val offer = PlanFile.read(text)
+            val st = _ui.value.data
+            _ui.update {
+                it.copy(planOffer = offer.copy(
+                    updates = st != null && PlanFile.sameName(st, offer.name) != null,
+                    pristine = st == null || PlanFile.isPristine(st),
+                ))
+            }
+        } catch (e: IllegalArgumentException) {
+            toast(e.message ?: "No es un plan de Shifter")
+        }
+    }
+
+    fun dismissPlan() = _ui.update { it.copy(planOffer = null) }
+
+    /**
+     * Abre el plan. [replace] = false lo añade a lo que ya hay (o actualiza a la persona con ese nombre);
+     * true sustituye todos los datos del móvil y deja la app sin PC.
+     */
+    fun acceptPlan(replace: Boolean) {
+        val offer = _ui.value.planOffer ?: return
+        if (!replace && !_ui.value.standalone) return toast("Para añadir planes, desactiva antes la PC (Ajustes avanzados)")
+        viewModelScope.launch {
+            val whole = replace || offer.pristine
+            val result = withContext(Dispatchers.Default) {
+                runCatching {
+                    if (whole) offer.text to offer.personId
+                    else PlanFile.addPlan(baseText ?: PlanFile.emptyBase(), offer.text)
+                }.getOrNull()
+            } ?: return@launch toast("No se pudo abrir el plan")
+            val (text, pid) = result
+            val parsed = withContext(Dispatchers.Default) { ShifterState.parse(text) }
+            saveLock.withLock {
+                withContext(Dispatchers.IO) {
+                    store.serverUrl = ""
+                    store.baseEtag = null
+                    store.saveBase(text)
+                    store.saveOutbox("[]")
+                }
+            }
+            pushSoon?.cancel()
+            outbox.clear()
+            base = parsed
+            baseText = text
+            _ui.update { it.copy(serverUrl = "", conn = Conn.Offline, planOffer = null, month = YearMonth.now()) }
+            setPerson(pid)
+            rebuild()
+            toast(
+                when {
+                    whole -> "Plan de ${offer.name} abierto"
+                    offer.updates -> "Plan de ${offer.name} actualizado"
+                    else -> "${offer.name} añadido"
+                },
+            )
+        }
+    }
+
+    /** Archivo .shifter con el plan de [personId], listo para compartir. Funciona sin PC. */
+    suspend fun exportPlan(personId: Int, dir: java.io.File): java.io.File? {
+        val st = _ui.value.data ?: return null
+        val name = st.person(personId)?.name ?: return null
+        return withContext(Dispatchers.IO) {
+            val text = PlanFile.export(baseText, st, personId)
+            val safe = name.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').ifEmpty { "plan" }
+            java.io.File(dir.apply { mkdirs() }, "plan_${safe}_${LocalDate.now()}.shifter").apply { writeText(text) }
+        }
+    }
+
+    // --- copias de seguridad sin PC (con PC las hace la web cada 24 h) ---
+
+    /** Copia del día de la base del móvil si la última automática tiene más de 24 h. */
+    private suspend fun dailySnapshot() {
+        if (!_ui.value.standalone) return
+        val text = baseText ?: return
+        withContext(Dispatchers.IO) {
+            val last = store.snapshots().firstOrNull { it.name.count { c -> c == '_' } <= 2 }
+            if (last == null || System.currentTimeMillis() - last.lastModified() > 24 * 3600_000L) store.saveSnapshot(text)
+        }
+    }
+
+    fun snapshots(): List<java.io.File> = store.snapshots()
+
+    fun snapshotNow() = viewModelScope.launch {
+        val text = baseText ?: return@launch
+        withContext(Dispatchers.IO) { store.saveSnapshot(text, "_manual") }
+        toast("Copia guardada")
+    }
+
+    /** Vuelve a una copia; antes guarda una del estado actual para poder deshacerlo. */
+    fun restoreSnapshot(file: java.io.File) = viewModelScope.launch {
+        val text = withContext(Dispatchers.IO) { runCatching { file.readText() }.getOrNull() } ?: return@launch toast("No se pudo leer la copia")
+        val parsed = withContext(Dispatchers.Default) { runCatching { ShifterState.parse(text) }.getOrNull() } ?: return@launch toast("La copia está dañada")
+        saveLock.withLock {
+            withContext(Dispatchers.IO) {
+                baseText?.let { store.saveSnapshot(it, "_antes_de_restaurar") }
+                store.saveBase(text)
+            }
+        }
+        base = parsed
+        baseText = text
+        rebuild()
+        toast("Copia restaurada")
+    }
+
+    /** Desactiva la sincronización: los datos se quedan en el móvil y se editan solo aquí. */
+    fun disconnectPc() {
+        if (outbox.isNotEmpty()) return toast("Hay ${outbox.size} cambios sin enviar: sincroniza antes de desconectar")
+        store.serverUrl = ""
+        store.baseEtag = null
+        _ui.update { it.copy(serverUrl = "", conn = Conn.Offline, syncing = false) }
+        if (base == null) viewModelScope.launch {
+            // aún no había datos de la PC: la app sigue con su propia base
+            val text = PlanFile.emptyBase()
+            withContext(Dispatchers.IO) { store.saveBase(text) }
+            baseText = text
+            base = ShifterState.parse(text)
+            rebuild()
+        }
+        toast("Sincronización con la PC desactivada")
     }
 
     /** Estado visible = base de la PC + cambios locales pendientes, aplicados en orden. */
@@ -188,6 +327,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     withContext(Dispatchers.IO) { store.saveBase(clean) }
                     store.baseEtag = r.etag
                     base = parsed
+                    baseText = clean
                 }
             }
             rebuild()
@@ -209,6 +349,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return toast(e.message ?: "No se puede")
         } catch (e: Exception) {
             return toast("No se pudo aplicar el cambio")
+        }
+        if (_ui.value.standalone) {
+            // sin PC no hay a quién enviar: se guarda directamente en la base del móvil
+            base = after
+            _ui.update { it.copy(data = after, stats = after, message = ok ?: it.message) }
+            viewModelScope.launch {
+                saveLock.withLock {
+                    withContext(Dispatchers.IO) {
+                        val merged = PlanFile.merge(baseText, after)
+                        baseText = merged
+                        store.saveBase(merged)
+                    }
+                }
+                dailySnapshot()
+                WeekWidget.refreshAll(getApplication())
+            }
+            return
         }
         val table = path.trim('/').split("/").let { p -> if (method == "POST" && p.size == 2 && p[1] in setOf("people", "shifts", "assignments")) p[1] else null }
         val temp = table?.let { t ->
@@ -545,7 +702,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Acciones que necesitan la PC (cambios de turno con otra persona): primero se envía la cola local. */
     private fun act(path: String, body: JSONObject? = null, method: String = "POST", ok: String? = null) {
         val url = _ui.value.serverUrl
-        if (url.isEmpty()) return
+        if (url.isEmpty()) return toast("Esto se registra en la PC: actívala en Más → Conexión y apariencia → Ajustes avanzados")
         viewModelScope.launch {
             sync()
             if (!_ui.value.online || outbox.isNotEmpty()) return@launch toast("Esto necesita la PC encendida y todo sincronizado")

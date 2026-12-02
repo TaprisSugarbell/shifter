@@ -132,7 +132,7 @@ class Engine(state: ShifterState) {
     }
 
     private fun taskGroup(task: String) = when (task.uppercase()) {
-        in setOf("A", "B", "E", "F", "G", "H", "MT", "PR", "FG", "CE", "HD", "CD") -> "mañana"
+        in setOf("A", "B", "E", "F", "G", "H", "MT", "PR", "FG", "CE", "HD", "CD", "CAP") -> "mañana"
         "REL" -> "tarde"
         in setOf("I", "J", "K") -> "noche"
         else -> null
@@ -182,11 +182,13 @@ class Engine(state: ShifterState) {
                 shifts += shiftFrom(newId(), body, name, (shifts.maxOfOrNull { it.sortOrder } ?: 0) + 1, "")
             }
             parts.getOrNull(1) == "shifts" && id != null && method == "PUT" -> {
+                // solo el nombre: el resto del turno y sus asignaciones no cambian
                 val s = shift(id) ?: throw RuleError("Turno no encontrado")
                 val name = body.optString("name").trim().ifEmpty { throw RuleError("El nombre es obligatorio") }
-                shifts[shifts.indexOf(s)] = shiftFrom(id, body, name, s.sortOrder, s.group)
+                shifts[shifts.indexOf(s)] = s.copy(name = name)
             }
-            parts.getOrNull(1) == "shifts" && id != null && method == "DELETE" -> { shifts.removeAll { it.id == id }; asg.removeAll { it.shiftId == id } }
+            parts.getOrNull(1) == "shifts" && id != null && method == "DELETE" ->
+                throw RuleError("Los turnos no se pueden borrar: solo se puede cambiar su nombre")
             else -> throw RuleError("Esta acción necesita conexión con la PC")
         }
     }
@@ -445,7 +447,7 @@ class Engine(state: ShifterState) {
         val ALLOWED_SETTINGS = setOf(
             "theme", "first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "weekly_hours_target",
             "weekend_border_color", "weekend_letter_color", "pay_day", "meeting_day", "export_tasks", "show_adjacent_days",
-            "mt_ask", "swap_overlay_letters", "swap_highlight_cells",
+            "mt_ask", "swap_overlay_letters", "swap_highlight_cells", "utc_clock", "utc_offset",
         )
 
         /** Aplica una op y calcula qué toca (para que la PC decida quién cambió algo más tarde). */

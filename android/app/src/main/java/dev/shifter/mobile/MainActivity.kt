@@ -1,6 +1,25 @@
 package dev.shifter.mobile
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.unit.dp
+import dev.shifter.mobile.ui.readPlanText
+import dev.shifter.mobile.ui.rememberOpenPlan
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -52,13 +71,12 @@ class MainActivity : ComponentActivity() {
         // Sincroniza solo con la app visible (sin trabajo en segundo plano) y una última vez al salir.
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { vm.syncLoop() } }
         lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.syncNow() })
+        if (savedInstanceState == null) handlePlanIntent(intent)
         setContent {
             val ui by vm.ui.collectAsStateWithLifecycle()
             ShifterTheme(ui.theme) {
-                if (ui.serverUrl.isEmpty()) {
-                    Scaffold { pad -> Box(Modifier.padding(pad)) { SettingsScreen(ui, vm, onboarding = true) } }
-                    return@ShifterTheme
-                }
+                ui.planOffer?.let { offer -> PlanOfferDialog(offer, ui, vm) }
+                if (!ui.ready) return@ShifterTheme
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 val snack = remember { SnackbarHostState() }
                 LaunchedEffect(ui.message) {
@@ -101,4 +119,61 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePlanIntent(intent)
+    }
+
+    /** Tocar un archivo .shifter (o compartirlo con la app) lo ofrece para abrir. */
+    private fun handlePlanIntent(intent: Intent?) {
+        val uri: Uri = when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            else -> null
+        } ?: return
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) { readPlanText(this@MainActivity, uri) }
+            vm.offerPlan(text)
+        }
+    }
+}
+
+@Composable
+private fun PlanOfferDialog(offer: PlanOffer, ui: UiState, vm: MainViewModel) {
+    fun d(s: String?) = s?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }?.let { "${it.dayOfMonth}/${it.monthValue}/${it.year}" } ?: "—"
+    val canAdd = ui.standalone && !offer.pristine
+    AlertDialog(
+        onDismissRequest = vm::dismissPlan,
+        title = { Text("Plan de ${offer.name}") },
+        text = {
+            Text(
+                buildString {
+                    append("${offer.days} días (${d(offer.from)} – ${d(offer.to)})")
+                    if (offer.swaps > 0) append(" · ${offer.swaps} cambio${if (offer.swaps != 1) "s" else ""}")
+                    if (offer.exportedAt.isNotEmpty()) append("\nCreado el ${offer.exportedAt}")
+                    append("\n\n")
+                    when {
+                        !ui.standalone -> append("⚠ Este móvil está conectado a una PC. Para añadir el plan sin perder nada, desactiva antes la PC en Más → Ajustes avanzados. «Reemplazar» desactiva la PC y sustituye los datos del móvil" + if (ui.pending > 0) " (se pierden ${ui.pending} cambios sin enviar)." else ".")
+                        offer.pristine -> append("Se abre en este móvil y se puede ver y editar sin PC. Los asuetos del plan se aplican a todos.")
+                        offer.updates -> append("«Actualizar» sustituye el plan de ${offer.name} que ya hay en este móvil; el resto no se toca. Los asuetos del plan se aplican a todos.")
+                        else -> append("«Añadir» suma a ${offer.name} a las personas de este móvil; el resto no se toca. Los asuetos del plan se aplican a todos.")
+                    }
+                },
+            )
+        },
+        confirmButton = {
+            Row {
+                if (!canAdd) {
+                    TextButton(onClick = { vm.acceptPlan(replace = true) }) { Text(if (ui.standalone) "Abrir" else "Reemplazar") }
+                } else {
+                    TextButton(onClick = { vm.acceptPlan(replace = true) }) { Text("Reemplazar todo", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { vm.acceptPlan(replace = false) }) { Text(if (offer.updates) "Actualizar" else "Añadir") }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = vm::dismissPlan) { Text("Cancelar") } },
+    )
 }

@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import dev.shifter.mobile.ui.dayName
@@ -25,7 +27,7 @@ object WidgetPrefs {
     fun clear(c: Context, widgetId: Int) = prefs(c).edit().remove("person_$widgetId").apply()
 }
 
-/** La misma base que ve la app: la última copia de la PC + los cambios del móvil aún no enviados. */
+/** La misma base que ve la app: la última copia (de la PC o del archivo) + los cambios del móvil aún no enviados. */
 object WidgetData {
     fun load(c: Context): ShifterState? {
         val store = Store(c)
@@ -38,12 +40,22 @@ object WidgetData {
     }
 }
 
-/** Widget "Semana": de lunes (o domingo, según la web) al último día de la semana actual, con hoy resaltado. */
+/**
+ * Widget "Semana": de lunes (o domingo, según las opciones) al último día de la semana actual, con hoy resaltado.
+ * 4x1 por defecto; si se agranda muestra también la asignación y, en días con cambio aplicado, el turno de antes abajo.
+ */
 class WeekWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         val pending = goAsync()
         thread {
             try { update(context, manager, appWidgetIds) } finally { pending.finish() }
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+        val pending = goAsync()
+        thread {
+            try { update(context, manager, intArrayOf(appWidgetId)) } finally { pending.finish() }
         }
     }
 
@@ -53,13 +65,21 @@ class WeekWidget : AppWidgetProvider() {
 
     companion object {
         private val DAY_IDS = listOf(R.id.d0, R.id.d1, R.id.d2, R.id.d3, R.id.d4, R.id.d5, R.id.d6)
-        private val NAME_IDS = listOf(R.id.d0_name, R.id.d1_name, R.id.d2_name, R.id.d3_name, R.id.d4_name, R.id.d5_name, R.id.d6_name)
-        private val NUM_IDS = listOf(R.id.d0_num, R.id.d1_num, R.id.d2_num, R.id.d3_num, R.id.d4_num, R.id.d5_num, R.id.d6_num)
-        private val S1_IDS = listOf(R.id.d0_s1, R.id.d1_s1, R.id.d2_s1, R.id.d3_s1, R.id.d4_s1, R.id.d5_s1, R.id.d6_s1)
-        private val S2_IDS = listOf(R.id.d0_s2, R.id.d1_s2, R.id.d2_s2, R.id.d3_s2, R.id.d4_s2, R.id.d5_s2, R.id.d6_s2)
+        private val HEAD_IDS = listOf(R.id.d0_head, R.id.d1_head, R.id.d2_head, R.id.d3_head, R.id.d4_head, R.id.d5_head, R.id.d6_head)
+        private val B1 = listOf(R.id.d0_b1, R.id.d1_b1, R.id.d2_b1, R.id.d3_b1, R.id.d4_b1, R.id.d5_b1, R.id.d6_b1)
+        private val B1BG = listOf(R.id.d0_b1bg, R.id.d1_b1bg, R.id.d2_b1bg, R.id.d3_b1bg, R.id.d4_b1bg, R.id.d5_b1bg, R.id.d6_b1bg)
+        private val S1 = listOf(R.id.d0_s1, R.id.d1_s1, R.id.d2_s1, R.id.d3_s1, R.id.d4_s1, R.id.d5_s1, R.id.d6_s1)
+        private val B2 = listOf(R.id.d0_b2, R.id.d1_b2, R.id.d2_b2, R.id.d3_b2, R.id.d4_b2, R.id.d5_b2, R.id.d6_b2)
+        private val B2BG = listOf(R.id.d0_b2bg, R.id.d1_b2bg, R.id.d2_b2bg, R.id.d3_b2bg, R.id.d4_b2bg, R.id.d5_b2bg, R.id.d6_b2bg)
+        private val S2 = listOf(R.id.d0_s2, R.id.d1_s2, R.id.d2_s2, R.id.d3_s2, R.id.d4_s2, R.id.d5_s2, R.id.d6_s2)
         private const val MUTED = 0xFF9AA0A8.toInt()
         private const val FG = 0xFFE8EAED.toInt()
-        private const val ACCENT = 0xFF4DA3FF.toInt()
+        private const val EMPTY = 0xFF2A2E36.toInt()
+        /** Inicial del día en español: L M X J V S D. */
+        private val INITIAL = mapOf(
+            DayOfWeek.MONDAY to "L", DayOfWeek.TUESDAY to "M", DayOfWeek.WEDNESDAY to "X", DayOfWeek.THURSDAY to "J",
+            DayOfWeek.FRIDAY to "V", DayOfWeek.SATURDAY to "S", DayOfWeek.SUNDAY to "D",
+        )
 
         /** Redibuja todos los widgets (la app lo llama al cambiar la base). */
         fun refreshAll(context: Context) {
@@ -71,7 +91,10 @@ class WeekWidget : AppWidgetProvider() {
 
         fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val data = runCatching { WidgetData.load(context) }.getOrNull()
-            ids.forEach { id -> manager.updateAppWidget(id, build(context, data, id)) }
+            ids.forEach { id ->
+                val minH = manager.getAppWidgetOptions(id)?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+                manager.updateAppWidget(id, build(context, data, id, minH))
+            }
         }
 
         private fun contrast(color: Int): Int {
@@ -79,7 +102,15 @@ class WeekWidget : AppWidgetProvider() {
             return if ((0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6) 0xFF1A1A1A.toInt() else 0xFFFFFFFF.toInt()
         }
 
-        private fun build(context: Context, data: ShifterState?, widgetId: Int): RemoteViews {
+        private fun RemoteViews.block(frame: Int, bg: Int, text: Int, label: String, color: Int, textColor: Int, sizeSp: Float) {
+            setViewVisibility(frame, View.VISIBLE)
+            setInt(bg, "setColorFilter", color) // tiñe la pastilla redondeada
+            setTextViewText(text, label)
+            setTextColor(text, textColor)
+            setTextViewTextSize(text, TypedValue.COMPLEX_UNIT_SP, sizeSp)
+        }
+
+        private fun build(context: Context, data: ShifterState?, widgetId: Int, minHeightDp: Int): RemoteViews {
             val v = RemoteViews(context.packageName, R.layout.widget_week)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -90,16 +121,19 @@ class WeekWidget : AppWidgetProvider() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             v.setOnClickPendingIntent(R.id.w_config, PendingIntent.getActivity(context, widgetId, config, flags))
 
+            // tamaño: muy bajo = sin cabecera; alto (4x2) = días con nombre, asignaciones y turno de antes
+            val tiny = minHeightDp in 1..63
+            val tall = minHeightDp >= 110
+            v.setViewVisibility(R.id.w_header, if (tiny) View.GONE else View.VISIBLE)
+
             val person = WidgetPrefs.person(context, widgetId)?.let { data?.person(it) }
             if (data == null || person == null) {
+                v.setViewVisibility(R.id.w_header, View.VISIBLE)
                 v.setTextViewText(R.id.w_title, "Shifter")
                 v.setTextViewText(R.id.w_sub, "")
                 v.setViewVisibility(R.id.w_week, View.GONE)
                 v.setViewVisibility(R.id.w_empty, View.VISIBLE)
-                v.setTextViewText(
-                    R.id.w_empty,
-                    if (data == null) "Abre Shifter y sincroniza con la PC" else "Toca ⚙ para elegir el perfil",
-                )
+                v.setTextViewText(R.id.w_empty, if (data == null) "Abre Shifter para cargar un plan" else "Toca ⚙ para elegir el perfil")
                 return v
             }
             v.setViewVisibility(R.id.w_week, View.VISIBLE)
@@ -117,50 +151,42 @@ class WeekWidget : AppWidgetProvider() {
                 else "${start.dayOfMonth} ${mon(start)} – ${end.dayOfMonth} ${mon(end)}",
             )
 
-            val before = data.appliedBefore(person.id) // cambio aplicado: el turno de antes va abajo
+            val before = if (tall) data.appliedBefore(person.id) else emptyMap() // cambio aplicado: el turno de antes abajo
             for (i in 0 until 7) {
                 val date = start.plusDays(i.toLong())
                 val isToday = date == today
-                v.setInt(DAY_IDS[i], "setBackgroundResource", if (isToday) R.drawable.widget_today else R.drawable.widget_day)
-                v.setTextViewText(NAME_IDS[i], dayName(date.dayOfWeek, short = true).take(3).uppercase().trimEnd('.'))
-                v.setTextColor(NAME_IDS[i], if (isToday) ACCENT else MUTED)
-                v.setTextViewText(NUM_IDS[i], date.dayOfMonth.toString())
-                v.setTextColor(NUM_IDS[i], if (isToday) ACCENT else FG)
+                val head = if (tall) "${dayName(date.dayOfWeek, short = true).take(3).trimEnd('.').uppercase()} ${date.dayOfMonth}"
+                else "${INITIAL[date.dayOfWeek]} ${date.dayOfMonth}"
+                v.setTextViewText(HEAD_IDS[i], head)
+                v.setTextColor(HEAD_IDS[i], if (isToday) 0xFFFFFFFF.toInt() else if (date.dayOfWeek.value >= 6) FG else MUTED)
+                v.setInt(HEAD_IDS[i], "setBackgroundResource", if (isToday) R.drawable.widget_today else R.drawable.widget_none)
 
                 val list = data.of(person.id, date.toString())
                     .filter { data.shift(it.shiftId) != null }
                     .sortedWith(ShifterState.cellOrder(data))
                     .take(2)
-                val blocks = listOf(S1_IDS[i], S2_IDS[i])
-                val old = before[date.toString()]?.firstOrNull()
-                blocks.forEachIndexed { k, id ->
-                    val a = list.getOrNull(k)
-                    if (a == null && k == 1 && old != null && list.isNotEmpty()) {
-                        val oc = old.color.toInt()
-                        v.setViewVisibility(id, View.VISIBLE)
-                        v.setTextViewText(id, old.abbr)
-                        v.setInt(id, "setBackgroundColor", oc)
-                        v.setTextColor(id, contrast(oc))
-                        return@forEachIndexed
-                    }
-                    if (a == null) {
-                        if (k == 0) {
-                            v.setTextViewText(id, "·")
-                            v.setTextColor(id, MUTED)
-                            v.setInt(id, "setBackgroundColor", 0)
-                            v.setViewVisibility(id, View.VISIBLE)
-                        } else {
-                            v.setViewVisibility(id, View.GONE)
-                        }
-                        return@forEachIndexed
-                    }
+                val size = if (tall) 16f else 14f
+                if (list.isEmpty()) {
+                    v.block(B1[i], B1BG[i], S1[i], "–", EMPTY, MUTED, size)
+                    v.setViewVisibility(B2[i], View.GONE)
+                    continue
+                }
+                list.forEachIndexed { k, a ->
                     val s = data.shift(a.shiftId)!!
                     val color = s.color.toInt()
                     val task = a.task.trim()
-                    v.setViewVisibility(id, View.VISIBLE)
-                    v.setTextViewText(id, if (task.isEmpty()) s.abbr + if (a.isLead) "▲" else "" else "${s.abbr}${if (a.isLead) "▲" else ""}\n$task")
-                    v.setInt(id, "setBackgroundColor", color)
-                    v.setTextColor(id, contrast(color))
+                    val label = s.abbr + (if (a.isLead) "▲" else "") + (if (tall && task.isNotEmpty()) "\n$task" else "")
+                    if (k == 0) v.block(B1[i], B1BG[i], S1[i], label, color, contrast(color), if (list.size == 2) size - 2 else size)
+                    else v.block(B2[i], B2BG[i], S2[i], label, color, contrast(color), size - 2)
+                }
+                val old = before[date.toString()]?.firstOrNull()
+                when {
+                    list.size == 2 -> Unit
+                    old != null -> {
+                        val oc = old.color.toInt()
+                        v.block(B2[i], B2BG[i], S2[i], old.abbr, oc, contrast(oc), size - 2)
+                    }
+                    else -> v.setViewVisibility(B2[i], View.GONE)
                 }
             }
             return v

@@ -60,6 +60,11 @@ data class Swap(
     val minutes: Int = 0,
     /** Ajuste propio: lo que había antes en esos días. */
     val prev: List<SwapItem> = emptyList(),
+    /** En un plan compartido (.shifter) la otra persona no viene en la lista: solo su nombre. */
+    val otherName: String = "",
+    /** Nombre guardado de cada lado: si se borra a una persona, el cambio se conserva y se ve su nombre. */
+    val nameA: String = "",
+    val nameB: String = "",
 ) {
     val pending: Boolean get() = status == "pendiente"
     val hasReceiver: Boolean get() = personA != personB
@@ -111,10 +116,13 @@ data class ShifterState(
             "descanso" to 5, "incapacidad" to 6, "vacacion" to 7, "notrabajado" to 8,
         )
 
+        /** Asignaciones que puede tener más de una persona el mismo día (casos excepcionales y CAP = capacitación). */
+        val REPEATABLE_TASKS = setOf("PR", "MT", "H", "E", "CAP")
+
         /** Asignaciones por grupo de turno (igual que TASK_GROUPS_UI de la web). */
         val TASK_GROUPS = listOf(
             Triple("Día", "mañana", listOf("A", "B", "E", "F", "G", "H")),
-            Triple("Extra", "mañana", listOf("MT", "PR", "FG", "CE", "HD", "CD")),
+            Triple("Extra", "mañana", listOf("MT", "PR", "FG", "CE", "HD", "CD", "CAP")),
             Triple("Tarde", "tarde", listOf("REL")),
             Triple("Noche", "noche", listOf("J", "K", "I")),
         )
@@ -194,6 +202,9 @@ data class ShifterState(
                         reason = sw.optString("reason"),
                         minutes = sw.optInt("minutes"),
                         prev = sw.optJSONArray("prev").objects().map(::item),
+                        otherName = sw.optString("other_name"),
+                        nameA = sw.optString("name_a"),
+                        nameB = sw.optString("name_b"),
                     )
                 },
                 balance = o.optJSONArray("balance").objects().map {

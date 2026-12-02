@@ -1,8 +1,9 @@
-﻿# Datos privados (turnos y token del bot)
+# Datos privados (turnos y token del bot)
 web/data/*.db
 web/data/*.db-*
 web/data/bot_state.json
 web/data/backup-*/
+web/data/backups/
 # Python
 .venv/
 __pycache__/

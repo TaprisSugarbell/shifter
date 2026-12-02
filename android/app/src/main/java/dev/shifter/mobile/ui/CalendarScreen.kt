@@ -11,6 +11,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -83,6 +85,7 @@ import dev.shifter.mobile.Conn
 import dev.shifter.mobile.MainViewModel
 import dev.shifter.mobile.Person
 import dev.shifter.mobile.ShifterState
+import dev.shifter.mobile.Shift
 import dev.shifter.mobile.Tool
 import dev.shifter.mobile.UiState
 import dev.shifter.mobile.appliedBefore
@@ -114,6 +117,7 @@ val MeetColor = Color(0xFFA78BFA)
 fun SyncPill(ui: UiState, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val (color, text) = when {
+        ui.serverUrl.isEmpty() -> MaterialTheme.colorScheme.outline to "Sin PC · los cambios se guardan en este móvil"
         ui.syncing -> MaterialTheme.colorScheme.primary to "Sincronizando con la PC…"
         ui.busy -> p.warn to "${ui.pending} cambio${if (ui.pending != 1) "s" else ""} por enviar a la PC"
         ui.conn == Conn.Online -> p.ok to "Al día con la PC" + (ui.syncedAt?.let { " · ${formatTime(it)}" } ?: "")
@@ -773,86 +777,45 @@ fun Stat(label: String, value: String, modifier: Modifier) {
     }
 }
 
+/**
+ * Hoja del día (como el popover de la web y /hoy del bot): primero el equipo del día agrupado por turno y lo que
+ * falta cubrir; al tocar a alguien se pinta su turno y su asignación.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DaySheet(date: LocalDate, data: ShifterState, person: Person, ui: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
-    val mine = data.of(person.id, date.toString())
     val ym = YearMonth.from(date)
-    var editing by rememberSaveable { mutableStateOf<Int?>(null) } // -1 = nueva
-    editing?.let { id ->
-        AssignmentDialog(data, date, data.assignments.firstOrNull { it.id == id }, vm, onDismiss = { editing = null })
+    var editPerson by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pickOther by rememberSaveable { mutableStateOf(false) }
+    var hours by rememberSaveable { mutableStateOf<Int?>(null) } // asignación con horario a mano
+    editPerson?.let { pid ->
+        data.person(pid)?.let { p -> PersonDayDialog(date, data, p, ui, vm, onHours = { hours = it }, onDismiss = { editPerson = null }) }
+    }
+    hours?.let { id -> AssignmentDialog(data, date, data.assignments.firstOrNull { it.id == id }, vm, onDismiss = { hours = null }) }
+    if (pickOther) {
+        PersonSheet(data, null, ui.recents, multi = false, selected = emptySet(),
+            onPick = { editPerson = it; pickOther = false }, onClear = {}, onDismiss = { pickOther = false }, title = "¿A quién pintas?")
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState())) {
+            val first = if (data.firstDayMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
+            val offset = (date.withDayOfMonth(1).dayOfWeek.value - first.value + 7) % 7
             Text("${dayName(date.dayOfWeek)} ${date.dayOfMonth} de ${monthName(date.month).lowercase()}", style = MaterialTheme.typography.titleLarge)
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                Avatar(person, 20)
-                Spacer(Modifier.width(8.dp))
-                Text(person.display, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Semana ${(date.dayOfMonth + offset - 1) / 7 + 1} del mes · toca a alguien para pintar su turno",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!ui.standalone && !ui.online) {
+                Text("PC no disponible: se guarda en el móvil y se envía al sincronizar", Modifier.padding(top = 8.dp), color = LocalPalette.current.warn, style = MaterialTheme.typography.labelLarge)
             }
-            if (!ui.online) {
-                Text("Sin PC: se guarda en el móvil y se envía al sincronizar", Modifier.padding(top = 10.dp), color = LocalPalette.current.warn, style = MaterialTheme.typography.labelLarge)
-            }
-
-            SectionTitle("Turno")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                data.pickerShifts.forEach { s ->
-                    val on = mine.any { it.shiftId == s.id }
-                    val bg = s.color.toColor()
-                    Surface(
-                        onClick = { vm.setShift(person.id, date, s.id) },
-                        enabled = ui.canEdit,
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (on) bg else bg.copy(alpha = 0.16f),
-                        border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.onSurface else bg.copy(alpha = 0.5f)),
-                    ) {
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(s.abbr, fontWeight = FontWeight.ExtraBold, color = if (on) contrastOn(bg) else MaterialTheme.colorScheme.onSurface)
-                            Text(s.name, fontSize = 10.sp, maxLines = 1, color = if (on) contrastOn(bg).copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+            CoverageLine(data, date)
+            Spacer(Modifier.height(8.dp))
+            TeamDayList(data, date, highlight = person.id, onPerson = if (ui.canEdit) { p -> editPerson = p.id } else null)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
+                FilledTonalButton(onClick = { editPerson = person.id }, enabled = ui.canEdit, modifier = Modifier.weight(1f)) {
+                    Text("Pintar a ${person.display}", maxLines = 1)
                 }
-            }
-            if (mine.isNotEmpty()) {
-                TextButton(onClick = { vm.setShift(person.id, date, null) }, enabled = ui.canEdit, modifier = Modifier.padding(top = 4.dp)) {
-                    Icon(Icons.Filled.Delete, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Borrar el día")
-                }
-            }
-
-            val groups = mine.mapNotNull { data.shift(it.shiftId)?.group }.toSet()
-            val taskGroups = ShifterState.TASK_GROUPS.filter { it.second in groups }
-            if (taskGroups.isNotEmpty()) {
-                SectionTitle("Asignación")
-                taskGroups.forEach { (label, group, codes) ->
-                    val current = mine.firstOrNull { data.shift(it.shiftId)?.group == group }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-                        Text(label, Modifier.width(52.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            codes.forEach { code ->
-                                val on = current?.task.equals(code, ignoreCase = true)
-                                FilledTonalButton(
-                                    onClick = { vm.setTask(person.id, date, code) },
-                                    enabled = ui.canEdit,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(34.dp),
-                                    colors = if (on) ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                                    ) else ButtonDefaults.filledTonalButtonColors(),
-                                ) { Text(code) }
-                            }
-                        }
-                    }
-                }
-                val leadGroup = mine.mapNotNull { data.shift(it.shiftId) }.firstOrNull { !it.isOff && it.group in setOf("mañana", "tarde", "noche") }
-                if (leadGroup != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                        Text("Jefe de turno ▲", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        Switch(checked = mine.any { it.isLead }, onCheckedChange = { vm.toggleLead(person.id, date, leadGroup.group) }, enabled = ui.canEdit)
-                    }
-                }
+                OutlinedButton(onClick = { pickOther = true }, enabled = ui.canEdit) { Text("+ Otra persona") }
             }
 
             SectionTitle("Días especiales de ${monthName(date.month).lowercase()}")
@@ -863,20 +826,193 @@ private fun DaySheet(date: LocalDate, data: ShifterState, person: Person, ui: Ui
 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("Cambio por excepción", style = MaterialTheme.typography.bodyLarge)
-                    Text("Marca el día como cambiado a mano", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Marcar día ✎ (${person.display})", style = MaterialTheme.typography.bodyLarge)
+                    Text("Solo pone la marca de cambiado a mano", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = (person.id to date.toString()) in data.manualChanges, onCheckedChange = { vm.toggleManual(person.id, date) }, enabled = ui.canEdit)
             }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("Equipo este día")
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { editing = -1 }, enabled = ui.canEdit) { Text("+ Añadir") }
-            }
-            TeamDayList(data, date, highlight = person.id, onEdit = if (ui.canEdit) { a -> editing = a.id } else null)
         }
     }
+}
+
+/** Asignaciones que tiene que haber cada día (como el botón «Asignaciones» de la web). */
+private val REQUIRED_TASKS = listOf("noche" to listOf("I", "J", "K"), "mañana" to listOf("A", "B", "E", "F", "G", "H"))
+private val HIDDEN_GROUPS = setOf("libre", "asueto", "vacacion", "notrabajado", "permiso")
+
+/** Códigos de una asignación: "F/G" o "FG" cuentan como F y G. */
+private fun taskCodes(a: Assignment): List<String> =
+    a.task.split("/").map { it.trim().uppercase() }.filter { it.isNotEmpty() }.flatMap { if (it == "FG") listOf("F", "G") else listOf(it) }
+
+/** «Noche I J K ✓ · Día falta F G»: qué asignaciones faltan por cubrir ese día. */
+@Composable
+private fun CoverageLine(data: ShifterState, date: LocalDate) {
+    val covered = remember(data, date) { data.on(date.toString()).flatMap(::taskCodes).toSet() }
+    val palette = LocalPalette.current
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+        REQUIRED_TASKS.forEach { (group, codes) ->
+            val missing = codes.filter { it !in covered }
+            val label = if (group == "noche") "Noche" else "Día"
+            Text(
+                if (missing.isEmpty()) "$label ${codes.joinToString(" ")} ✓" else "$label falta ${missing.joinToString(" ")}",
+                Modifier.clip(RoundedCornerShape(8.dp)).background((if (missing.isEmpty()) palette.ok else palette.warn).copy(alpha = 0.16f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                color = if (missing.isEmpty()) palette.ok else palette.warn,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/**
+ * Pintar a una persona en un día: turno y asignación. Las asignaciones salen según lo que tenga pintado
+ * (Mañana → A B E F G H…, Noche → J K I; sin turno, las dos y al elegir una se pone su turno). La Tarde es siempre REL.
+ * En cada asignación se ve si ya la tiene otra persona ese día.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PersonDayDialog(date: LocalDate, data: ShifterState, p: Person, ui: UiState, vm: MainViewModel, onHours: (Int) -> Unit, onDismiss: () -> Unit) {
+    val key = date.toString()
+    val mine = data.of(p.id, key).sortedWith(ShifterState.cellOrder(data))
+    val work = mine.filter { data.shift(it.shiftId)?.let { s -> !s.isOff && s.group in setOf("mañana", "tarde", "noche") } == true }
+    val workGroups = work.mapNotNull { data.shift(it.shiftId)?.group }.toSet()
+    val taken = remember(data, key, p.id) {
+        data.on(key).filter { it.personId != p.id }.flatMap { a -> taskCodes(a).map { it to (data.person(a.personId)?.display ?: "?") } }
+            .groupBy({ it.first }, { it.second })
+    }
+    val palette = LocalPalette.current
+    // repetir una asignación que no se suele repetir (J, A, B…): se pide confirmación
+    var confirmTask by rememberSaveable { mutableStateOf<String?>(null) }
+    confirmTask?.let { code ->
+        ConfirmDialog(
+            "Repetir $code",
+            "$code ya la tiene ${taken[code].orEmpty().joinToString(", ")} ese día. ¿Ponerla también a ${p.display}?",
+            "Poner",
+            onConfirm = { vm.setTask(p.id, date, code); confirmTask = null },
+            onDismiss = { confirmTask = null },
+        )
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(p, 28)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(p.display, style = MaterialTheme.typography.titleLarge)
+                    Text("${dayName(date.dayOfWeek)} ${date.dayOfMonth} de ${monthName(date.month).lowercase()}",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("TURNO", style = captionStyle, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    data.pickerShifts.forEach { s ->
+                        val on = mine.any { it.shiftId == s.id }
+                        val bg = s.color.toColor()
+                        Surface(
+                            onClick = { vm.setShift(p.id, date, s.id) },
+                            enabled = ui.canEdit,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (on) bg else bg.copy(alpha = 0.16f),
+                            border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.onSurface else bg.copy(alpha = 0.5f)),
+                        ) {
+                            Text(
+                                s.abbr + if (s.group == "tarde") " · REL" else "",
+                                Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (on) contrastOn(bg) else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+
+                // asignaciones según lo pintado; sin turno de trabajo se ofrecen Día y Noche
+                val groups = if (workGroups.isEmpty()) listOf("mañana", "noche") else listOf("mañana", "noche").filter { it in workGroups }
+                if ("tarde" in workGroups) {
+                    Text("Tarde: la asignación es siempre REL", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (groups.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        if (workGroups.isEmpty()) "ASIGNACIÓN (pone también el turno)" else "ASIGNACIÓN",
+                        style = captionStyle, color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                groups.forEach { group ->
+                    val color = data.shifts.firstOrNull { it.group == group && !it.isOff }?.color?.toColor() ?: MaterialTheme.colorScheme.primary
+                    val codes = ShifterState.TASK_GROUPS.filter { it.second == group }.flatMap { it.third }
+                    val current = work.firstOrNull { data.shift(it.shiftId)?.group == group }?.let(::taskCodes).orEmpty()
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (group == "noche") "Noche" else "Día", style = MaterialTheme.typography.labelLarge)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        codes.forEach { code ->
+                            val on = code in current
+                            val repeatable = code in ShifterState.REPEATABLE_TASKS
+                            val who = taken[code].orEmpty()
+                            val blocked = who.isNotEmpty() && !repeatable // la tiene otra persona y no se suele repetir
+                            val required = REQUIRED_TASKS.any { (g, c) -> g == group && code in c }
+                            Surface(
+                                onClick = { if (blocked && !on) confirmTask = code else vm.setTask(p.id, date, code) },
+                                enabled = ui.canEdit,
+                                shape = RoundedCornerShape(10.dp),
+                                color = when {
+                                    on -> color
+                                    blocked -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                border = BorderStroke(
+                                    if (on) 2.dp else 1.dp,
+                                    when {
+                                        on -> MaterialTheme.colorScheme.onSurface
+                                        who.isEmpty() && required -> palette.ok // libre y hace falta cubrirla
+                                        else -> MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                ),
+                            ) {
+                                Column(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(code, fontWeight = FontWeight.ExtraBold,
+                                        color = when {
+                                            on -> contrastOn(color)
+                                            blocked -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                            else -> MaterialTheme.colorScheme.onSurface
+                                        })
+                                    if (who.isNotEmpty() && !on) Text((if (repeatable) "+ " else "") + who.joinToString(", "), fontSize = 9.sp, maxLines = 1,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    "Verde = libre y hace falta cubrirla · gris = ya la tiene alguien (se puede repetir confirmando) · PR, MT, H, E y CAP las pueden tener varias personas",
+                    Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                if (work.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                        Text("Jefe de turno ▲", Modifier.weight(1f))
+                        Switch(checked = work.any { it.isLead }, onCheckedChange = { vm.toggleLead(p.id, date, data.shift(work.first().shiftId)!!.group) }, enabled = ui.canEdit)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    if (work.isNotEmpty()) TextButton(onClick = { onHours(work.first().id) }, enabled = ui.canEdit) { Text("Horario…") }
+                    Spacer(Modifier.weight(1f))
+                    if (mine.isNotEmpty()) TextButton(onClick = { vm.setShift(p.id, date, null) }, enabled = ui.canEdit) {
+                        Text("Borrar el día", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Listo") } },
+    )
 }
 
 @Composable
@@ -906,45 +1042,110 @@ fun SectionTitle(text: String) {
     Text(text.uppercase(), Modifier.padding(top = 20.dp, bottom = 10.dp), style = captionStyle, color = MaterialTheme.colorScheme.primary)
 }
 
-/** Personas del día agrupadas por turno (lo usan la hoja de día y la pestaña Equipo). */
+/**
+ * Equipo del día agrupado por turno, como el popover de la web y /hoy del bot: primero los turnos de trabajo
+ * (con su asignación y ▲), luego incapacidad, Descanso; libres, asueto, vacaciones y NT van recogidos al final.
+ */
 @Composable
-fun TeamDayList(data: ShifterState, date: LocalDate, highlight: Int? = null, onEdit: ((Assignment) -> Unit)? = null) {
-    val rows = remember(data, date) {
-        data.on(date.toString())
+fun TeamDayList(data: ShifterState, date: LocalDate, highlight: Int? = null, onPerson: ((Person) -> Unit)? = null) {
+    val key = date.toString()
+    val taskOrder = remember { ShifterState.TASK_GROUPS.flatMap { it.third } + "REL" }
+    val rows = remember(data, key) {
+        data.on(key)
             .mapNotNull { a -> data.shift(a.shiftId)?.let { s -> data.person(a.personId)?.let { p -> Triple(a, s, p) } } }
-            .sortedWith(compareBy({ it.second.isOff }, { ShifterState.GROUP_ORDER[it.second.group] ?: 9 }, { it.third.display.lowercase() }))
+            .filter { (_, s, _) -> s.group !in HIDDEN_GROUPS }
     }
-    if (rows.isEmpty()) {
-        Text("Nadie tiene turno asignado.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val hidden = remember(data, key) {
+        data.on(key).mapNotNull { a -> data.shift(a.shiftId)?.takeIf { it.group in HIDDEN_GROUPS }?.let { s -> data.person(a.personId)?.let { it to s } } }
+            .filter { (p, _) -> rows.none { it.third.id == p.id && it.second.group !in setOf("descanso") } }
+            .distinctBy { it.first.id }
+            .sortedWith(compareBy({ ShifterState.GROUP_ORDER[it.second.group] ?: 9 }, { it.first.display.lowercase() }))
+    }
+    if (rows.isEmpty() && hidden.isEmpty()) {
+        Text("Nadie tiene turno pintado este día.", Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    var lastGroup: String? = null
-    rows.forEach { (a, s, p) ->
-        if (s.name != lastGroup) {
-            if (lastGroup != null) HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(s.color.toColor()))
-                Spacer(Modifier.width(8.dp))
-                Text(s.name, style = MaterialTheme.typography.labelLarge)
-                s.hours?.let { Text("  $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            lastGroup = s.name
-        }
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                .then(if (onEdit != null) Modifier.clickable { onEdit(a) } else Modifier)
-                .padding(start = 18.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val incap = data.on(key).filter { data.shift(it.shiftId)?.group == "incapacidad" }.map { it.personId }.toSet()
+    // grupos: trabajo (M, N, T) por orden; incapacidad; descanso al final
+    val groupRank = { s: Shift -> when (s.group) { "incapacidad" -> 20; "descanso" -> 30; else -> ShifterState.GROUP_ORDER[s.group] ?: 9 } }
+    val groups = rows.groupBy { it.second.id }.values.sortedWith(compareBy({ groupRank(it.first().second) }, { it.first().second.sortOrder }))
+    var showDescanso by rememberSaveable { mutableStateOf(false) }
+    var showHidden by rememberSaveable { mutableStateOf(false) }
+    groups.forEach { list ->
+        val s = list.first().second
+        val isDescanso = s.group == "descanso"
+        Surface(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
-            Avatar(p, 26)
-            Spacer(Modifier.width(10.dp))
-            Text(p.display + if (a.isLead) "  ▲" else "", Modifier.weight(1f), fontWeight = if (p.id == highlight) FontWeight.Bold else FontWeight.Normal)
-            if (a.task.isNotEmpty()) {
-                Text(
-                    a.task,
-                    Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                )
+            Row(Modifier.height(IntrinsicSize.Min)) {
+                Box(Modifier.width(5.dp).fillMaxHeight().background(s.color.toColor()))
+                Column(Modifier.padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().then(if (isDescanso) Modifier.clickable { showDescanso = !showDescanso } else Modifier),
+                    ) {
+                        Text("${s.abbr} · ${s.name}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        s.hours?.let { Text("  $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Spacer(Modifier.weight(1f))
+                        Text("${list.size}" + if (isDescanso) if (showDescanso) " ▴" else " ▾" else "",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!isDescanso || showDescanso) {
+                        list.sortedWith(compareBy({ r -> taskCodes(r.first).firstOrNull()?.let { taskOrder.indexOf(it).takeIf { i -> i >= 0 } } ?: 99 }, { it.third.display.lowercase() }))
+                            .forEach { (a, _, p) ->
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                        .then(if (onPerson != null) Modifier.clickable { onPerson(p) } else Modifier)
+                                        .padding(vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Avatar(p, 24)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        p.display + (if (p.emoji.isNotEmpty()) " ${p.emoji}" else "") + if (a.isLead) "  ▲" else "",
+                                        Modifier.weight(1f),
+                                        fontWeight = if (p.id == highlight) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (p.id == highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (p.id in incap && s.group != "incapacidad") Badge("I", Color(0xFF94A3B8), 18)
+                                    if (a.task.isNotEmpty()) {
+                                        Text(
+                                            a.task,
+                                            Modifier.padding(start = 6.dp).clip(RoundedCornerShape(6.dp)).background(s.color.toColor()).padding(horizontal = 8.dp, vertical = 2.dp),
+                                            color = contrastOn(s.color.toColor()),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    } else if (s.group in setOf("mañana", "noche")) {
+                                        Text("—", Modifier.padding(start = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                    }
+                }
+            }
+        }
+    }
+    if (hidden.isNotEmpty()) {
+        TextButton(onClick = { showHidden = !showHidden }, modifier = Modifier.padding(top = 4.dp)) {
+            Text("Libres, asueto y otros (${hidden.size}) " + if (showHidden) "▴" else "▾")
+        }
+        if (showHidden) {
+            hidden.forEach { (p, s) ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .then(if (onPerson != null) Modifier.clickable { onPerson(p) } else Modifier)
+                        .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(p, 22)
+                    Spacer(Modifier.width(10.dp))
+                    Text(p.display, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(s.abbr, Modifier.clip(RoundedCornerShape(6.dp)).background(s.color.toColor()).padding(horizontal = 8.dp, vertical = 2.dp),
+                        color = contrastOn(s.color.toColor()), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

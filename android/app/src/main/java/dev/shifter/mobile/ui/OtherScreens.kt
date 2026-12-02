@@ -91,7 +91,8 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
             }
             Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 SyncPill(ui, Modifier.weight(1f))
-                UtcClock()
+                // desactivado por defecto: se activa en Más → Opciones de la web → Reloj UTC
+                ui.data?.takeIf { it.setting("utc_clock") == "1" }?.let { UtcClock(it.setting("utc_offset", "5").toIntOrNull() ?: 0) }
             }
             val data = ui.data
             Surface(
@@ -113,9 +114,9 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
     }
 }
 
-/** Reloj UTC-0 de la cabecera web: rojo entre 01:00–04:00 y 06:00–10:00 UTC. */
+/** Reloj UTC real y «mío» con [aheadMin] minutos de adelanto. Rojo entre 01:00–04:00 y 06:00–10:00 UTC. */
 @Composable
-private fun UtcClock(modifier: Modifier = Modifier) {
+private fun UtcClock(aheadMin: Int, modifier: Modifier = Modifier) {
     var now by remember { mutableStateOf(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -124,8 +125,9 @@ private fun UtcClock(modifier: Modifier = Modifier) {
         }
     }
     val red = now.hour in 1..3 || now.hour in 6..9
+    val mine = now.plusMinutes(aheadMin.toLong())
     Text(
-        "UTC %02d:%02d:%02d".format(now.hour, now.minute, now.second),
+        "UTC %02d:%02d:%02d\nMío %02d:%02d:%02d".format(now.hour, now.minute, now.second, mine.hour, mine.minute, mine.second),
         modifier.clip(RoundedCornerShape(8.dp)).background((if (red) LocalPalette.current.danger else MaterialTheme.colorScheme.surfaceVariant).copy(alpha = 0.25f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         color = if (red) LocalPalette.current.danger else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -217,7 +219,7 @@ private fun SwapCard(sw: Swap, ui: UiState, vm: MainViewModel) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (sw.hasReceiver) "${a?.display ?: "?"}  ⇄  ${b?.display ?: "?"}" else "${a?.display ?: "?"} · ajuste propio",
+                    if (sw.hasReceiver) "${a?.display ?: sw.nameA.ifEmpty { "?" }}  ⇄  ${b?.display ?: sw.nameB.ifEmpty { sw.otherName.ifEmpty { "?" } }}" else "${a?.display ?: sw.nameA.ifEmpty { "?" }} · ajuste propio",
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
                 )
@@ -231,8 +233,8 @@ private fun SwapCard(sw: Swap, ui: UiState, vm: MainViewModel) {
             }
             Spacer(Modifier.height(10.dp))
             if (!sw.hasReceiver && sw.prev.isNotEmpty()) SwapSide("Antes", sw.prev)
-            SwapSide(if (sw.hasReceiver) a?.display ?: "?" else "Queda", sw.itemsA)
-            if (sw.hasReceiver) SwapSide(b?.display ?: "?", sw.itemsB)
+            SwapSide(if (sw.hasReceiver) a?.display ?: sw.nameA.ifEmpty { "?" } else "Queda", sw.itemsA)
+            if (sw.hasReceiver) SwapSide(b?.display ?: sw.nameB.ifEmpty { sw.otherName.ifEmpty { "?" } }, sw.itemsB)
             if (sw.note.isNotEmpty()) {
                 Text(sw.note, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -241,7 +243,7 @@ private fun SwapCard(sw: Swap, ui: UiState, vm: MainViewModel) {
             }
             if (sw.minutes != 0) {
                 Text(
-                    "Saldo: ${fmtSaldo(sw.minutes)} (${a?.display ?: "?"} ${saldoPhrase(sw.minutes)})",
+                    "Saldo: ${fmtSaldo(sw.minutes)} (${a?.display ?: sw.nameA.ifEmpty { "?" }} ${saldoPhrase(sw.minutes)})",
                     Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
@@ -411,18 +413,13 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false) 
     var input by rememberSaveable { mutableStateOf(ui.serverUrl.removePrefix("http://")) }
     var testing by rememberSaveable { mutableStateOf(false) }
     var result by rememberSaveable { mutableStateOf<String?>(null) }
+    // Ajustes avanzados → «Sincronizar con una PC»: desactivado por defecto (la app funciona con un plan compartido)
+    var pcOn by rememberSaveable { mutableStateOf(!ui.standalone) }
+    var askOff by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    // en la pestaña Más va dentro de otra lista con scroll: sin scroll propio
-    Column(if (onboarding) Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp) else Modifier.padding(horizontal = 20.dp)) {
-        if (onboarding) Text("Conecta con Shifter", style = MaterialTheme.typography.headlineSmall)
-        if (onboarding) {
-            Text(
-                "La app se sincroniza con la web de Shifter que corre en tu PC. El móvil tiene que estar en la misma Wi-Fi.",
-                Modifier.padding(top = 8.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        SectionTitle("Servidor")
+
+    @Composable
+    fun ServerFields() {
         OutlinedTextField(
             value = input,
             onValueChange = { input = it; result = null },
@@ -433,7 +430,8 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false) 
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "En la PC: ejecuta ipconfig y usa la “Dirección IPv4” de la Wi-Fi. El puerto por defecto es 5050.",
+            "En la PC: ejecuta ipconfig y usa la “Dirección IPv4” de la Wi-Fi. El puerto por defecto es 5050." +
+                if (ui.standalone && ui.data != null) "\nAl conectar, los datos de este móvil se reemplazan por los de la PC." else "",
             Modifier.padding(top = 6.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -464,49 +462,93 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false) 
                 style = MaterialTheme.typography.labelLarge,
             )
         }
+    }
 
-        if (!onboarding) {
-            Spacer(Modifier.height(8.dp))
-            SyncPill(ui, Modifier.padding(top = 8.dp))
-            SectionTitle("Sincronizar con la PC cada")
-            val every = listOf(30 to "30 s", 60 to "1 min", 300 to "5 min", 900 to "15 min")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                every.forEachIndexed { i, (secs, label) ->
-                    SegmentedButton(
-                        selected = ui.syncSeconds == secs,
-                        onClick = { vm.setSyncEvery(secs) },
-                        shape = SegmentedButtonDefaults.itemShape(i, every.size),
-                    ) { Text(label) }
-                }
-            }
+    // en la pestaña Más va dentro de otra lista con scroll: sin scroll propio
+    Column(if (onboarding) Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp) else Modifier.padding(horizontal = 20.dp)) {
+        if (onboarding) {
+            Text("Conectar con la PC", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "Además se envía solo unos segundos después de cada cambio y al cerrar la app. Si la PC está apagada, se reintenta después.",
-                Modifier.padding(top = 6.dp),
-                style = MaterialTheme.typography.bodySmall,
+                "La app se sincroniza con la web de Shifter que corre en tu PC. El móvil tiene que estar en la misma Wi-Fi.",
+                Modifier.padding(top = 8.dp, bottom = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(onClick = vm::syncNow, enabled = !ui.syncing, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Text(if (ui.syncing) "Sincronizando…" else "Sincronizar ahora")
+            ServerFields()
+            return@Column
+        }
+
+        SectionTitle("Apariencia")
+        val options = listOf("system" to "Sistema", "dark" to "Oscuro", "light" to "Claro")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, (key, label) ->
+                SegmentedButton(
+                    selected = ui.theme == key,
+                    onClick = { vm.setTheme(key) },
+                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                ) { Text(label) }
             }
-            SectionTitle("Apariencia")
-            val options = listOf("system" to "Sistema", "dark" to "Oscuro", "light" to "Claro")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                options.forEachIndexed { i, (key, label) ->
-                    SegmentedButton(
-                        selected = ui.theme == key,
-                        onClick = { vm.setTheme(key) },
-                        shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                    ) { Text(label) }
-                }
+        }
+
+        SectionTitle("Ajustes avanzados")
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("Sincronizar con una PC")
+                Text(
+                    if (pcOn) "Envía tus cambios a la web de Shifter y trae los de los demás"
+                    else "Desactivado: la app usa el plan de este móvil (p. ej. un archivo .shifter)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            SectionTitle("Acerca de")
-            Text("Shifter móvil ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "El móvil tiene su propia base: pintas, editas y calculas sin la PC. Cada cierto tiempo envía tus cambios y trae los de la web; si los dos tocan lo mismo, gana el cambio más reciente.",
-                Modifier.padding(top = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            androidx.compose.material3.Switch(
+                checked = pcOn,
+                onCheckedChange = { on -> if (on) pcOn = true else if (ui.standalone) pcOn = false else askOff = true },
             )
         }
+        if (pcOn) {
+            Spacer(Modifier.height(8.dp))
+            ServerFields()
+            if (!ui.standalone) {
+                SyncPill(ui, Modifier.padding(top = 12.dp))
+                SectionTitle("Sincronizar con la PC cada")
+                val every = listOf(30 to "30 s", 60 to "1 min", 300 to "5 min", 900 to "15 min")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    every.forEachIndexed { i, (secs, label) ->
+                        SegmentedButton(
+                            selected = ui.syncSeconds == secs,
+                            onClick = { vm.setSyncEvery(secs) },
+                            shape = SegmentedButtonDefaults.itemShape(i, every.size),
+                        ) { Text(label) }
+                    }
+                }
+                Text(
+                    "Además se envía solo unos segundos después de cada cambio y al cerrar la app. Si la PC está apagada, se reintenta después.",
+                    Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(onClick = vm::syncNow, enabled = !ui.syncing, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Text(if (ui.syncing) "Sincronizando…" else "Sincronizar ahora")
+                }
+            }
+        }
+
+        SectionTitle("Acerca de")
+        Text("Shifter móvil ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "El móvil tiene su propia base: pintas, editas y calculas sin la PC. Con la PC activada, cada cierto tiempo envía tus cambios y trae los de la web; si los dos tocan lo mismo, gana el cambio más reciente.",
+            Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (askOff) {
+        ConfirmDialog(
+            "Desactivar la PC",
+            "Los datos se quedan en este móvil y se editan solo aquí. Los cambios de turno con otra persona y el saldo necesitan la PC.",
+            "Desactivar",
+            onConfirm = { vm.disconnectPc(); askOff = false; if (vm.ui.value.standalone) pcOn = false },
+            onDismiss = { askOff = false },
+        )
     }
 }

@@ -89,10 +89,10 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
             if (section == "shifts") ShiftsSection(data, ui, vm)
             Group("Opciones de la web", "Calendario, pago, reunión, cambios y exportación", section == "options") { section = if (section == "options") null else "options" }
             if (section == "options") OptionsSection(data, ui, vm)
-            Group("Importar / exportar", "Copias JSON, CSV y SQLite", section == "data") { section = if (section == "data") null else "data" }
-            if (section == "data") DataSection(ui, vm)
+            Group("Importar / exportar", "Compartir plan (.shifter) · copias JSON, CSV y SQLite", section == "data") { section = if (section == "data") null else "data" }
+            if (section == "data") DataSection(data, ui, vm)
         }
-        Group("Conexión y apariencia", ui.serverUrl.removePrefix("http://"), section == "app") { section = if (section == "app") null else "app" }
+        Group("Conexión y apariencia", if (ui.standalone) "Sin PC · ajustes avanzados" else ui.serverUrl.removePrefix("http://"), section == "app") { section = if (section == "app") null else "app" }
         if (section == "app") SettingsScreen(ui, vm)
     }
 }
@@ -205,7 +205,7 @@ private fun PersonDialog(p: Person?, vm: MainViewModel, onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
     if (askDelete && p != null) {
-        ConfirmDialog("Eliminar a ${p.display}", "Se borran también todas sus asignaciones y cambios. No se puede deshacer.", "Eliminar", danger = true,
+        ConfirmDialog("Eliminar a ${p.display}", "Se borran sus días y su saldo. Sus cambios de turno se conservan (también son de la otra persona) con su nombre.", "Eliminar", danger = true,
             onConfirm = { vm.deletePerson(p.id); askDelete = false; onDismiss() }, onDismiss = { askDelete = false })
     }
 }
@@ -267,6 +267,27 @@ private fun ShiftDialog(s: Shift?, vm: MainViewModel, onDismiss: () -> Unit) {
     var off by rememberSaveable { mutableStateOf(s?.isOff ?: false) }
     var askDelete by rememberSaveable { mutableStateOf(false) }
     val timeOk = { t: String -> t.isEmpty() || Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(t) }
+    if (s != null) {
+        // turno existente: solo se cambia el nombre (no se borra; sus días siguen siendo el mismo turno)
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Cambiar nombre del turno") },
+            text = {
+                Column {
+                    OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        "${s.abbr} · ${s.hours ?: "sin horario"}\nLos turnos no se pueden borrar ni cambiar de letra, color u horario; sus días siguen igual.",
+                        Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = { vm.saveShift(s.id, JSONObject().put("name", name.trim())); onDismiss() }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (s == null) "Nuevo turno" else "Editar turno") },
@@ -313,7 +334,9 @@ private fun OptionsSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
         mutableStateMapOf<String, String>().apply {
             listOf("first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "show_adjacent_days", "pay_day", "meeting_day",
                 "weekly_hours_target", "mt_ask", "swap_overlay_letters", "swap_highlight_cells", "export_tasks", "weekend_border_color", "weekend_letter_color",
+                "utc_clock", "utc_offset",
             ).forEach { put(it, data.settings[it].orEmpty()) }
+            if (this["utc_offset"].isNullOrEmpty()) put("utc_offset", "5")
         }
     }
     Column(Modifier.padding(horizontal = 20.dp)) {
@@ -346,6 +369,11 @@ private fun OptionsSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
         OptionSwitch(values, "mt_ask", "Preguntar siempre al interpretar un MT")
         OptionSwitch(values, "swap_overlay_letters", "Mostrar letra tentativa en cambios pendientes")
         OptionSwitch(values, "swap_highlight_cells", "Resaltar días con cambio pendiente")
+        SectionTitle("Reloj UTC (pestaña Equipo)")
+        OptionSwitch(values, "utc_clock", "Mostrar reloj UTC y el mío")
+        OutlinedTextField(values["utc_offset"].orEmpty(), { v -> values["utc_offset"] = v.filter { it.isDigit() || it == '-' }.take(4) },
+            label = { Text("Minutos que va adelantado mi UTC") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
         SectionTitle("Exportación")
         OptionSwitch(values, "export_tasks", "Incluir asignaciones al exportar")
         Button(
@@ -367,16 +395,106 @@ private fun OptionSwitch(values: MutableMap<String, String>, key: String, label:
 
 // --- importar / exportar ---
 
+/** Botón «Abrir un plan»: elige un archivo .shifter y lo ofrece a la app (se confirma antes de abrirlo). */
 @Composable
-private fun DataSection(ui: UiState, vm: MainViewModel) {
+fun rememberOpenPlan(vm: MainViewModel): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            vm.offerPlan(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readPlanText(context, uri) })
+        }
+    }
+    return { launcher.launch(arrayOf("*/*")) }
+}
+
+/** Lee un archivo recibido (máx. 5 MB); null si no se puede. */
+fun readPlanText(context: android.content.Context, uri: Uri): String? = runCatching {
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        val bytes = input.readNBytesCompat(dev.shifter.mobile.PlanFile.MAX_BYTES + 1)
+        if (bytes.size > dev.shifter.mobile.PlanFile.MAX_BYTES) null else String(bytes, Charsets.UTF_8)
+    }
+}.getOrNull()
+
+private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    while (out.size() < max) {
+        val n = read(buf, 0, minOf(buf.size, max - out.size()))
+        if (n < 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
+
+@Composable
+private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pendingImport by remember { mutableStateOf<Pair<String, Uri>?>(null) }
     var importKind by rememberSaveable { mutableStateOf("json") }
+    var planPerson by rememberSaveable { mutableStateOf(ui.person?.id) }
+    var pickPlan by rememberSaveable { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) pendingImport = importKind to uri
     }
+    val openPlan = rememberOpenPlan(vm)
     Column(Modifier.padding(horizontal = 20.dp)) {
+        SectionTitle("Plan para compartir (.shifter)")
+        Text(
+            "Archivo con el plan de una persona: sus turnos, sus cambios y su saldo. Quien lo abre en la app lo ve sin conectarse a la PC. No lleva apodos, emojis, fichas ni los planes de los demás.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val who = planPerson?.let(data::person)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+            OutlinedButton(onClick = { pickPlan = true }, modifier = Modifier.weight(1f)) { Text(who?.name ?: "Elegir persona", maxLines = 1) }
+            Button(onClick = {
+                val p = who ?: return@Button vm.toast("Elige la persona")
+                scope.launch {
+                    val file = vm.exportPlan(p.id, File(context.cacheDir, "exports")) ?: return@launch vm.toast("No se pudo crear el archivo")
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                    val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
+                        .putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, "Plan de ${p.name}")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    context.startActivity(Intent.createChooser(send, "Compartir plan de ${p.name}"))
+                }
+            }, enabled = who != null) { Text("Compartir") }
+        }
+        OutlinedButton(onClick = openPlan, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Abrir un plan (.shifter)…") }
+
+        SectionTitle("Copias de seguridad")
+        if (!ui.standalone) {
+            Text(
+                "Con la PC, las copias las hace la web cada 24 h (en la web: Opciones → Copias de seguridad).",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            var tick by remember { mutableStateOf(0) }
+            var restoreFile by remember { mutableStateOf<File?>(null) }
+            val snaps = remember(tick, ui.data) { vm.snapshots() }
+            Text(
+                "Sin PC el móvil guarda una copia cada 24 h (las últimas 14). Puedes volver a cualquiera.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(onClick = { vm.snapshotNow(); tick++ }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Hacer una copia ahora") }
+            snaps.take(20).forEach { f ->
+                val t = java.time.Instant.ofEpochMilli(f.lastModified()).atZone(java.time.ZoneId.systemDefault())
+                val kind = when {
+                    "_manual" in f.name -> " · manual"
+                    "_antes" in f.name -> " · antes de restaurar"
+                    else -> ""
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("%02d/%02d/%d %02d:%02d$kind".format(t.dayOfMonth, t.monthValue, t.year, t.hour, t.minute), Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { restoreFile = f }) { Text("Restaurar") }
+                }
+            }
+            restoreFile?.let { f ->
+                ConfirmDialog("Restaurar copia", "Todo quedará como estaba en esa copia. Antes se guarda una copia de cómo está ahora.", "Restaurar",
+                    onConfirm = { vm.restoreSnapshot(f); restoreFile = null; tick++ }, onDismiss = { restoreFile = null })
+            }
+        }
         SectionTitle("Exportar (compartir archivo)")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("json" to "JSON", "csv" to "CSV", "sqlite" to "SQLite").forEach { (kind, label) ->
@@ -404,6 +522,10 @@ private fun DataSection(ui: UiState, vm: MainViewModel) {
                 OutlinedButton(onClick = { importKind = kind; picker.launch("*/*") }, enabled = ui.online, modifier = Modifier.weight(1f)) { Text(label) }
             }
         }
+    }
+    if (pickPlan) {
+        PersonSheet(data, null, ui.recents, multi = false, selected = emptySet(),
+            onPick = { planPerson = it; pickPlan = false }, onClear = {}, onDismiss = { pickPlan = false }, title = "¿El plan de quién?")
     }
     pendingImport?.let { (kind, uri) ->
         ConfirmDialog(

@@ -11,15 +11,34 @@ const TASKS = [
   { code: "F", group: "mañana" }, { code: "G", group: "mañana" }, { code: "H", group: "mañana" },
   { code: "MT", group: "mañana" }, { code: "PR", group: "mañana" }, { code: "FG", group: "mañana" },
   { code: "CE", group: "mañana" }, { code: "HD", group: "mañana" }, { code: "CD", group: "mañana" },
+  { code: "CAP", group: "mañana" }, // capacitación: no obligatoria, la pueden tener varias personas
   { code: "REL", group: "tarde" },
   { code: "I", group: "noche" }, { code: "J", group: "noche" }, { code: "K", group: "noche" },
 ];
 const TASK_GROUPS_UI = [
   { label: "Día", group: "mañana", codes: ["A", "B", "E", "F", "G", "H"] },
-  { label: "Extra", group: "mañana", codes: ["MT", "PR", "FG", "CE", "HD", "CD"] },
+  { label: "Extra", group: "mañana", codes: ["MT", "PR", "FG", "CE", "HD", "CD", "CAP"] },
   { label: "Tarde", group: "tarde", codes: ["REL"] },
   { label: "Noche", group: "noche", codes: ["J", "K", "I"] },
 ];
+// Las pueden tener varias personas el mismo día; el resto pide confirmación si ya las tiene alguien.
+const REPEATABLE_TASKS = new Set(["PR", "MT", "H", "E", "CAP", "REL"]);
+
+/** ¿Quién más tiene ya la asignación code ese día? (nombres) */
+function taskHolders(date, code, exceptPid) {
+  const c = code.toUpperCase();
+  const names = [];
+  for (const a of state.assignments) {
+    if (a.date !== date || a.person_id === exceptPid) continue;
+    const codes = String(a.task || "").toUpperCase().split("/").map((x) => x.trim())
+      .flatMap((x) => (x === "FG" ? ["F", "G"] : [x]));
+    if (codes.includes(c) || (c === "FG" && (codes.includes("F") || codes.includes("G")))) {
+      const p = personById(a.person_id);
+      if (p) names.push(displayName(p));
+    }
+  }
+  return names;
+}
 
 function savedSection() {
   try {
@@ -530,11 +549,17 @@ function applyTheme() {
 function renderUtcClock() {
   const el = $("#utcClock");
   if (!el) return;
+  // desactivado por defecto (Opciones → Reloj UTC); «Mío» = UTC con N minutos de adelanto
+  const on = state.settings.utc_clock === "1";
+  el.classList.toggle("hidden", !on);
+  if (!on) return;
   const now = new Date();
-  const h = now.getUTCHours(), m = now.getUTCMinutes(), s = now.getUTCSeconds();
-  const t = h * 60 + m;
+  const fmt = (d) => `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+  const ahead = Number(state.settings.utc_offset ?? 5) || 0;
+  const t = now.getUTCHours() * 60 + now.getUTCMinutes();
   const red = (t >= 60 && t < 240) || (t >= 360 && t < 600);
-  el.textContent = `UTC ${pad(h)}:${pad(m)}:${pad(s)}`;
+  el.textContent = `UTC ${fmt(now)} · Mío ${fmt(new Date(now.getTime() + ahead * 60000))}`;
+  el.title = `UTC real y tu UTC con ${ahead} min de adelanto (rojo entre 01:00–04:00 y 06:00–10:00 UTC)`;
   el.classList.toggle("utc-red", red);
 }
 
@@ -685,8 +710,7 @@ function renderSidebar() {
       <span class="sname">${esc(s.name)}</span>
       <span class="hours">${esc(hours)}</span>
       <span class="row-actions">
-        <button title="Editar" onclick="editShift(${s.id})">&#9998;</button>
-        <button class="del" title="Borrar" onclick="deleteShift(${s.id})">&#10005;</button>
+        <button title="Cambiar nombre" onclick="editShift(${s.id})">&#9998;</button>
       </span>`;
     shiftsEl.appendChild(item);
   }
@@ -1667,6 +1691,15 @@ async function handleTaskCellClick(date) {
       showMessage(e.message);
     }
   } else if (state.paintTask) {
+    const code = state.paintTask.toUpperCase();
+    const mineNow = (byPersonDate().get(state.activePersonId)?.get(date) || []).some((a) => String(a.task || "").toUpperCase() === code);
+    if (!mineNow && !REPEATABLE_TASKS.has(code)) {
+      const others = taskHolders(date, code, state.activePersonId);
+      if (others.length) {
+        const ok = await confirmDialog(`${code} ya la tiene ${others.join(", ")} ese día.\n\n¿Ponerla también a esta persona?`);
+        if (!ok) return;
+      }
+    }
     try {
       await api("POST", "/api/assignments/settask", {
         person_id: state.activePersonId,
@@ -2303,7 +2336,7 @@ async function savePerson(id) {
 
 async function deletePerson(id) {
   const p = personById(id);
-  const ok = await confirmDialog(`¿Borrar a ${p ? p.name : ""} y todas sus asignaciones?`);
+  const ok = await confirmDialog(`¿Borrar a ${p ? p.name : ""}?\n\nSe borran sus días y su saldo. Sus cambios de turno se conservan con su nombre (también son de la otra persona).`);
   if (!ok) return;
   try { await api("DELETE", `/api/people/${id}`); } catch (e) { showMessage(e.message); }
   await refresh();
@@ -2386,28 +2419,18 @@ async function createPerson() {
 function editShift(id) {
   const s = shiftById(id);
   if (!s) return;
-  openModal("Editar turno", `
+  // Solo se cambia el nombre: el turno sigue siendo el mismo para todas sus asignaciones (no se puede borrar).
+  openModal("Cambiar nombre del turno", `
     <div class="form">
       <div class="row">
         <label>Nombre
           <input type="text" id="fName" value="${esc(s.name)}">
         </label>
         <label style="max-width:80px">Abrev.
-          <input type="text" id="fAbbr" value="${esc(s.abbr)}" maxlength="2">
+          <input type="text" value="${esc(s.abbr)}" disabled>
         </label>
       </div>
-      <label>Color
-        <div class="color-picker"><input type="color" id="fColor" value="${esc(s.color)}"></div>
-      </label>
-      <div class="row">
-        <label>Inicio
-          <input type="time" id="fStart" value="${esc(s.start_time || "")}">
-        </label>
-        <label>Fin
-          <input type="time" id="fEnd" value="${esc(s.end_time || "")}">
-        </label>
-      </div>
-      <label class="check"><input type="checkbox" id="fOff" ${s.is_off ? "checked" : ""}> Día libre (sin horario)</label>
+      <p class="muted">${esc(s.start_time && s.end_time ? `${s.start_time}–${s.end_time}` : "Sin horario")} · los turnos no se pueden borrar ni cambiar de letra, color u horario; sus días siguen igual.</p>
       <div class="btn-row">
         <button class="btn" onclick="closeModal()">Cancelar</button>
         <button class="btn primary" onclick="saveShift(${id})">Guardar</button>
@@ -2417,14 +2440,7 @@ function editShift(id) {
 
 async function saveShift(id) {
   try {
-    await api("PUT", `/api/shifts/${id}`, {
-      name: $("#fName").value.trim(),
-      abbr: $("#fAbbr").value.trim(),
-      color: $("#fColor").value,
-      start_time: $("#fStart").value || null,
-      end_time: $("#fEnd").value || null,
-      is_off: $("#fOff").checked,
-    });
+    await api("PUT", `/api/shifts/${id}`, { name: $("#fName").value.trim() });
   } catch (e) {
     showMessage(e.message);
     return;
@@ -2433,12 +2449,43 @@ async function saveShift(id) {
   await refresh();
 }
 
-async function deleteShift(id) {
-  const s = shiftById(id);
-  const ok = await confirmDialog(`¿Borrar el turno ${s ? s.name : ""}? Se borrarán sus asignaciones.`);
+/** Opciones → Copias de seguridad: lista de copias diarias, crear una ahora y volver a una. */
+async function openBackups() {
+  let d;
+  try { d = await api("GET", "/api/backups"); } catch (e) { showMessage(e.message); return; }
+  const fmt = (t) => new Date(t * 1000).toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const rows = d.backups.map((b) => `
+    <div class="backup-row">
+      <span><strong>${esc(fmt(b.mtime))}</strong> <span class="muted">· ${esc(b.kind)} · ${Math.round(b.size / 1024)} KB</span></span>
+      <button class="btn small" onclick="restoreBackup('${escAttr(b.name)}', '${escAttr(fmt(b.mtime))}')">Restaurar</button>
+    </div>`).join("");
+  openModal("Copias de seguridad", `
+    <div class="form">
+      <p class="muted">Una copia automática cada ${d.every_hours} h (se guardan las últimas ${d.keep}) en web\\data\\backups. Restaurar guarda antes una copia del estado actual, así que se puede deshacer.</p>
+      <div class="btn-row"><button class="btn primary" onclick="createBackup()">Hacer una copia ahora</button></div>
+      <div class="backup-list">${rows || '<div class="empty-note">Aún no hay copias.</div>'}</div>
+    </div>`);
+}
+
+async function createBackup() {
+  try { await api("POST", "/api/backups"); } catch (e) { showMessage(e.message); return; }
+  await openBackups();
+}
+
+async function restoreBackup(name, label) {
+  const ok = await confirmDialog(`¿Volver a la copia del ${label}?\n\nTodo (personas, turnos, días, cambios y saldo) quedará como estaba entonces. Antes se guarda una copia de cómo está ahora.`);
   if (!ok) return;
-  try { await api("DELETE", `/api/shifts/${id}`); } catch (e) { showMessage(e.message); }
+  try { await api("POST", `/api/backups/${encodeURIComponent(name)}/restore`); } catch (e) { showMessage(e.message); return; }
+  closeModal();
   await refresh();
+  showMessage(`Restaurada la copia del ${label}.`);
+}
+window.openBackups = openBackups;
+window.createBackup = createBackup;
+window.restoreBackup = restoreBackup;
+
+function deleteShift() {
+  showMessage("Los turnos no se pueden borrar: solo se puede cambiar su nombre.");
 }
 
 function addShiftModal() {
@@ -2549,6 +2596,20 @@ function openSettings() {
           </div>
         </section>
         <section class="set-section">
+          <h4 class="set-title">Copias de seguridad</h4>
+          <p class="muted">Se guarda una copia de todo cada 24 h (las últimas 30). Puedes volver a cualquiera.</p>
+          <button class="btn" type="button" onclick="openBackups()">Ver copias y restaurar…</button>
+        </section>
+        <section class="set-section">
+          <h4 class="set-title">Reloj UTC</h4>
+          <div class="set-checks">
+            <label class="check"><input type="checkbox" id="fUtcClock" ${s.utc_clock === "1" ? "checked" : ""}> Mostrar reloj UTC (y el mío adelantado)</label>
+          </div>
+          <label>Minutos que va adelantado mi UTC
+            <input type="number" id="fUtcOffset" value="${esc(s.utc_offset ?? "5")}" min="-120" max="120">
+          </label>
+        </section>
+        <section class="set-section">
           <h4 class="set-title">Exportación</h4>
           <div class="set-checks">
             <label class="check"><input type="checkbox" id="fExportTasks" ${s.export_tasks === "1" ? "checked" : ""}> Mostrar asignaciones en la imagen exportada</label>
@@ -2586,6 +2647,8 @@ async function saveSettings() {
       weekly_hours_target: $("#fTarget").value,
       show_adjacent_days: $("#fAdjacent").checked ? "1" : "0",
       mt_ask: $("#fMtAsk").checked ? "1" : "0",
+      utc_clock: $("#fUtcClock").checked ? "1" : "0",
+      utc_offset: String(Math.max(-120, Math.min(120, Math.round(Number($("#fUtcOffset").value) || 0)))),
       swap_overlay_letters: $("#fSwapLetters").checked ? "1" : "0",
       swap_highlight_cells: $("#fSwapHighlight").checked ? "1" : "0",
       telegram_bot_token: $("#fToken").value.trim(),
@@ -3101,9 +3164,11 @@ window.pickMtOption = (i) => {
 };
 
 function swapCard(sw, done) {
-  const pa = personById(sw.person_a);
+  // si la persona se borró, el cambio se conserva con su nombre
+  const gone = (name) => ({ name: name ? `${name} (borrada)` : "(borrada)", nick: "", emoji: "", is_primary: 0 });
+  const pa = personById(sw.person_a) || gone(sw.name_a);
   const noRec = sw.person_a === sw.person_b;
-  const pb = noRec ? null : personById(sw.person_b);
+  const pb = noRec ? null : (personById(sw.person_b) || gone(sw.name_b));
   const chipsA = noRec
     ? ((sw.targets || []).length
         ? sw.targets.map((t) => `<span class="sc-chip" style="background:${esc(t.color)};color:${contrastColor(t.color)}">${fullDateLabel(t.date)} · ${esc(t.abbr)} ${esc(t.shift_name)}</span>`).join(" ")
@@ -5637,6 +5702,13 @@ function bindEvents() {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".io-menu").forEach((m) => m.classList.add("hidden"));
       exportImage();
+    });
+  });
+  document.querySelectorAll(".export-plan").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".io-menu").forEach((m) => m.classList.add("hidden"));
+      if (!state.activePersonId) { showMessage("Elige primero la persona activa"); return; }
+      window.location.href = `/api/export/plan?person_id=${state.activePersonId}`;
     });
   });
   document.querySelectorAll(".import-file").forEach((inp) => {
