@@ -151,18 +151,126 @@ fun MonthBar(ui: UiState, vm: MainViewModel, trailing: @Composable () -> Unit = 
     var picker by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { vm.goMonth(-1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Mes anterior") }
-        Column(
-            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { picker = true }.padding(vertical = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Row(
+            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { picker = true }.padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("${monthName(ui.month.month)} ${ui.month.year} ▾", style = MaterialTheme.typography.titleLarge)
-            SyncPill(ui)
+            Text("${monthName(ui.month.month)} ${ui.month.year}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(" ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            SyncDot(ui) // estado de la PC en un punto (el texto completo está en Más)
         }
         IconButton(onClick = { vm.goMonth(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente") }
         if (ui.month != YearMonth.now()) TextButton(onClick = vm::goToday, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Hoy") }
         trailing()
     }
     if (picker) MonthPicker(ui.month, onPick = { vm.showMonth(it); picker = false }, onDismiss = { picker = false })
+}
+
+/** Punto de estado de sincronización: verde al día, naranja pendiente/sin PC disponible, gris sin PC. */
+@Composable
+private fun SyncDot(ui: UiState) {
+    val p = LocalPalette.current
+    val color = when {
+        ui.standalone -> MaterialTheme.colorScheme.outline
+        ui.syncing || ui.conn == Conn.Syncing -> MaterialTheme.colorScheme.primary
+        ui.busy -> p.warn
+        ui.conn == Conn.Online -> p.ok
+        else -> p.warn
+    }
+    Box(Modifier.size(9.dp).clip(CircleShape).background(color))
+}
+
+/** Persona activa: pastilla con su color, avatar y nombre. Al tocarla se elige otra. */
+@Composable
+private fun PersonHeader(person: Person, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = person.color.toColor()
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = c.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, c.copy(alpha = 0.55f)),
+    ) {
+        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(person, 32)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    person.display + if (person.emoji.isNotEmpty()) " ${person.emoji}" else "",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (person.nick.isNotBlank() && person.nick != person.name) {
+                    Text(person.name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+            Icon(Icons.Filled.KeyboardArrowDown, "Cambiar persona", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * Fila compacta sobre el calendario: pago, reunión y saldo de horas como chips pequeños (antes eran tarjetas
+ * grandes que empujaban el calendario hacia abajo). Al tocarlos se abre el detalle.
+ */
+@Composable
+private fun InfoChips(data: ShifterState, ui: UiState, vm: MainViewModel, person: Person) {
+    val month = ui.month
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    val pay = data.payTarget(month)
+    val meet = data.meetTarget(month)
+    val saldo = remember(data, person.id, month) { data.balanceUpTo(person.id, month.plusMonths(1).atDay(1).toString()) }
+    fun fmt(d: LocalDate) = "${dayName(d.dayOfWeek, short = true).take(3).lowercase()} ${d.dayOfMonth}"
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (pay != null) MiniChip("$", PayColor, "${fmt(pay.date)} · ${data.turnsUntil(person.id, pay.date)}t", "pay" in ui.highlight) { open = "pay" }
+        MiniChip("⚑", MeetColor, "${fmt(meet.date)} · ${data.turnsUntil(person.id, meet.date)}t", "meet" in ui.highlight) { open = "meet" }
+        if (saldo.total != 0 || saldo.open.isNotEmpty()) {
+            val p = LocalPalette.current
+            val c = if (saldo.total > 0) p.ok else if (saldo.total < 0) p.danger else MaterialTheme.colorScheme.outline
+            MiniChip("±", c, fmtSaldo(saldo.total), false) { open = "saldo" }
+        }
+    }
+    when (open) {
+        "pay", "meet" -> SpecialSheet(open!!, data, ui, vm) { open = null }
+        "saldo" -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = { open = null },
+            title = { Text("Saldo de horas · ${person.display}") },
+            text = {
+                Column {
+                    Text("Al cierre de ${monthName(month.month).lowercase()}: ${saldoPhrase(saldo.total)}", style = MaterialTheme.typography.titleMedium)
+                    saldo.open.forEach { b ->
+                        val d = LocalDate.parse(b.date)
+                        Text("${d.dayOfMonth}/${d.monthValue}  ${fmtSaldo(b.minutes)}  ${b.reason.ifEmpty { "Ajuste propio" }}",
+                            Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Se anota o salda en la pestaña Cambios.", Modifier.padding(top = 10.dp),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = null }) { Text("Cerrar") } },
+        )
+    }
+}
+
+@Composable
+private fun MiniChip(symbol: String, color: Color, text: String, on: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (on) color.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, if (on) color else MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(Modifier.padding(start = 4.dp, end = 10.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Badge(symbol, color, 20)
+            Spacer(Modifier.width(6.dp))
+            Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
 }
 
 /** Selector de mes por año (el desplegable del título en la web). */
@@ -223,9 +331,19 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
     Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(isRefreshing = false, onRefresh = vm::refresh) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (person != null) PersonButton(person, { pickPerson = true }, Modifier.weight(1f))
+                // cabecera compacta: persona (con su color) · comparar · compartir
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (person != null) PersonHeader(person, { pickPerson = true }, Modifier.weight(1f))
                     else Spacer(Modifier.weight(1f))
+                    if (data != null && person != null) {
+                        val n = ui.compareIds.size
+                        IconButton(onClick = { pickCompare = true }) {
+                            androidx.compose.material3.BadgedBox(badge = { if (n > 0) androidx.compose.material3.Badge { Text("$n") } }) {
+                                Text("⇄", fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                                    color = if (n > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                     IconButton(
                         onClick = {
                             // imagen con el mismo diseño que la exportación PNG de la web (no una captura de pantalla)
@@ -241,16 +359,14 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                         enabled = data != null,
                     ) { Icon(Icons.Filled.Share, "Exportar imagen") }
                 }
-                Spacer(Modifier.height(4.dp))
                 MonthBar(ui, vm)
                 if (data == null || person == null) {
                     EmptyState(ui)
                     return@Column
                 }
-                CompareBar(ui, data, vm, onAdd = { pickCompare = true })
-                Column(Modifier.capturable(capture).padding(vertical = 8.dp)) {
-                    SaldoStrip(data, person, ui.month)
-                    SpecialDaysLine(data, ui, vm)
+                if (ui.compareIds.isNotEmpty()) CompareBar(ui, data, vm, onAdd = { pickCompare = true })
+                Column(Modifier.capturable(capture).padding(bottom = 8.dp)) {
+                    InfoChips(data, ui, vm, person)
                     MonthGrid(ui, data, person.id, onSwipe = vm::goMonth) { d ->
                         if (!vm.applyTool(d)) openDay = d.toString()
                     }
