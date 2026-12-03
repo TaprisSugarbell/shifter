@@ -1,4 +1,4 @@
-﻿# Finales de línea iguales en laptop y PC (evita diffs falsos y scripts rotos)
+# Finales de línea iguales en laptop y PC (evita diffs falsos y scripts rotos)
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
