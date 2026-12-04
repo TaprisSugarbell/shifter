@@ -354,12 +354,10 @@ class BotRuntime:
 
 
 def get_token_from_settings():
-    conn = get_db()
-    try:
-        row = conn.execute("SELECT value FROM settings WHERE key = 'telegram_bot_token'").fetchone()
-    finally:
-        conn.close()
-    return (row["value"] if row else "").strip()
+    """El token vive en data/bot_token.txt; se escribe desde Opciones > Avanzado."""
+    from database import read_bot_token
+
+    return read_bot_token()
 
 
 def start_bot_thread():

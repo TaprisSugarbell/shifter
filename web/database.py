@@ -4,6 +4,66 @@ import sqlite3
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("SHIFTER_DB_PATH") or os.path.join(BASE_DIR, "data", "shifter.db")
+# El token del bot vive en su propio archivo, nunca en la base: así no viaja en copias, exportaciones ni planes.
+TOKEN_PATH = os.path.join(os.path.dirname(DB_PATH), "bot_token.txt")
+
+
+def read_bot_token():
+    try:
+        with open(TOKEN_PATH, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def write_bot_token(value):
+    value = str(value or "").strip()
+    os.makedirs(os.path.dirname(TOKEN_PATH), exist_ok=True)
+    if not value:
+        try:
+            os.remove(TOKEN_PATH)
+        except OSError:
+            pass
+        return
+    with open(TOKEN_PATH, "w", encoding="utf-8") as f:
+        f.write(value)
+
+
+def move_token_out_of_db(conn):
+    """Saca el token de la base (y de las copias de seguridad) a su archivo: una vez y en silencio."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'telegram_bot_token'").fetchone()
+    token = (row["value"] if row and row["value"] else "").strip()
+    if not token:
+        return
+    if not read_bot_token():
+        write_bot_token(token)
+    conn.execute("UPDATE settings SET value = '' WHERE key = 'telegram_bot_token'")
+    conn.commit()
+    conn.execute("VACUUM")  # que no quede en páginas libres del archivo
+    scrub_backups(token)
+
+
+def scrub_backups(token):
+    """Borra el token de las copias ya hechas: estaban guardadas con él dentro."""
+    folder = os.path.join(os.path.dirname(DB_PATH), "backups")
+    if not os.path.isdir(folder):
+        return
+    for name in os.listdir(folder):
+        if not name.endswith(".db"):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            old = sqlite3.connect(path)
+            try:
+                if not old.execute("SELECT 1 FROM settings WHERE key = 'telegram_bot_token' AND value != ''").fetchone():
+                    continue
+                old.execute("UPDATE settings SET value = '' WHERE key = 'telegram_bot_token'")
+                old.commit()
+                old.execute("VACUUM")
+            finally:
+                old.close()
+        except sqlite3.Error:
+            continue
 
 DEFAULT_SETTINGS = {
     "theme": "dark",
@@ -226,6 +286,7 @@ def init_db():
         )
     conn.execute("UPDATE shifts SET is_off = 0 WHERE shift_group = 'permiso'")
     remove_duplicate_assignments(conn)
+    move_token_out_of_db(conn)  # el token del bot pasa a data/bot_token.txt (y se limpia de las copias)
     sync_users(conn)
     conn.commit()
     conn.close()

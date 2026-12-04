@@ -211,6 +211,11 @@ class Store(context: Context) {
         get() = prefs.getBoolean("share_app_look", false)
         set(v) = prefs.edit().putBoolean("share_app_look", v).apply()
 
+    /** Widget: true = empieza hoy y siguen los 6 días siguientes; false = la semana del calendario. */
+    var widgetFromToday: Boolean
+        get() = prefs.getBoolean("widget_from_today", true)
+        set(v) = prefs.edit().putBoolean("widget_from_today", v).apply()
+
     var compareIds: Set<Int>
         get() = prefs.getString("compare", "").orEmpty().split(",").mapNotNull { it.toIntOrNull() }.toSet()
         set(v) = prefs.edit().putString("compare", v.joinToString(",")).apply()

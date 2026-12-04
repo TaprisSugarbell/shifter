@@ -1,6 +1,8 @@
 package dev.shifter.mobile
 
 import org.json.JSONArray
+import java.time.LocalDate
+import java.time.YearMonth
 import org.json.JSONObject
 
 data class Person(
@@ -96,6 +98,27 @@ data class ShifterState(
     private val byPersonDate = assignments.groupBy { it.personId to it.date }
     private val byDate = assignments.groupBy { it.date }
 
+    /**
+     * Resumen de todo lo que contiene el plan, sin los ids de las filas: dos estados con el mismo
+     * resumen tienen exactamente los mismos datos. Sirve para ver si unos cambios se anulan entre sí.
+     */
+    fun signature(): String = buildString {
+        people.sortedBy { it.id }.forEach { p ->
+            append("P${p.id}|${p.name}|${p.nick}|${p.emoji}|${p.color}|${p.isPrimary}|${p.pinned}|${p.pinOrder}|")
+            append(p.profile.toSortedMap().entries.joinToString(",") { e -> "${e.key}=${e.value}" }).append('\n')
+        }
+        shifts.sortedBy { it.id }.forEach { t ->
+            append("S${t.id}|${t.name}|${t.abbr}|${t.color}|${t.start}|${t.end}|${t.isOff}|${t.group}|${t.sortOrder}").append('\n')
+        }
+        assignments.groupBy { "${it.personId}|${it.date}" }.toSortedMap().forEach { (k, l) ->
+            append("A$k|").append(l.map { "${it.shiftId}/${it.task}/${it.isLead}/${it.customStart}/${it.customEnd}" }.sorted().joinToString(",")).append('\n')
+        }
+        swaps.map { w -> "W${w.personA}|${w.personB}|${w.status}|${w.note}|${w.reason}|${w.minutes}|${w.exception}|${w.raw}" }.sorted().forEach { append(it).append('\n') }
+        balance.map { b -> "B${b.personId}|${b.date}|${b.minutes}|${b.reason}" }.sorted().forEach { append(it).append('\n') }
+        settings.toSortedMap().forEach { (k, v) -> append("C$k=$v").append('\n') }
+        manualChanges.map { m -> "M${m.first}|${m.second}" }.sorted().forEach { append(it).append('\n') }
+    }
+
     fun shift(id: Int): Shift? = shiftById[id]
     fun person(id: Int): Person? = people.firstOrNull { it.id == id }
     fun of(personId: Int, date: String): List<Assignment> = byPersonDate[personId to date].orEmpty()
@@ -105,6 +128,13 @@ data class ShifterState(
     /** Orden de los turnos en la barra: el mismo que usa la web. */
     val pickerShifts: List<Shift>
         get() = shifts.sortedWith(compareBy({ GROUP_ORDER[it.group] ?: 9 }, { it.sortOrder }))
+
+    /** ¿Falta poner algún asueto nacional en ese mes? (el nacional vale para todos los años) */
+    fun needsNationalAsuetos(ym: YearMonth): Boolean = parseNationalDays(settings["asuetos_nacionales"]).any { day ->
+        day.substring(0, 2).toIntOrNull() == ym.monthValue &&
+            runCatching { LocalDate.parse("%04d-%s".format(ym.year, day)) }.getOrNull()?.toString()
+                ?.let { ds -> on(ds).none { shift(it.shiftId)?.group == "asueto" } } == true
+    }
 
     fun setting(key: String, default: String = "") = settings[key]?.takeIf { it.isNotEmpty() } ?: default
     fun flag(key: String, default: Boolean = true) = settings[key]?.let { it == "1" } ?: default
@@ -118,16 +148,32 @@ data class ShifterState(
             "descanso" to 5, "incapacidad" to 6, "vacacion" to 7, "notrabajado" to 8,
         )
 
+        /** Días «MM-DD» guardados como asueto nacional: se repiten todos los años. */
+        fun parseNationalDays(raw: String?): List<String> = runCatching {
+            val a = JSONArray(raw.orEmpty().ifEmpty { "[]" })
+            (0 until a.length()).map { a.getString(it) }.filter { Regex("^\\d{2}-\\d{2}$").matches(it) }.distinct().sorted()
+        }.getOrElse { emptyList() }
+
         /** Asignaciones que puede tener más de una persona el mismo día (casos excepcionales y CAP = capacitación). */
         val REPEATABLE_TASKS = setOf("PR", "MT", "H", "E", "CAP")
 
         /** Asignaciones por grupo de turno (igual que TASK_GROUPS_UI de la web). */
         val TASK_GROUPS = listOf(
-            Triple("Día", "mañana", listOf("A", "B", "E", "F", "G", "H")),
-            Triple("Extra", "mañana", listOf("MT", "PR", "FG", "CE", "HD", "CD", "CAP")),
+            Triple("Día", "mañana", listOf("A", "B", "CD", "E", "F", "H")),
+            Triple("Extra", "mañana", listOf("PR", "MT", "CAP")),
             Triple("Tarde", "tarde", listOf("REL")),
             Triple("Noche", "noche", listOf("J", "K", "I")),
         )
+
+        /**
+         * Asignaciones que aparecen al tocar otra, en vez de ir todas juntas al final de la barra.
+         * Así CD y CE (o H y HD) quedan una al lado de otra y no hay dos C seguidas hasta el fondo.
+         */
+        val TASK_EXPAND = mapOf("CD" to listOf("CE"), "H" to listOf("HD"), "F" to listOf("G", "FG"))
+
+        /** Todas las asignaciones de un grupo, las desplegables incluidas. */
+        fun tasksOf(group: String) = TASK_GROUPS.filter { it.second == group }
+            .flatMap { it.third }.flatMap { listOf(it) + TASK_EXPAND[it].orEmpty() }
 
         /** Orden de los bloques de una celda: como la web, asueto/incapacidad/permiso abajo (el NT queda encima del asueto). */
         fun cellOrder(data: ShifterState): Comparator<Assignment> = compareBy(

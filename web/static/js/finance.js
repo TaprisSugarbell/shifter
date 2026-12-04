@@ -46,34 +46,40 @@
     return `${WEEK_SHORT[new Date(y, m - 1, d).getDay()]} ${d} de ${MONTHS_L[m - 1]} ${y}`;
   }
 
-  // Desglose: lo que se cobra y lo que se descuenta, con el neto aproximado arriba
-  function breakdownHtml(r, compact) {
-    const rows = r.lines.map((l) => `
-      <tr class="${l.kind === "descuento" ? "fin-minus" : ""}${l.amount === 0 ? " fin-zero" : ""}">
-        <td><div>${esc(l.label)}</div><div class="fin-detail">${esc(l.detail)}</div></td>
-        <td class="fin-amt">${l.kind === "descuento" ? "−" : ""}${money(Math.abs(l.amount))}</td>
-      </tr>`).join("");
+  // Resumen: el neto aproximado y una línea con los totales (sin desglosar)
+  function summaryHtml(r) {
     return `
       <div class="fin-head">
         <div class="fin-net-lbl">Te pagan aprox. el ${esc(payLabel(r))}</div>
         <div class="fin-net">${money(r.net)}</div>
         <div class="fin-sub">Cobras ${money(r.ingresos)} · descuentos ${money(r.descuentos)} · base ${money(r.base)}</div>
-      </div>
+      </div>`;
+  }
+
+  // Desglose completo: lo que se cobra y lo que se descuenta, línea por línea (solo en Finanzas)
+  function breakdownHtml(r) {
+    const rows = r.lines.map((l) => `
+      <tr class="${l.kind === "descuento" ? "fin-minus" : ""}${l.amount === 0 ? " fin-zero" : ""}">
+        <td><div>${esc(l.label)}</div><div class="fin-detail">${esc(l.detail)}</div></td>
+        <td class="fin-amt">${l.kind === "descuento" ? "−" : ""}${money(Math.abs(l.amount))}</td>
+      </tr>`).join("");
+    return `${summaryHtml(r)}
       <table class="fin-table"><tbody>${rows}
         <tr class="fin-total"><td>Neto estimado</td><td class="fin-amt">${money(r.net)}</td></tr>
       </tbody></table>
-      ${compact ? "" : r.notes.map((n) => `<p class="fin-note">${esc(n)}</p>`).join("")}`;
+      ${r.notes.map((n) => `<p class="fin-note">${esc(n)}</p>`).join("")}`;
   }
 
-  // Ventana del botón «Pago»: primero el salario aproximado del próximo pago
+  // Ventana del botón «Pago»: solo el resumen; el desglose se ve en la pestaña Finanzas
   window.loadPaySalary = async function (el, ym) {
     if (!el) return;
     el.innerHTML = `<p class="muted">Calculando el salario…</p>`;
     try {
       const r = await fetchSalary(state.activePersonId, ym);
       const p = personById(state.activePersonId);
-      el.innerHTML = `${breakdownHtml(r, true)}
-        <p class="fin-note">${esc(p ? p.name : "")} · estimado con el calendario. <a href="#" onclick="openFinanceFromPay(event, '${ymOf(r.year, r.month)}')">Ver en Finanzas</a></p>`;
+      el.innerHTML = `${summaryHtml(r)}
+        <p class="fin-note">${esc(p ? p.name : "")} · estimado con el calendario.
+          <a href="#" onclick="openFinanceFromPay(event, '${ymOf(r.year, r.month)}')">Ver el desglose en Finanzas</a></p>`;
       if (window.positionPayPop) positionPayPop();
     } catch (e) {
       el.innerHTML = `<p class="muted">${esc(e.message)}</p>`;
@@ -90,6 +96,17 @@
   window.financeShift = function (n) {
     let t = view.y * 12 + (view.m - 1) + n;
     view = { ...view, y: Math.floor(t / 12), m: (t % 12) + 1 };
+    window.renderFinance();
+  };
+
+  // Elegir mes y año como en Estadísticas: año con ‹ › y los doce meses en una fila
+  window.financeYear = function (n) {
+    view = { ...view, y: view.y + n };
+    window.renderFinance();
+  };
+
+  window.financeMonth = function (m) {
+    view = { ...view, m };
     window.renderFinance();
   };
 
@@ -214,13 +231,16 @@
       <div class="fin-bar">
         <h3>Finanzas · ${esc(personById(pid)?.name || "")}</h3>
         <div class="fin-nav">
-          <button class="btn icon" title="Pago anterior" onclick="financeShift(-1)">‹</button>
-          <span>Pago de ${esc(r.label.toLowerCase())}</span>
-          <button class="btn icon" title="Pago siguiente" onclick="financeShift(1)">›</button>
+          <button class="btn icon" title="Año anterior" onclick="financeYear(-1)">‹</button>
+          <span class="fin-year">${r.year}</span>
+          <button class="btn icon" title="Año siguiente" onclick="financeYear(1)">›</button>
           <button class="btn" onclick="financeNext()">Próximo pago</button>
         </div>
       </div>
-      <div class="v2-card">${breakdownHtml(r, false)}</div>
+      <div class="fin-months">${MONTHS_L.map((name, i) => `
+        <button class="seg-btn ${i + 1 === r.month ? "on" : ""}" title="Pago de ${esc(name)} ${r.year}"
+          onclick="financeMonth(${i + 1})">${esc(name.slice(0, 3))}</button>`).join("")}</div>
+      <div class="v2-card">${breakdownHtml(r)}</div>
       ${personBlock(pid)}
       ${ratesBlock()}`;
   };

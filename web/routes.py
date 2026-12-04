@@ -14,7 +14,7 @@ from flask import Blueprint, Response, jsonify, request, send_file
 
 import finance
 import plan_crypto
-from database import DB_PATH, PEOPLE_SQL, get_db, init_db, save_user, sync_users
+from database import DB_PATH, DEFAULT_SETTINGS, PEOPLE_SQL, get_db, init_db, read_bot_token, save_user, sync_users, write_bot_token
 from exchange import (
     fetch_swap_rows,
     off_day_entries,
@@ -46,6 +46,7 @@ ALLOWED_SETTINGS = {
     "stats_v2",
     "finance_enabled",
     "finance",
+    "asuetos_nacionales",
 }
 
 TASK_GROUPS = {
@@ -102,9 +103,20 @@ def night_day_conflict(conn, person_id, date, shift_group):
     return None
 
 
+COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+
+
+def safe_color(value, default):
+    """Solo colores #rgb/#rrggbb(aa): el color se pinta dentro de style="…" y no debe llevar otra cosa."""
+    value = str(value or "").strip()
+    return value if COLOR_RE.match(value) else default
+
+
 def set_setting(conn, key, value):
     """Guarda una opción. Sin «INSERT … ON CONFLICT DO UPDATE»: ese ON CONFLICT anula el «OR REPLACE» de los
     triggers de sincronización (stamps) y la segunda vez que cambiaba una opción daba UNIQUE constraint failed."""
+    if key.endswith("_color"):
+        value = safe_color(value, DEFAULT_SETTINGS.get(key, "#888888"))
     if not conn.execute("UPDATE settings SET value = ? WHERE key = ?", (str(value), key)).rowcount:
         conn.execute("INSERT INTO settings (key, value) VALUES (?, ?)", (key, str(value)))
 
@@ -147,6 +159,9 @@ def resolve_swap_details(conn, swap_row):
 
 def dump_state(conn, year=None, month=None, all_swaps=False):
     settings = {row["key"]: row["value"] for row in conn.execute("SELECT * FROM settings")}
+    # el token del bot vive aparte (data/bot_token.txt) y nunca sale de la PC
+    settings.pop("telegram_bot_token", None)
+    settings["telegram_bot_set"] = "1" if read_bot_token() else "0"
     shifts = [dict(row) for row in conn.execute("SELECT * FROM shifts ORDER BY sort_order, id")]
     people = [dict(row) for row in conn.execute(PEOPLE_SQL)]
     if year and month:
@@ -214,6 +229,8 @@ def state():
     month = request.args.get("month", type=int)
     conn = get_db()
     try:
+        if year and month:
+            ensure_national_asuetos(conn, year, month)
         data = dump_state(conn, year, month)
         if year and month and request.args.get("adjacent") == "1":
             # La app móvil pinta los días visibles del mes anterior/siguiente (hasta 7 de cada lado).
@@ -259,6 +276,12 @@ def update_settings():
         for key, value in data.items():
             if key not in ALLOWED_SETTINGS and not re.match(r"^(pay_day|meeting_day)_\d{4}-\d{2}$", key):
                 continue
+            if key == "telegram_bot_token":
+                value = str(value or "").strip()
+                if not value:
+                    continue  # vacío = no cambiarlo (la web ya no recibe el token guardado)
+                write_bot_token("" if value == "-" else value)  # «-» lo quita y apaga el bot
+                continue
             set_setting(conn, key, value)
 
         conn.commit()
@@ -271,7 +294,7 @@ def shift_payload(data):
     return {
         "name": str(data.get("name", "")).strip(),
         "abbr": str(data.get("abbr", "")).strip()[:2],
-        "color": str(data.get("color", "#888888")),
+        "color": safe_color(data.get("color"), "#888888"),
         "start_time": data.get("start_time") or None,
         "end_time": data.get("end_time") or None,
         "is_off": 1 if data.get("is_off") else 0,
@@ -328,7 +351,7 @@ def delete_shift(shift_id):
 def person_payload(data):
     return {
         "name": str(data.get("name", "")).strip(),
-        "color": str(data.get("color", "#4da3ff")),
+        "color": safe_color(data.get("color"), "#4da3ff"),
         "is_primary": 1 if data.get("is_primary") else 0,
         "emoji": str(data.get("emoji", "")).strip()[:8],
         "nick": str(data.get("nick", "")).strip()[:24],
@@ -496,12 +519,63 @@ def create_assignment():
         conn.close()
 
 
-def apply_asueto_global(conn, date):
+ASUETO_NACIONAL = "NAC"
+ASUETO_INSTITUCIONAL = "INST"
+
+
+def national_days(conn):
+    """Días «MM-DD» marcados como asueto nacional: se repiten todos los años."""
+    raw = conn.execute("SELECT value FROM settings WHERE key = 'asuetos_nacionales'").fetchone()
+    try:
+        days = json.loads(raw["value"]) if raw and raw["value"] else []
+    except ValueError:
+        return []
+    return sorted({d for d in days if isinstance(d, str) and re.fullmatch(r"\d{2}-\d{2}", d)})
+
+
+def set_national_day(conn, date, add):
+    days = set(national_days(conn))
+    key = date[5:]
+    if add:
+        days.add(key)
+    else:
+        days.discard(key)
+    set_setting(conn, "asuetos_nacionales", json.dumps(sorted(days)))
+
+
+def ensure_national_asuetos(conn, year, month):
+    """Pone los asuetos nacionales que falten en ese mes: el nacional vale para todos los años."""
+    days = [d for d in national_days(conn) if int(d[:2]) == month]
+    if not days:
+        return
+    changed = False
+    for day in days:
+        try:
+            target = f"{year:04d}-{day}"
+            datetime.strptime(target, "%Y-%m-%d")
+        except ValueError:
+            continue  # 02-29 en un año normal
+        if conn.execute(
+            "SELECT 1 FROM assignments a JOIN shifts s ON s.id = a.shift_id "
+            "WHERE a.date = ? AND s.shift_group = 'asueto' LIMIT 1",
+            (target,),
+        ).fetchone():
+            continue
+        apply_asueto_global(conn, target, ASUETO_NACIONAL)
+        changed = True
+    if changed:
+        conn.commit()
+
+
+def apply_asueto_global(conn, date, kind=ASUETO_INSTITUCIONAL):
+    """Pone el asueto a todo el equipo. kind: NAC (se repite cada año) o INST (solo ese año)."""
     asueto_shift = conn.execute(
         "SELECT id FROM shifts WHERE shift_group = 'asueto' LIMIT 1"
     ).fetchone()
     if not asueto_shift:
         return
+    kind = ASUETO_NACIONAL if str(kind).upper() == ASUETO_NACIONAL else ASUETO_INSTITUCIONAL
+    set_national_day(conn, date, kind == ASUETO_NACIONAL)
     people = conn.execute("SELECT id FROM people").fetchall()
     for p in people:
         has = conn.execute(
@@ -512,12 +586,13 @@ def apply_asueto_global(conn, date):
         if has:
             continue
         conn.execute(
-            "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, '')",
-            (p["id"], date, asueto_shift["id"]),
+            "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, ?)",
+            (p["id"], date, asueto_shift["id"], kind),
         )
 
 
 def remove_asueto_global(conn, date):
+    set_national_day(conn, date, False)
     conn.execute(
         "DELETE FROM assignments WHERE date = ? AND shift_id IN "
         "(SELECT id FROM shifts WHERE shift_group = 'asueto')",
@@ -536,7 +611,14 @@ def set_assignment():
     conn = get_db()
     try:
         if shift_id is None:
+            had_night = conn.execute(
+                "SELECT 1 FROM assignments a JOIN shifts s ON s.id = a.shift_id "
+                "WHERE a.person_id = ? AND a.date = ? AND s.shift_group = 'noche' LIMIT 1",
+                (person_id, date),
+            ).fetchone()
             conn.execute("DELETE FROM assignments WHERE person_id = ? AND date = ?", (person_id, date))
+            if had_night:
+                drop_descanso_after_night(conn, person_id, date)
             conn.commit()
             return jsonify(dump_state(conn))
         shift = conn.execute("SELECT * FROM shifts WHERE id = ?", (shift_id,)).fetchone()
@@ -558,7 +640,7 @@ def set_assignment():
                 conn.commit()
                 return jsonify(dump_state(conn))
             if shift["shift_group"] == "asueto":
-                apply_asueto_global(conn, date)
+                apply_asueto_global(conn, date, data.get("kind"))
             else:
                 conn.execute(
                     "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, '')",
@@ -570,11 +652,14 @@ def set_assignment():
         same = [a for a in existing if a["shift_id"] == shift_id]
         if same:
             conn.execute("DELETE FROM assignments WHERE id = ?", (same[0]["aid"],))
+            if shift["shift_group"] == "noche":
+                drop_descanso_after_night(conn, person_id, date)
             conn.commit()
             return jsonify(dump_state(conn))
         if shift["is_off"]:
             if shift["shift_group"] not in ("vacacion", "notrabajado", "permiso") and check_off_run_set(conn, person_id, date, shift["shift_group"]):
                 return jsonify({"error": "No puede haber 5 libres seguidos (incluye descanso)"}), 400
+            had_night = any(a["shift_group"] == "noche" for a in existing)
             conn.execute(
                 "DELETE FROM assignments WHERE person_id = ? AND date = ? "
                 "AND shift_id NOT IN (SELECT id FROM shifts WHERE shift_group = 'asueto')",
@@ -584,6 +669,8 @@ def set_assignment():
                 "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, '')",
                 (person_id, date, shift_id),
             )
+            if had_night:
+                drop_descanso_after_night(conn, person_id, date)
             conn.commit()
             return jsonify(dump_state(conn))
         others = [a for a in existing if not a["is_off"]]
@@ -748,9 +835,7 @@ def set_task_sequence():
                     return jsonify(
                         {"error": f"{token} ({target}): la asignación es de {GROUP_NAMES[group]}, pero ese día es {others}"}
                     ), 400
-                applied_token = token
-                if token in ("F", "G") and datetime.strptime(target, "%Y-%m-%d").weekday() in (5, 6):
-                    applied_token = "FG"
+                applied_token = fg_on_weekend_or_asueto(conn, person_id, target, token)
                 conn.execute("UPDATE assignments SET task = ? WHERE id = ?", (applied_token, match[0]["id"]))
                 applied += 1
                 break
@@ -831,6 +916,93 @@ def descanso_on_asueto(conn, person_id, date_str, descanso_id):
             "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, '')",
             (person_id, date_str, descanso_id),
         )
+
+
+WORK_GROUPS = ("mañana", "tarde", "noche")
+
+
+def extend_marker_run(conn, person_id, start, end, group):
+    """Extiende No trabajado / Permiso sobre libres y días vacíos, día a día desde cada marca.
+
+    Se detiene al encontrar otra marca del mismo tipo —que cierra la racha y por eso no abre otra—
+    o un turno de Mañana, Tarde o Noche. Los asuetos se conservan y la marca va encima."""
+    shift = conn.execute("SELECT id FROM shifts WHERE shift_group = ? LIMIT 1", (group,)).fetchone()
+    if not shift:
+        return
+    marks = [
+        r["date"]
+        for r in conn.execute(
+            "SELECT DISTINCT date FROM assignments WHERE person_id = ? AND date >= ? AND date < ? AND shift_id = ? ORDER BY date",
+            (person_id, start, end, shift["id"]),
+        )
+    ]
+    closing = set()
+    for mark in marks:
+        if mark in closing:
+            continue  # esta marca cerró la racha anterior: no empieza otra
+        cur = datetime.strptime(mark, "%Y-%m-%d") + timedelta(days=1)
+        while cur.strftime("%Y-%m-%d") < end:
+            ds = cur.strftime("%Y-%m-%d")
+            other = conn.execute(
+                "SELECT a.id, s.shift_group FROM assignments a JOIN shifts s ON s.id = a.shift_id "
+                "WHERE a.person_id = ? AND a.date = ?",
+                (person_id, ds),
+            ).fetchall()
+            if any(o["shift_group"] == group for o in other):
+                closing.add(ds)
+                break
+            if any(o["shift_group"] in WORK_GROUPS for o in other):
+                break
+            if any(o["shift_group"] not in ("libre", "asueto") for o in other):
+                cur += timedelta(days=1)
+                continue
+            libre = next((o for o in other if o["shift_group"] == "libre"), None)
+            if libre:
+                conn.execute("UPDATE assignments SET shift_id = ? WHERE id = ?", (shift["id"], libre["id"]))
+            else:
+                conn.execute(
+                    "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, '')",
+                    (person_id, ds, shift["id"]),
+                )
+            cur += timedelta(days=1)
+
+
+def fg_on_weekend_or_asueto(conn, person_id, date, task):
+    """F y G se guardan como FG en fines de semana y asuetos: ese día cubre las dos."""
+    if task not in ("F", "G"):
+        return task
+    try:
+        if datetime.strptime(date, "%Y-%m-%d").weekday() in (5, 6):
+            return "FG"
+    except ValueError:
+        return task
+    asueto = conn.execute(
+        "SELECT 1 FROM assignments a JOIN shifts s ON s.id = a.shift_id "
+        "WHERE a.person_id = ? AND a.date = ? AND s.shift_group = 'asueto' LIMIT 1",
+        (person_id, date),
+    ).fetchone()
+    return "FG" if asueto else task
+
+
+def drop_descanso_after_night(conn, person_id, date_str):
+    """Al quitar una Noche, quita también el Descanso que se puso solo al día siguiente.
+
+    Solo si ya no queda ninguna Noche ese día y el Descanso está solo (si hay algo más, se respeta)."""
+    if conn.execute(
+        "SELECT 1 FROM assignments a JOIN shifts s ON s.id = a.shift_id "
+        "WHERE a.person_id = ? AND a.date = ? AND s.shift_group = 'noche' LIMIT 1",
+        (person_id, date_str),
+    ).fetchone():
+        return
+    nxt = (datetime.strptime(date_str, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+    rows = conn.execute(
+        "SELECT a.id, s.shift_group FROM assignments a JOIN shifts s ON s.id = a.shift_id "
+        "WHERE a.person_id = ? AND a.date = ?",
+        (person_id, nxt),
+    ).fetchall()
+    descanso = [r["id"] for r in rows if r["shift_group"] == "descanso"]
+    if descanso and len(rows) == len(descanso):
+        conn.execute("DELETE FROM assignments WHERE id IN (%s)" % ",".join("?" * len(descanso)), descanso)
 
 
 def descanso_after_night(conn, person_id, date_str, shift_group):
@@ -1833,40 +2005,10 @@ def fill_month():
         vacacion = conn.execute("SELECT id FROM shifts WHERE shift_group = 'vacacion' LIMIT 1").fetchone()
         if vacacion:
             fill_span_shift(vacacion["id"])
-        nt_shift = conn.execute("SELECT id FROM shifts WHERE shift_group = 'notrabajado' LIMIT 1").fetchone()
-        if nt_shift:
-            nt_rows = conn.execute(
-                "SELECT date FROM assignments WHERE person_id = ? AND date >= ? AND date < ? AND shift_id = ?",
-                (person_id, start, end, nt_shift["id"]),
-            ).fetchall()
-            for row in nt_rows:
-                cur = datetime.strptime(row["date"], "%Y-%m-%d") + timedelta(days=1)
-                while cur.strftime("%Y-%m-%d") < end:
-                    ds = cur.strftime("%Y-%m-%d")
-                    other = conn.execute(
-                        "SELECT a.id, s.shift_group FROM assignments a JOIN shifts s ON s.id = a.shift_id "
-                        "WHERE a.person_id = ? AND a.date = ?",
-                        (person_id, ds),
-                    ).fetchall()
-                    # hasta el siguiente No trabajado (o fin de mes); descansos, turnos y demás se respetan.
-                    # El asueto se conserva y el NT va encima (como Mañana/Tarde): ese día no se trabajó.
-                    if any(o["shift_group"] == "notrabajado" for o in other):
-                        break
-                    if any(o["shift_group"] not in ("libre", "asueto") for o in other):
-                        cur += timedelta(days=1)
-                        continue
-                    libres = [o for o in other if o["shift_group"] == "libre"]
-                    if libres:
-                        conn.execute(
-                            "UPDATE assignments SET shift_id = ? WHERE id = ?",
-                            (nt_shift["id"], libres[0]["id"]),
-                        )
-                    else:
-                        conn.execute(
-                            "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, '')",
-                            (person_id, ds, nt_shift["id"]),
-                        )
-                    cur += timedelta(days=1)
+        # No trabajado y Permiso se extienden igual: desde cada marca hasta la siguiente del mismo tipo
+        # (esa cierra la racha y no abre otra) o hasta un turno de Mañana/Tarde/Noche.
+        for span_group in ("notrabajado", "permiso"):
+            extend_marker_run(conn, person_id, start, end, span_group)
         conn.commit()
         return jsonify(dump_state(conn, year, month))
     finally:
@@ -1886,14 +2028,9 @@ def set_task():
         return jsonify({"error": "Asignación desconocida"}), 400
     if not person_id or not date:
         return jsonify({"error": "person_id y date son obligatorios"}), 400
-    if task in ("F", "G"):
-        try:
-            if datetime.strptime(date, "%Y-%m-%d").weekday() in (5, 6):
-                task = "FG"
-        except ValueError:
-            pass
     conn = get_db()
     try:
+        task = fg_on_weekend_or_asueto(conn, person_id, date, task)
         rows = conn.execute(
             "SELECT a.id, s.shift_group, s.is_off, a.task FROM assignments a "
             "JOIN shifts s ON s.id = a.shift_id WHERE a.person_id = ? AND a.date = ?",
@@ -1923,12 +2060,34 @@ def set_task():
             return jsonify(dump_state(conn, year, month))
         match = [r for r in work if r["shift_group"] == group]
         if not match:
-            others = ", ".join(
-                {GROUP_NAMES.get(r["shift_group"], r["shift_group"] or "otro") for r in work}
+            # Asignación de otro turno (p. ej. REL en una Mañana): se añade ese turno y el día queda Mañana/Tarde
+            if len(work) >= 2:
+                return jsonify({"error": "Máximo 2 turnos por día"}), 400
+            if {work[0]["shift_group"], group} == {"tarde", "noche"}:
+                return jsonify({"error": "Tarde y Noche no se pueden combinar"}), 400
+            conflict = night_day_conflict(conn, person_id, date, group)
+            if conflict:
+                return jsonify({"error": conflict}), 400
+            shift_row = conn.execute(
+                "SELECT id FROM shifts WHERE shift_group = ? AND is_off = 0 LIMIT 1", (group,)
+            ).fetchone()
+            if not shift_row:
+                return jsonify({"error": f"No hay turno de {GROUP_NAMES[group]} configurado"}), 400
+            conn.execute(
+                "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, ?)",
+                (person_id, date, shift_row["id"], task),
             )
-            return jsonify({"error": f"La asignación {task} es de {GROUP_NAMES[group]}, pero ese día es {others}"}), 400
+            descanso_after_night(conn, person_id, date, group)
+            conn.commit()
+            return jsonify(dump_state(conn, year, month))
         if (match[0]["task"] or "").strip().upper() == task:
-            conn.execute("UPDATE assignments SET task = '' WHERE id = ?", (match[0]["id"],))
+            if len(work) > 1 and match[0]["id"] != work[0]["id"]:
+                # es el turno que acompaña (se añadió después, p. ej. la Tarde del REL): se quita entero
+                conn.execute("DELETE FROM assignments WHERE id = ?", (match[0]["id"],))
+                if match[0]["shift_group"] == "noche":
+                    drop_descanso_after_night(conn, person_id, date)
+            else:
+                conn.execute("UPDATE assignments SET task = '' WHERE id = ?", (match[0]["id"],))
             conn.commit()
             return jsonify(dump_state(conn, year, month))
         conn.execute("UPDATE assignments SET task = ? WHERE id = ?", (task, match[0]["id"]))
@@ -1991,9 +2150,7 @@ def update_assignment(assignment_id):
         conflict = night_day_conflict(conn, row["person_id"], row["date"], shift["shift_group"])
         if conflict:
             return jsonify({"error": conflict}), 400
-        task = str(data.get("task", row["task"])).strip().upper()
-        if task in ("F", "G") and datetime.strptime(row["date"], "%Y-%m-%d").weekday() in (5, 6):
-            task = "FG"
+        task = fg_on_weekend_or_asueto(conn, row["person_id"], row["date"], str(data.get("task", row["task"])).strip().upper())
         conn.execute(
             "UPDATE assignments SET shift_id = ?, task = ?, custom_start = ?, custom_end = ?, is_lead = ? WHERE id = ?",
             (
@@ -2018,7 +2175,13 @@ def update_assignment(assignment_id):
 def delete_assignment(assignment_id):
     conn = get_db()
     try:
+        row = conn.execute(
+            "SELECT a.person_id, a.date, s.shift_group FROM assignments a JOIN shifts s ON s.id = a.shift_id WHERE a.id = ?",
+            (assignment_id,),
+        ).fetchone()
         conn.execute("DELETE FROM assignments WHERE id = ?", (assignment_id,))
+        if row and row["shift_group"] == "noche":
+            drop_descanso_after_night(conn, row["person_id"], row["date"])
         conn.commit()
         return jsonify({"ok": True})
     finally:
@@ -2056,7 +2219,7 @@ PLAN_FORMAT = "shifter-plan"
 PLAN_SETTINGS = {
     "first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "weekly_hours_target",
     "weekend_border_color", "weekend_letter_color", "pay_day", "meeting_day", "show_adjacent_days", "export_tasks",
-    "finance_enabled",
+    "finance_enabled", "asuetos_nacionales",
 }
 
 
@@ -2137,8 +2300,8 @@ def export_plan():
 
 @api.get("/api/coverage")
 def coverage():
-    """Días pintados por mes de un año (para el mapa de calor del selector de meses). Los asuetos no cuentan:
-    se ponen a todo el equipo y harían ver con días un mes vacío."""
+    """Días pintados por mes de un año, para el mapa de calor del selector de meses: los mismos días que
+    cuenta el número junto a la persona en la barra lateral (fechas distintas con algo puesto, asuetos incluidos)."""
     person_id = request.args.get("person_id", type=int)
     year = request.args.get("year", type=int)
     if not person_id or not year:
@@ -2146,8 +2309,7 @@ def coverage():
     conn = get_db()
     try:
         rows = conn.execute(
-            "SELECT DISTINCT a.date FROM assignments a JOIN shifts s ON s.id = a.shift_id "
-            "WHERE a.person_id = ? AND a.date >= ? AND a.date < ? AND COALESCE(s.shift_group, '') != 'asueto'",
+            "SELECT DISTINCT date FROM assignments WHERE person_id = ? AND date >= ? AND date < ?",
             (person_id, f"{year:04d}-01-01", f"{year + 1:04d}-01-01"),
         ).fetchall()
     finally:
@@ -2253,7 +2415,7 @@ def import_json():
                 "INSERT INTO shifts (id, name, abbr, color, start_time, end_time, sort_order, is_off, shift_group) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (shift.get("id"), shift.get("name", ""), shift.get("abbr", ""),
-                 shift.get("color", "#888888"), shift.get("start_time"), shift.get("end_time"),
+                 safe_color(shift.get("color"), "#888888"), shift.get("start_time"), shift.get("end_time"),
                  shift.get("sort_order", 0), 1 if shift.get("is_off") else 0,
                  shift.get("shift_group", "")),
             )
@@ -2261,7 +2423,7 @@ def import_json():
             cur = conn.execute(
                 "INSERT INTO people (id, name, color, is_primary, emoji, nick, pinned, pin_order) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (person.get("id"), person.get("name", ""), person.get("color", "#4da3ff"),
+                (person.get("id"), person.get("name", ""), safe_color(person.get("color"), "#4da3ff"),
                  1 if person.get("is_primary") else 0, person.get("emoji", ""), person.get("nick", ""),
                  1 if person.get("pinned") else 0, person.get("pin_order", 0)),
             )
@@ -2381,10 +2543,27 @@ def import_sqlite():
             row[0]
             for row in probe.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         }
-        probe.close()
         required = {"settings", "shifts", "people", "assignments"}
         if not required.issubset(tables):
+            probe.close()
             return jsonify({"error": "El archivo no es una base de datos de Shifter"}), 400
+        if probe.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            probe.close()
+            return jsonify({"error": "El archivo está dañado"}), 400
+        # triggers y vistas ajenos fuera: una base preparada no debe ejecutar SQL propio al usarla
+        # (los de sincronización se vuelven a crear abajo con init_sync)
+        for kind, name in probe.execute("SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view')").fetchall():
+            probe.execute(f'DROP {"TRIGGER" if kind == "trigger" else "VIEW"} IF EXISTS "{name.replace(chr(34), chr(34) * 2)}"')
+        # el token del bot es de esta PC: se conserva el actual, nunca el que traiga el archivo
+        cur = sqlite3.connect(DB_PATH)
+        try:
+            row = cur.execute("SELECT value FROM settings WHERE key = 'telegram_bot_token'").fetchone()
+        finally:
+            cur.close()
+        probe.execute("DELETE FROM settings WHERE key = 'telegram_bot_token'")
+        probe.execute("INSERT INTO settings (key, value) VALUES ('telegram_bot_token', ?)", (row[0] if row else "",))
+        probe.commit()
+        probe.close()
         shutil.copyfile(temp.name, DB_PATH)
         init_db()  # migra copias antiguas (columnas nuevas, tabla users)
         from sync import init_sync

@@ -32,6 +32,7 @@ object PlanFile {
     private val SETTINGS = setOf(
         "first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "weekly_hours_target",
         "weekend_border_color", "weekend_letter_color", "pay_day", "meeting_day", "show_adjacent_days", "export_tasks",
+        "asuetos_nacionales",
         "finance_enabled",
     )
     private val SPECIAL = Regex("^(pay_day|meeting_day)_\\d{4}-\\d{2}$")
@@ -105,6 +106,25 @@ object PlanFile {
             .put("balance", JSONArray(st.balance.filter { it.personId == personId }.map(ShifterState::balanceJson)))
         // cifrado (como el de la web): la app lo abre, pero no se lee con un editor ni en la vista previa de un chat
         return PlanCrypto.encrypt(plan.toString())
+    }
+
+    /**
+     * Día de pago, día de reunión y sus excepciones de cada mes, más los asuetos nacionales: son del equipo,
+     * así que al añadir el plan de otra persona vienen con él.
+     */
+    private fun mergeCalendarSettings(base: JSONObject, plan: JSONObject) {
+        val ps = plan.optJSONObject("settings") ?: return
+        val bs = base.optJSONObject("settings") ?: JSONObject().also { base.put("settings", it) }
+        for (k in ps.keys()) {
+            when {
+                SPECIAL.matches(k) -> bs.put(k, ps.optString(k)) // excepción de un mes concreto
+                k == "pay_day" || k == "meeting_day" -> if (!bs.has(k)) bs.put(k, ps.optString(k))
+                k == "asuetos_nacionales" -> {
+                    val days = (ShifterState.parseNationalDays(bs.optString(k)) + ShifterState.parseNationalDays(ps.optString(k))).distinct().sorted()
+                    if (days.isNotEmpty()) bs.put(k, JSONArray(days).toString())
+                }
+            }
+        }
     }
 
     /** Tarifas de Finanzas con solo la base y los aumentos de esa persona. */
@@ -254,6 +274,7 @@ object PlanFile {
         }
         val mc = arr(base, "manual_changes")
         for (m in arr(plan, "manual_changes").objects()) mc.put(JSONObject().put("person_id", pid).put("date", m.optString("date")))
+        mergeCalendarSettings(base, plan)
         mergeFinance(base, plan, planPid, pid)
         return base.toString() to pid
     }

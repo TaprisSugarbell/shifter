@@ -631,6 +631,21 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, 
             )
 
             SectionTitle("Widget")
+            val starts = listOf(true to "Desde hoy", false to "La semana")
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                starts.forEachIndexed { i, (fromToday, label) ->
+                    SegmentedButton(
+                        selected = ui.widgetFromToday == fromToday,
+                        onClick = { vm.setWidgetFromToday(fromToday) },
+                        shape = SegmentedButtonDefaults.itemShape(i, starts.size),
+                    ) { Text(label, maxLines = 1) }
+                }
+            }
+            Text(
+                if (ui.widgetFromToday) "El widget empieza en hoy y sigue con los 6 días siguientes."
+                else "El widget muestra la semana del calendario (de lunes o domingo, según las opciones).",
+                Modifier.padding(top = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             val ctx = androidx.compose.ui.platform.LocalContext.current
             OutlinedButton(
                 // la misma pantalla del atajo: pide el widget y luego dice dónde quedó

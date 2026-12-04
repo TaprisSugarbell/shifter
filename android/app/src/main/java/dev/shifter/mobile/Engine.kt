@@ -123,6 +123,13 @@ class Engine(state: ShifterState) {
         if (l.isEmpty()) insert(pid, date, did)
     }
 
+    /** Al quitar una Noche, quita el Descanso que se puso solo al día siguiente (si está solo). */
+    private fun dropDescansoAfterNight(pid: Int, date: String) {
+        if (on(pid, date).any { groupOf(it) == "noche" }) return
+        val rows = on(pid, next(date))
+        if (rows.isNotEmpty() && rows.all { groupOf(it) == "descanso" }) asg.removeAll(rows.toSet())
+    }
+
     private fun descansoAfterNight(pid: Int, date: String, group: String) {
         if (group != "noche") return
         val n = next(date)
@@ -132,10 +139,39 @@ class Engine(state: ShifterState) {
         ensureDescanso(pid, n, did)
     }
 
-    private fun asuetoGlobal(date: String, add: Boolean) {
+    /** Pone o quita el asueto a todo el equipo. kind: NAC (se repite cada año) o INST (solo ese año). */
+    private fun asuetoGlobal(date: String, add: Boolean, kind: String = "INST") {
         val aid = firstShift("asueto")?.id ?: return
-        if (!add) { asg.removeAll { it.date == date && it.shiftId in shifts.filter { s -> s.group == "asueto" }.map { s -> s.id } }; return }
-        people.forEach { p -> if (on(p.id, date).none { groupOf(it) == "asueto" }) insert(p.id, date, aid) }
+        val type = if (kind.uppercase() == "NAC") "NAC" else "INST"
+        setNationalDay(date, add && type == "NAC")
+        if (!add) {
+            val ids = shifts.filter { it.group == "asueto" }.map { it.id }.toSet()
+            asg.removeAll { it.date == date && it.shiftId in ids }
+            return
+        }
+        people.forEach { p -> if (on(p.id, date).none { groupOf(it) == "asueto" }) insert(p.id, date, aid, type) }
+    }
+
+    /** Días «MM-DD» de asueto nacional, guardados en las opciones para repetirlos cada año. */
+    private fun nationalDays() = ShifterState.parseNationalDays(settings["asuetos_nacionales"]).toMutableSet()
+
+    private fun setNationalDay(date: String, add: Boolean) {
+        val days = nationalDays()
+        if (add) days += date.substring(5) else days -= date.substring(5)
+        settings["asuetos_nacionales"] = JSONArray(days.sorted()).toString()
+    }
+
+    /** Pone los asuetos nacionales que falten en ese mes (el nacional vale para todos los años). */
+    fun ensureNationalAsuetos(ym: YearMonth) {
+        val aid = firstShift("asueto")?.id ?: return
+        for (day in nationalDays()) {
+            if (day.substring(0, 2).toIntOrNull() != ym.monthValue) continue
+            val target = "%04d-%s".format(ym.year, day)
+            val date = runCatching { LocalDate.parse(target) }.getOrNull() ?: continue // 02-29 en año normal
+            val ds = date.toString()
+            if (asg.any { it.date == ds && groupOf(it) == "asueto" }) continue
+            people.forEach { p -> insert(p.id, ds, aid, "NAC") }
+        }
     }
 
     private fun taskGroup(task: String) = when (task.uppercase()) {
@@ -146,8 +182,11 @@ class Engine(state: ShifterState) {
     }
 
     private val groupNames = mapOf("mañana" to "Día (Mañana)", "tarde" to "Tarde", "noche" to "Noche")
-    private fun weekendFg(task: String, date: String) =
-        if (task in setOf("F", "G") && LocalDate.parse(date).dayOfWeek.value >= 6) "FG" else task
+    /** F y G se guardan como FG en fines de semana y asuetos: ese día cubre las dos. */
+    private fun weekendFg(task: String, date: String, pid: Int) =
+        if (task in setOf("F", "G") &&
+            (LocalDate.parse(date).dayOfWeek.value >= 6 || on(pid, date).any { groupOf(it) == "asueto" })
+        ) "FG" else task
 
     // --- rutas ---
 
@@ -157,7 +196,11 @@ class Engine(state: ShifterState) {
         val parts = path.trim('/').split("/") // api, recurso, …
         val id = parts.getOrNull(2)?.toIntOrNull()
         when {
-            path == "/api/assignments/set" -> set(body.getInt("person_id"), body.getString("date"), if (body.isNull("shift_id")) null else body.getInt("shift_id"))
+            path == "/api/asuetos/ensure" -> ensureNationalAsuetos(YearMonth.of(body.getInt("year"), body.getInt("month")))
+            path == "/api/assignments/set" -> set(
+                body.getInt("person_id"), body.getString("date"),
+                if (body.isNull("shift_id")) null else body.getInt("shift_id"), body.optString("kind", "INST"),
+            )
             path == "/api/assignments/settask" -> setTask(body.getInt("person_id"), body.getString("date"), body.optString("task"))
             path == "/api/assignments/togglelead" -> toggleLead(body.getInt("person_id"), body.getString("date"), body.optString("group").ifEmpty { null })
             path == "/api/assignments/sequence" -> sequence(body.getInt("person_id"), body.getString("start_date"), body.getJSONArray("tokens"))
@@ -166,7 +209,11 @@ class Engine(state: ShifterState) {
             path == "/api/assignments/fill" -> fillMonth(body.getInt("person_id"), YearMonth.of(body.getInt("year"), body.getInt("month")))
             path == "/api/assignments" && method == "POST" -> createAssignment(body)
             parts.getOrNull(1) == "assignments" && id != null && method == "PUT" -> updateAssignment(id, body)
-            parts.getOrNull(1) == "assignments" && id != null && method == "DELETE" -> asg.removeAll { it.id == id }
+            parts.getOrNull(1) == "assignments" && id != null && method == "DELETE" -> {
+                val row = asg.firstOrNull { it.id == id }
+                asg.removeAll { it.id == id }
+                if (row != null && groupOf(row) == "noche") dropDescansoAfterNight(row.personId, row.date)
+            }
             path == "/api/manual-changes/toggle" -> (body.getInt("person_id") to body.getString("date")).let { if (!manual.remove(it)) manual += it }
             path == "/api/settings" -> body.keys().forEach { k ->
                 if (k in ALLOWED_SETTINGS || Regex("^(pay_day|meeting_day)_\\d{4}-\\d{2}$").matches(k)) settings[k] = body.get(k).toString()
@@ -254,8 +301,13 @@ class Engine(state: ShifterState) {
         )
     }
 
-    private fun set(pid: Int, date: String, shiftId: Int?) {
-        if (shiftId == null) { asg.removeAll { it.personId == pid && it.date == date }; return }
+    private fun set(pid: Int, date: String, shiftId: Int?, kind: String = "INST") {
+        if (shiftId == null) {
+            val hadNight = on(pid, date).any { groupOf(it) == "noche" }
+            asg.removeAll { it.personId == pid && it.date == date }
+            if (hadNight) dropDescansoAfterNight(pid, date)
+            return
+        }
         val s = shift(shiftId) ?: throw RuleError("Turno no encontrado")
         val existing = on(pid, date)
         if (s.group in setOf("asueto", "incapacidad", "permiso")) {
@@ -264,15 +316,21 @@ class Engine(state: ShifterState) {
                 if (s.group == "asueto") asuetoGlobal(date, false) else asg.remove(marker)
                 return
             }
-            if (s.group == "asueto") asuetoGlobal(date, true) else insert(pid, date, shiftId)
+            if (s.group == "asueto") asuetoGlobal(date, true, kind) else insert(pid, date, shiftId)
             return
         }
         val plain = existing.filter { groupOf(it) !in setOf("asueto", "incapacidad", "permiso") }
-        plain.firstOrNull { it.shiftId == shiftId }?.let { asg.remove(it); return }
+        plain.firstOrNull { it.shiftId == shiftId }?.let {
+            asg.remove(it)
+            if (s.group == "noche") dropDescansoAfterNight(pid, date)
+            return
+        }
         if (s.isOff) {
             if (s.group !in setOf("vacacion", "notrabajado", "permiso") && offRun(pid, date)) throw RuleError("No puede haber 5 libres seguidos (incluye descanso)")
+            val hadNight = existing.any { groupOf(it) == "noche" }
             asg.removeAll { it.personId == pid && it.date == date && groupOf(it) != "asueto" }
             insert(pid, date, shiftId)
+            if (hadNight) dropDescansoAfterNight(pid, date)
             return
         }
         val others = plain.filter { !offOf(it) }
@@ -287,7 +345,7 @@ class Engine(state: ShifterState) {
     private fun setTask(pid: Int, date: String, raw: String) {
         var task = raw.trim().uppercase()
         val group = taskGroup(task) ?: throw RuleError("Asignación desconocida")
-        task = weekendFg(task, date)
+        task = weekendFg(task, date, pid)
         val rows = on(pid, date)
         val work = rows.filter { !offOf(it) && groupOf(it) !in setOf("asueto", "incapacidad", "permiso") }
         if (work.isEmpty()) {
@@ -299,8 +357,27 @@ class Engine(state: ShifterState) {
             return
         }
         val match = work.firstOrNull { groupOf(it) == group }
-            ?: throw RuleError("La asignación $task es de ${groupNames[group]}, pero ese día es ${work.map { groupNames[groupOf(it)] ?: groupOf(it).ifEmpty { "otro" } }.toSet().joinToString(", ")}")
-        asg[asg.indexOf(match)] = match.copy(task = if (match.task.trim().uppercase() == task) "" else task)
+        if (match == null) {
+            // Asignación de otro turno (p. ej. REL en una Mañana): se añade ese turno y el día queda Mañana/Tarde
+            if (work.size >= 2) throw RuleError("Máximo 2 turnos por día")
+            if (setOf(groupOf(work[0]), group) == setOf("tarde", "noche")) throw RuleError("Tarde y Noche no se pueden combinar")
+            nightDayConflict(pid, date, group)?.let { throw RuleError(it) }
+            val sr = firstShift(group, off = false) ?: throw RuleError("No hay turno de ${groupNames[group]} configurado")
+            insert(pid, date, sr.id, task)
+            descansoAfterNight(pid, date, group)
+            return
+        }
+        if (match.task.trim().uppercase() == task) {
+            // es el turno que acompaña (se añadió después, p. ej. la Tarde del REL): se quita entero
+            if (work.size > 1 && match != work[0]) {
+                asg.remove(match)
+                if (groupOf(match) == "noche") dropDescansoAfterNight(pid, date)
+            } else {
+                asg[asg.indexOf(match)] = match.copy(task = "")
+            }
+            return
+        }
+        asg[asg.indexOf(match)] = match.copy(task = task)
     }
 
     private fun toggleLead(pid: Int, date: String, group: String?) {
@@ -337,7 +414,7 @@ class Engine(state: ShifterState) {
         nightDayConflict(row.personId, row.date, s.group)?.let { throw RuleError(it) }
         fun opt(k: String, old: String?) = if (b.has(k)) b.optString(k).takeIf { !b.isNull(k) && it.isNotEmpty() } else old
         val updated = row.copy(
-            shiftId = sid, task = weekendFg((if (b.has("task")) b.optString("task") else row.task).trim().uppercase(), row.date),
+            shiftId = sid, task = weekendFg((if (b.has("task")) b.optString("task") else row.task).trim().uppercase(), row.date, row.personId),
             customStart = opt("custom_start", row.customStart), customEnd = opt("custom_end", row.customEnd), isLead = b.optBoolean("is_lead"),
         )
         asg[asg.indexOf(row)] = updated
@@ -399,7 +476,7 @@ class Engine(state: ShifterState) {
                 if (work.isEmpty()) continue
                 val m = work.firstOrNull { groupOf(it) == group }
                     ?: throw RuleError("$token ($target): la asignación es de ${groupNames[group]}, pero ese día es ${work.map { groupNames[groupOf(it)] ?: "otro" }.toSet().joinToString(", ")}")
-                asg[asg.indexOf(m)] = m.copy(task = weekendFg(token, target))
+                asg[asg.indexOf(m)] = m.copy(task = weekendFg(token, target, pid))
                 done = true
                 break
             }
@@ -675,6 +752,30 @@ class Engine(state: ShifterState) {
         balance += BalanceEntry(newId(), pid, day, minutes, reason, null)
     }
 
+    private val workGroups = setOf("mañana", "tarde", "noche")
+
+    /** Extiende No trabajado / Permiso día a día; se detiene en otra marca igual o en un turno de trabajo. */
+    private fun extendMarkerRun(pid: Int, ym: YearMonth, endEx: LocalDate, group: String) {
+        val marker = firstShift(group) ?: return
+        val marks = asg.filter { it.personId == pid && inMonth(it.date, ym) && it.shiftId == marker.id }
+            .map { it.date }.distinct().sorted()
+        val closing = mutableSetOf<String>()
+        for (mark in marks) {
+            if (mark in closing) continue // esta marca cerró la racha anterior: no empieza otra
+            var day = LocalDate.parse(mark).plusDays(1)
+            while (day.isBefore(endEx)) {
+                val ds = day.toString()
+                val other = on(pid, ds)
+                if (other.any { groupOf(it) == group }) { closing += ds; break }
+                if (other.any { groupOf(it) in workGroups }) break
+                if (other.any { groupOf(it) !in setOf("libre", "asueto") }) { day = day.plusDays(1); continue }
+                val libre = other.firstOrNull { groupOf(it) == "libre" }
+                if (libre != null) asg[asg.indexOf(libre)] = libre.copy(shiftId = marker.id) else insert(pid, ds, marker.id)
+                day = day.plusDays(1)
+            }
+        }
+    }
+
     private fun inMonth(date: String, ym: YearMonth) = date.startsWith(ym.toString())
 
     private fun clearMonth(pid: Int, ym: YearMonth) =
@@ -728,22 +829,9 @@ class Engine(state: ShifterState) {
                 day = day.plusDays(1)
             }
         }
-        // no trabajado: se extiende sobre libres/vacíos hasta el siguiente No trabajado o fin de mes;
-        // descansos, turnos y demás se respetan; el asueto se conserva y el NT va encima
-        firstShift("notrabajado")?.let { nt ->
-            asg.filter { it.personId == pid && inMonth(it.date, ym) && it.shiftId == nt.id }.map { it.date }.forEach { nd ->
-                var day = LocalDate.parse(nd).plusDays(1)
-                while (day.isBefore(endEx)) {
-                    val ds = day.toString()
-                    val other = on(pid, ds)
-                    if (other.any { groupOf(it) == "notrabajado" }) break
-                    if (other.any { groupOf(it) !in setOf("libre", "asueto") }) { day = day.plusDays(1); continue }
-                    val libre = other.firstOrNull { groupOf(it) == "libre" }
-                    if (libre != null) asg[asg.indexOf(libre)] = libre.copy(shiftId = nt.id) else insert(pid, ds, nt.id)
-                    day = day.plusDays(1)
-                }
-            }
-        }
+        // No trabajado y Permiso: se extienden igual sobre libres, vacíos y asuetos, desde cada marca hasta
+        // la siguiente del mismo tipo (esa cierra la racha y no abre otra) o hasta un turno de Mañana/Tarde/Noche
+        for (group in listOf("notrabajado", "permiso")) extendMarkerRun(pid, ym, endEx, group)
     }
 
     companion object {
@@ -751,6 +839,7 @@ class Engine(state: ShifterState) {
             "theme", "first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "weekly_hours_target",
             "weekend_border_color", "weekend_letter_color", "pay_day", "meeting_day", "export_tasks", "show_adjacent_days",
             "mt_ask", "swap_overlay_letters", "swap_highlight_cells", "utc_clock", "utc_offset", "stats_v2", "finance_enabled", "finance",
+            "asuetos_nacionales",
         )
 
         /** Aplica una op y calcula qué toca (para que la PC decida quién cambió algo más tarde). */

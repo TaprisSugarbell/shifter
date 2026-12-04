@@ -51,7 +51,8 @@ class ChromeRenderer:
             "--no-default-browser-check",
             "--disable-extensions",
             f"--remote-debugging-port={self.port}",
-            "--remote-allow-origins=*",
+            f"--remote-allow-origins=http://127.0.0.1:{self.port}",  # solo este programa, no páginas web
+            "--remote-debugging-address=127.0.0.1",
             f"--user-data-dir={self.profile}",
             "--window-size=1400,1000",
             "about:blank",
@@ -113,7 +114,7 @@ class ChromeRenderer:
                 ws_url = self._ensure_page()
                 if ws_url is None:
                     raise RuntimeError("no hay página abierta")
-                ws = websocket.create_connection(ws_url, timeout=60)
+                ws = websocket.create_connection(ws_url, timeout=60, origin=f"http://127.0.0.1:{self.port}")
                 ready_expr = (
                     f"typeof window.shifterRender === 'object' "
                     f"&& window.shifterRender.v === {self.API_VERSION}"

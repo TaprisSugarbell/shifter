@@ -1,6 +1,7 @@
 package dev.shifter.mobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,14 +33,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -51,9 +58,9 @@ import java.time.YearMonth
 
 private val MinusColor = Color(0xFFE8753A)
 
-/** Neto aproximado con lo que se cobra y lo que se descuenta (botón Pago y pestaña Finanzas). */
+/** Resumen sin desglosar (botón Pago): el neto aproximado y los totales en una línea. */
 @Composable
-fun FinanceBreakdown(r: FinanceResult, compact: Boolean = false) {
+fun FinanceSummary(r: FinanceResult) {
     Column {
         val pay = r.payDate?.let { "${dayName(it.dayOfWeek, short = true).lowercase()} ${it.dayOfMonth} de ${monthName(it.month).lowercase()} ${it.year}" } ?: r.label
         Text("Te pagan aprox. el $pay", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -62,6 +69,17 @@ fun FinanceBreakdown(r: FinanceResult, compact: Boolean = false) {
             "Cobras ${Finance.money(r.ingresos)} · descuentos ${Finance.money(r.descuentos)} · base ${Finance.money(r.base)}",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        for (n in r.notes.filter { "aguinaldo" in it }) {
+            Text(n, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Neto aproximado con todo lo que se cobra y lo que se descuenta, línea por línea (pestaña Finanzas). */
+@Composable
+fun FinanceBreakdown(r: FinanceResult) {
+    Column {
+        FinanceSummary(r)
         Spacer(Modifier.height(6.dp))
         for (l in r.lines) {
             HorizontalDivider()
@@ -78,8 +96,7 @@ fun FinanceBreakdown(r: FinanceResult, compact: Boolean = false) {
             Text("Neto estimado", Modifier.weight(1f), fontWeight = FontWeight.Bold)
             Text(Finance.money(r.net), fontWeight = FontWeight.Bold)
         }
-        val notes = if (compact) r.notes.filter { "aguinaldo" in it } else r.notes
-        for (n in notes) Text(n, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (n in r.notes) Text(n, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -107,11 +124,35 @@ fun FinanceScreen(ui: UiState, vm: MainViewModel) {
             Text("Finanzas · ${person.display}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             TextButton(onClick = { ymText = Finance.nextPayMonth(data).toString() }) { Text("Próximo pago") }
         }
+        // elegir mes y año como en Estadísticas: el año con ‹ › y los doce meses en una fila
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { ymText = ym.minusMonths(1).toString() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Pago anterior") }
-            Text("Pago de ${result.label.lowercase()}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            IconButton(onClick = { ymText = ym.plusMonths(1).toString() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Pago siguiente") }
+            IconButton(onClick = { ymText = ym.minusYears(1).toString() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Año anterior") }
+            Text("${ym.year}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            IconButton(onClick = { ymText = ym.plusYears(1).toString() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Año siguiente") }
         }
+        val monthScroll = rememberScrollState()
+        var pickedAt by remember { mutableStateOf(0) }
+        LaunchedEffect(pickedAt) { if (pickedAt > 0) monthScroll.animateScrollTo((pickedAt - 160).coerceAtLeast(0)) }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(monthScroll).padding(horizontal = 14.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (m in 1..12) {
+                val on = m == ym.monthValue
+                val mod = if (on) Modifier.onGloballyPositioned { pickedAt = it.positionInParent().x.toInt() } else Modifier
+                Box(mod) {
+                    FilterChip(
+                        selected = on,
+                        onClick = { ymText = YearMonth.of(ym.year, m).toString() },
+                        label = { Text(monthName(java.time.Month.of(m)).take(3).lowercase()) },
+                    )
+                }
+            }
+        }
+        Text(
+            "Pago de ${result.label.lowercase()}", Modifier.padding(start = 16.dp, top = 8.dp),
+            style = MaterialTheme.typography.titleMedium,
+        )
         FinCard { FinanceBreakdown(result) }
         FinCard { BaseEditor(ui, vm, person.id, person.display) }
         FinCard { RatesEditor(ui, vm) }

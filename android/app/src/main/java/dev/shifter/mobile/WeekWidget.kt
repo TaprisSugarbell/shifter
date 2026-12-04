@@ -41,7 +41,7 @@ object WidgetData {
 }
 
 /**
- * Widget "Semana": de lunes (o domingo, según las opciones) al último día de la semana actual, con hoy resaltado.
+ * Widget "Semana": 7 días desde hoy, o la semana del calendario si se desactiva en Más → Apariencia. Hoy va resaltado.
  * 4x1 por defecto; si se agranda muestra también la asignación y, en días con cambio aplicado, el turno de antes abajo.
  */
 class WeekWidget : AppWidgetProvider() {
@@ -73,7 +73,6 @@ class WeekWidget : AppWidgetProvider() {
         private val B2BG = listOf(R.id.d0_b2bg, R.id.d1_b2bg, R.id.d2_b2bg, R.id.d3_b2bg, R.id.d4_b2bg, R.id.d5_b2bg, R.id.d6_b2bg)
         private val S2 = listOf(R.id.d0_s2, R.id.d1_s2, R.id.d2_s2, R.id.d3_s2, R.id.d4_s2, R.id.d5_s2, R.id.d6_s2)
         private const val MUTED = 0xFF9AA0A8.toInt()
-        private const val FG = 0xFFE8EAED.toInt()
         private const val EMPTY = 0xFF2A2E36.toInt()
         /** Inicial del día en español: L M X J V S D. */
         private val INITIAL = mapOf(
@@ -140,9 +139,12 @@ class WeekWidget : AppWidgetProvider() {
             v.setViewVisibility(R.id.w_empty, View.GONE)
 
             val today = LocalDate.now()
-            val first = if (data.firstDayMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
-            val start = today.minusDays(((today.dayOfWeek.value - first.value + 7) % 7).toLong())
+            val start = if (Store(context).widgetFromToday) today else {
+                val first = if (data.firstDayMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
+                today.minusDays(((today.dayOfWeek.value - first.value + 7) % 7).toLong())
+            }
             val end = start.plusDays(6)
+            val weekendColor = ShifterState.parseColor(data.setting("weekend_letter_color", "#e74c3c"), 0xFFE74C3C).toInt()
             fun mon(d: LocalDate) = d.month.getDisplayName(TextStyle.SHORT, Locale("es")).trimEnd('.')
             v.setTextViewText(R.id.w_title, person.display)
             v.setTextViewText(
@@ -158,7 +160,8 @@ class WeekWidget : AppWidgetProvider() {
                 val head = if (tall) "${dayName(date.dayOfWeek, short = true).take(3).trimEnd('.').uppercase()} ${date.dayOfMonth}"
                 else "${INITIAL[date.dayOfWeek]} ${date.dayOfMonth}"
                 v.setTextViewText(HEAD_IDS[i], head)
-                v.setTextColor(HEAD_IDS[i], if (isToday) 0xFFFFFFFF.toInt() else if (date.dayOfWeek.value >= 6) FG else MUTED)
+                val weekend = date.dayOfWeek.value >= 6
+                v.setTextColor(HEAD_IDS[i], if (weekend) weekendColor else if (isToday) 0xFFFFFFFF.toInt() else MUTED)
                 v.setInt(HEAD_IDS[i], "setBackgroundResource", if (isToday) R.drawable.widget_today else R.drawable.widget_none)
 
                 val list = data.of(person.id, date.toString())

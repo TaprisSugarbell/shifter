@@ -52,9 +52,11 @@ for other in ("T", "V", "I", "P", "NT"):
 reset(d02=["A"]); paint("d01", "N"); check("d02", ["A", "D"])
 # noches seguidas: la segunda sustituye al Descanso
 reset(); paint("d01", "N"); paint("d02", "N"); check("d02", ["N"]); check("d03", ["D"])
-# otro turno no añade nada; quitar la Noche no borra el día siguiente
+# otro turno no añade nada; al quitar la Noche se quita también su Descanso
 reset(); paint("d01", "M"); check("d02", [])
-reset(); paint("d01", "N"); paint("d01", "N"); check("d01", []); check("d02", ["D"])
+reset(); paint("d01", "N"); paint("d01", "N"); check("d01", []); check("d02", [])
+# si el día siguiente tiene algo más (asueto), el Descanso se queda
+reset(d02=["A"]); paint("d01", "N"); check("d02", ["A", "D"]); paint("d01", "N"); check("d02", ["A", "D"])
 # no crea 5 libres seguidos, pero la Noche sí se guarda
 reset(d02=[], d03=["L"], d04=["L"], d05=["L"], d06=["L"])
 assert paint("d01", "N").status_code == 200

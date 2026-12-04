@@ -1420,15 +1420,23 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.6); }
 
 .cell.manual-change-cell { outline: 2px dashed #f59e0b; outline-offset: -2px; }
 
+/* Jefe de turno: insignia en la esquina, como las de pago y reunión (no pegada a la letra del turno) */
 .lead-badge {
   position: absolute;
-  right: 4px;
+  right: 5px;
   bottom: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--red);
+  color: #fff;
   font-size: 11px;
-  z-index: 3;
-  color: var(--red);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 
 .lead-mark { color: var(--red); font-size: 12px; font-weight: 800; }
@@ -1679,8 +1687,8 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.6); }
 
 .sug-section-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); margin-top: 8px; }
 
-#payPop { width: 300px; }
-#payPop.pay-fin { width: 380px; max-height: calc(100vh - 20px); overflow-y: auto; }
+#payPop, #meetPop { width: 320px; max-height: calc(100vh - 20px); overflow-y: auto; }
+#payPop.pay-fin { width: 380px; }
 
 .shift-group { margin-bottom: 12px; }
 
@@ -2245,6 +2253,8 @@ kbd {
 }
 .saldo-badge.pos { background: #16a34a; }
 .saldo-badge.neg { background: #dc2626; }
+/* Si el día también lleva el icono de cambio de turno (misma esquina), el saldo sube y no se solapan */
+.swap-icon ~ .saldo-badge { bottom: 21px; }
 .sc-reason { font-size: 12px; margin-top: 4px; }
 .saldo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .saldo-card.pos { border-left: 4px solid var(--green); }
@@ -2307,6 +2317,9 @@ kbd {
 .fin-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 6px; }
 .fin-bar h3 { margin: 0; }
 .fin-nav { display: flex; align-items: center; gap: 6px; }
+.fin-year { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 46px; text-align: center; }
+.fin-months { display: flex; flex-wrap: wrap; gap: 2px; background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 3px; margin-bottom: 8px; }
+.fin-months .seg-btn { padding: 5px 9px; text-transform: capitalize; }
 .fin-head { margin-bottom: 8px; }
 .fin-net-lbl { color: var(--muted); font-size: 12px; }
 .fin-net { font-size: 30px; font-weight: 800; color: var(--accent); line-height: 1.15; }
@@ -2325,6 +2338,26 @@ kbd {
 .fin-rate-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 .pay-salary { margin-bottom: 8px; }
 .pay-day-opts summary { cursor: pointer; color: var(--muted); font-size: 12px; margin: 4px 0; }
+
+/* --- Ventanas de Pago y Reunión (specialPopBody en app.js) --- */
+.sp-pop { display: flex; flex-direction: column; gap: 10px; }
+.sp-when { background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.sp-date { font-size: 15px; font-weight: 700; }
+.sp-date::first-letter { text-transform: uppercase; }
+.sp-notes { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.sp-count { margin-top: 8px; font-size: 15px; }
+.sp-count b { font-size: 24px; font-weight: 800; color: var(--accent); }
+.sp-rolled { margin-top: 6px; color: var(--yellow); font-size: 12px; }
+.sp-set > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding: 2px 0; }
+.sp-set[open] > summary { margin-bottom: 4px; }
+.sp-help { margin: 4px 0 2px; color: var(--muted); font-size: 12px; }
+.sp-foot { justify-content: flex-end; }
 .fin-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .fin-row label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); flex: 1 1 160px; }
 .mp-month.mp-empty { opacity: .55; }
+
+/* Opciones > Avanzado: plegado para que no estorbe lo del día a día */
+.set-advanced > summary { cursor: pointer; list-style: none; }
+.set-advanced > summary::before { content: "▸ "; }
+.set-advanced[open] > summary::before { content: "▾ "; }
+.set-advanced > summary::-webkit-details-marker { display: none; }

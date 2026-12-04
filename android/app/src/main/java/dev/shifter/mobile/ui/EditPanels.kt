@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,10 @@ import dev.shifter.mobile.MainViewModel
 import dev.shifter.mobile.ShifterState
 import dev.shifter.mobile.SwapItem
 import dev.shifter.mobile.Tool
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.compose.BackHandler
 import dev.shifter.mobile.UiState
 import dev.shifter.mobile.fmtSaldo
 import dev.shifter.mobile.ownAdjustDelta
@@ -76,6 +81,14 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
         if (ui.tool == Tool.Swap && ui.swap != null) {
             SwapPanel(ui, data, vm)
             return@Surface
+        }
+        // Atrás con la barra abierta: primero suelta la herramienta, luego vuelve al turno y al final cierra la barra
+        BackHandler {
+            when {
+                ui.tool != null -> vm.pickTool(null)
+                taskGroup != null -> taskGroup = null
+                else -> vm.setEditing(false)
+            }
         }
         Column(Modifier.padding(top = 6.dp, bottom = 10.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -113,8 +126,12 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            val barScroll = rememberScrollState()
+            var pickedAt by remember { mutableStateOf<Int?>(null) }
+            // al desplegar, la barra se mueve hasta la asignación elegida para verla con sus variantes
+            LaunchedEffect(pickedAt) { pickedAt?.let { barScroll.animateScrollTo((it - 120).coerceAtLeast(0)) } }
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                Modifier.fillMaxWidth().horizontalScroll(barScroll).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when (tab) {
@@ -133,14 +150,29 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                             listOf("mañana" to "Mañana", "tarde" to "Tarde", "noche" to "Noche").forEach { (g, label) ->
                                 val color = data.shifts.firstOrNull { it.group == g && !it.isOff }?.color?.toColor()
                                 ToolChip(label, color, false) {
-                                    if (g == "tarde") vm.pickTool(Tool.TaskTool("REL")) else taskGroup = g
+                                    // Tarde solo tiene REL; en Noche queda elegida la J, la de siempre
+                                    if (g == "tarde") {
+                                        vm.pickTool(Tool.TaskTool("REL"))
+                                    } else {
+                                        taskGroup = g
+                                        if (g == "noche") vm.pickTool(Tool.TaskTool("J"))
+                                    }
                                 }
                             }
                         } else {
                             ToolChip("‹", null, false) { taskGroup = null; vm.pickTool(null) }
                             val color = data.shifts.firstOrNull { it.group == group && !it.isOff }?.color?.toColor()
-                            ShifterState.TASK_GROUPS.filter { it.second == group }.flatMap { it.third }.forEach { code ->
-                                ToolChip(code, color, ui.tool == Tool.TaskTool(code)) { vm.pickTool(Tool.TaskTool(code)) }
+                            val picked = (ui.tool as? Tool.TaskTool)?.code
+                            // al tocar CD, H o F aparecen al lado sus variantes (CE, HD, G/FG) y la barra se mueve hasta ellas
+                            val shown = ShifterState.TASK_GROUPS.filter { it.second == group }.flatMap { it.third }.flatMap { code ->
+                                val extra = ShifterState.TASK_EXPAND[code].orEmpty()
+                                if (picked == code || picked in extra) listOf(code) + extra else listOf(code)
+                            }
+                            shown.forEach { code ->
+                                val isPicked = picked == code
+                                Box(if (isPicked) Modifier.onGloballyPositioned { c -> pickedAt = c.positionInParent().x.toInt() } else Modifier) {
+                                    ToolChip(code, color, isPicked) { vm.pickTool(Tool.TaskTool(code)) }
+                                }
                             }
                         }
                     }

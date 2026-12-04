@@ -16,11 +16,18 @@ const TASKS = [
   { code: "I", group: "noche" }, { code: "J", group: "noche" }, { code: "K", group: "noche" },
 ];
 const TASK_GROUPS_UI = [
-  { label: "Día", group: "mañana", codes: ["A", "B", "E", "F", "G", "H"] },
-  { label: "Extra", group: "mañana", codes: ["MT", "PR", "FG", "CE", "HD", "CD", "CAP"] },
+  { label: "Día", group: "mañana", codes: ["A", "B", "CD", "E", "F", "H"] },
+  { label: "Extra", group: "mañana", codes: ["PR", "MT", "CAP"] },
   { label: "Tarde", group: "tarde", codes: ["REL"] },
   { label: "Noche", group: "noche", codes: ["J", "K", "I"] },
 ];
+// Variantes que aparecen al tocar su asignación, en vez de ir todas juntas al final de la barra:
+// así CD y CE (o H y HD) quedan juntas y no hay dos C seguidas hasta el fondo.
+const TASK_EXPAND = { CD: ["CE"], H: ["HD"], F: ["G", "FG"] };
+/** Todas las asignaciones, las desplegables incluidas (para buscar por teclado y validar). */
+function allTaskCodes() {
+  return TASK_GROUPS_UI.flatMap((g) => g.codes).flatMap((c) => [c, ...(TASK_EXPAND[c] || [])]);
+}
 // Las pueden tener varias personas el mismo día; el resto pide confirmación si ya las tiene alguien.
 const REPEATABLE_TASKS = new Set(["PR", "MT", "H", "E", "CAP", "REL"]);
 
@@ -151,6 +158,8 @@ function fmtDate(y, m, d) { return `${y}-${pad(m)}-${pad(d)}`; }
 function todayStr() { const n = new Date(); return fmtDate(n.getFullYear(), n.getMonth() + 1, n.getDate()); }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function escAttr(s) { return esc(s).replace(/`/g, "&#96;"); }
+/** Texto como argumento JS dentro de onclick="…": literal JSON y escapado para el atributo (el navegador decodifica &#39; antes de ejecutar). */
+function jsArg(s) { return escAttr(JSON.stringify(String(s ?? ""))); }
 function toMin(t) { if (!t) return null; const [h, m] = t.split(":").map(Number); return h * 60 + m; }
 function fmtHours(min) { return `${Math.round(min / 60)}h`; }
 function contrastColor(hex) {
@@ -474,6 +483,26 @@ function confirmDialog(msg) {
   });
 }
 
+let asuetoResolver = null;
+
+/** Pregunta si el asueto es nacional (se repite cada año) o institucional (solo este año). */
+function askAsuetoKind() {
+  return new Promise((resolve) => {
+    asuetoResolver = resolve;
+    $("#asuetoBack").classList.remove("hidden");
+    $("#asuetoNac").focus();
+  });
+}
+
+function resolveAsueto(kind) {
+  $("#asuetoBack").classList.add("hidden");
+  if (asuetoResolver) {
+    const r = asuetoResolver;
+    asuetoResolver = null;
+    r(kind);
+  }
+}
+
 function resolveConfirm(v) {
   $("#confirmBack").classList.add("hidden");
   if (confirmResolver) {
@@ -481,6 +510,11 @@ function resolveConfirm(v) {
     confirmResolver = null;
     r(v);
   }
+}
+
+/** ¿Ese día ya es asueto? (tocarlo otra vez lo quita y no hay que preguntar el tipo) */
+function dateHasAsueto(date) {
+  return state.assignments.some((a) => a.date === date && isAsuetoAssignment(a));
 }
 
 let lastStateTag = null;
@@ -1620,7 +1654,7 @@ function renderQuickbar() {
   searchInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       const q = searchInput.value.trim().toUpperCase();
-      const match = TASK_GROUPS_UI.flatMap((g) => g.codes).find((c) => c.startsWith(q));
+      const match = allTaskCodes().find((c) => c.startsWith(q));
       if (match) {
         state.paintShiftId = null;
         state.paintTask = state.paintTask === match ? null : match;
@@ -1641,7 +1675,11 @@ function renderQuickbar() {
     const span = document.createElement("span");
     span.className = "qb-task-group";
     span.innerHTML = `<span class="qb-task-label">${grp.label}:</span>`;
-    for (const code of grp.codes) {
+    const shown = grp.codes.flatMap((c) => {
+      const extra = TASK_EXPAND[c] || [];
+      return state.paintTask === c || extra.includes(state.paintTask) ? [c, ...extra] : [c];
+    });
+    for (const code of shown) {
       const btn = document.createElement("button");
       btn.className = "qb-btn" + (state.paintTask === code ? " on" : "");
       btn.dataset.code = code;
@@ -1659,6 +1697,8 @@ function renderQuickbar() {
         render();
       });
       span.appendChild(btn);
+      // al desplegar, la barra se mueve hasta la asignación elegida para verla con sus variantes
+      if (state.paintTask === code) requestAnimationFrame(() => btn.scrollIntoView({ block: "nearest", inline: "center" }));
     }
     tasksEl.appendChild(span);
   }
@@ -1732,8 +1772,15 @@ async function handleTaskCellClick(date) {
 
 async function paint(date) {
   const shiftId = state.paintShiftId === "clear" ? null : state.paintShiftId;
+  const body = { person_id: state.activePersonId, date, shift_id: shiftId };
+  const shift = shiftId == null ? null : shiftById(shiftId);
+  if (shift && (shift.shift_group || "") === "asueto" && !dateHasAsueto(date)) {
+    const kind = await askAsuetoKind(); // quitarlo no pregunta; ponerlo sí
+    if (!kind) return;
+    body.kind = kind;
+  }
   try {
-    await api("POST", "/api/assignments/set", { person_id: state.activePersonId, date, shift_id: shiftId });
+    await api("POST", "/api/assignments/set", body);
   } catch (e) {
     showMessage(e.message);
   }
@@ -1752,7 +1799,7 @@ function classifySequence(text) {
   const tokens = text.split(/[\s,]+/).filter(Boolean).map((t) => t.toUpperCase());
   if (!tokens.length) return "shifts";
   const abbrs = new Set(state.shifts.map((s) => (s.abbr || "").toUpperCase()));
-  const codes = new Set(TASK_GROUPS_UI.flatMap((g) => g.codes).map((c) => c.toUpperCase()));
+  const codes = new Set(allTaskCodes().map((c) => c.toUpperCase()));
   let taskHits = 0;
   for (const t of tokens) {
     if (codes.has(t) && !abbrs.has(t)) taskHits++;
@@ -2013,7 +2060,7 @@ function renderPopover() {
   if (shiftSel) shiftSel.addEventListener("change", () => taskInput.focus());
   if (taskInput) {
     const sugBox = $("#popTaskSug");
-    const codes = TASK_GROUPS_UI.flatMap((g) => g.codes);
+    const codes = allTaskCodes();
     const renderSug = () => {
       const q = taskInput.value.trim().toUpperCase();
       const matches = q ? codes.filter((c) => c.startsWith(q)).slice(0, 8) : [];
@@ -2079,7 +2126,7 @@ function extraTaskMenu(btn, assignmentId) {
   document.querySelectorAll(".extra-menu").forEach((m) => m.remove());
   const a = state.assignments.find((x) => x.id === assignmentId);
   if (!a) return;
-  const codes = TASK_GROUPS_UI.flatMap((g) => g.codes);
+  const codes = allTaskCodes();
   const current = (a.task || "").split("/").map((t) => t.trim()).filter(Boolean);
   const menu = document.createElement("div");
   menu.className = "extra-menu menu-dropdown";
@@ -2167,7 +2214,7 @@ async function editAssignment(id) {
     }
   }
   const uiGroup = TASK_GROUPS_UI.filter((g) => g.group === group);
-  const mainCodes = uiGroup.length ? uiGroup[0].codes : [];
+  const mainCodes = uiGroup.length ? uiGroup[0].codes.flatMap((c) => [c, ...(TASK_EXPAND[c] || [])]) : [];
   const base = mainCodes.filter((c) => !used.has(c));
   const renderSug = () => {
     const q = taskInput.value.trim().toUpperCase();
@@ -2472,7 +2519,7 @@ async function openBackups() {
   const rows = d.backups.map((b) => `
     <div class="backup-row">
       <span><strong>${esc(fmt(b.mtime))}</strong> <span class="muted">· ${esc(b.kind)} · ${Math.round(b.size / 1024)} KB</span></span>
-      <button class="btn small" onclick="restoreBackup('${escAttr(b.name)}', '${escAttr(fmt(b.mtime))}')">Restaurar</button>
+      <button class="btn small" onclick="restoreBackup(${jsArg(b.name)}, ${jsArg(fmt(b.mtime))})">Restaurar</button>
     </div>`).join("");
   openModal("Copias de seguridad", `
     <div class="form">
@@ -2646,11 +2693,16 @@ function openSettings() {
           </div>
         </section>
         <section class="set-section">
-          <h4 class="set-title">Telegram</h4>
-          <label>Token del bot (vacío = desactivado)
-            <input type="text" id="fToken" value="${esc(s.telegram_bot_token || "")}" placeholder="123456:ABC-DEF...">
-          </label>
-          <p class="set-note">Se necesita reiniciar la aplicación para conectar o desconectar el bot. Solo consultas: calendario (hoy/semana/mes), comparaciones y estadísticas.</p>
+          <details class="set-advanced">
+            <summary class="set-title">Avanzado</summary>
+            <label>Bot de Telegram (opcional)
+              <input type="password" id="fToken" value="" autocomplete="off" placeholder="${s.telegram_bot_set === "1" ? "Guardado · escribe otro para cambiarlo o «-» para quitarlo" : "123456:ABC-DEF... (vacío = sin bot)"}">
+            </label>
+            <p class="set-note">
+              El token se guarda en <code>data/bot_token.txt</code>, fuera de la base: no viaja en copias, exportaciones ni planes.
+              Hay que reiniciar la aplicación para conectar o desconectar el bot. El bot solo consulta: calendario, comparaciones y estadísticas.
+            </p>
+          </details>
         </section>
       </div>
       <div class="btn-row">
@@ -3019,8 +3071,8 @@ function renderSwapPanel() {
     ? (sw.noReceiver ? "Click en tus días para marcarlos o desmarcarlos" : "Haz click en un día que no sea tuyo para buscar quién te lo cambia")
     : (sw.noReceiver ? "Haz click en un día tuyo (turno, libre o descanso)" : "Haz click en un día tuyo con turno para cambiarlo (máx 16h, dentro de 7 días)");
   const rangeHint = state.pastMode ? "máx 16h, dentro de 7 días, incluye pasados" : "máx 16h, futuros, dentro de 7 días";
-  $("#swapMineList").innerHTML = sw.mine.map((x) => `<span class="swap-tag" style="background:${esc(x.color)};color:${contrastColor(x.color)}" onclick="removeSwapPick('mine', '${escAttr(String(x.id))}')">${shortDateLabel(x.date)} ${esc(x.abbr)} ×</span>`).join("");
-  $("#swapTheirsList").innerHTML = sw.theirs.map((x) => `<span class="swap-tag" style="background:${esc(x.color)};color:${contrastColor(x.color)}" onclick="removeSwapPick('theirs', '${escAttr(String(x.id))}')">${shortDateLabel(x.date)} ${esc(x.abbr)} ×</span>`).join("");
+  $("#swapMineList").innerHTML = sw.mine.map((x) => `<span class="swap-tag" style="background:${esc(x.color)};color:${contrastColor(x.color)}" onclick="removeSwapPick('mine', ${jsArg(String(x.id))})">${shortDateLabel(x.date)} ${esc(x.abbr)} ×</span>`).join("");
+  $("#swapTheirsList").innerHTML = sw.theirs.map((x) => `<span class="swap-tag" style="background:${esc(x.color)};color:${contrastColor(x.color)}" onclick="removeSwapPick('theirs', ${jsArg(String(x.id))})">${shortDateLabel(x.date)} ${esc(x.abbr)} ×</span>`).join("");
   const hMine = sw.mine.reduce((s, x) => s + x.hours, 0);
   const hTheirs = sw.theirs.reduce((s, x) => s + x.hours, 0);
   if (sw.noReceiver) {
@@ -3043,7 +3095,7 @@ function renderSwapPanel() {
     chooser.classList.remove("hidden");
     chooser.innerHTML = `<div class="swap-pick-row">
       <span>${sw.pending.date.slice(8)} (${sw.pending.list === "mine" ? "tuyo" : "de la otra persona"}) — elige el turno:</span>
-      ${sw.pending.entries.map((e) => `<span class="sp-chip" style="background:${esc(e.color)};color:${contrastColor(e.color)}" onclick="chooseSwapPick('${escAttr(String(e.id))}')">${esc(e.abbr)} ${esc(e.shift_name)}</span>`).join("")}
+      ${sw.pending.entries.map((e) => `<span class="sp-chip" style="background:${esc(e.color)};color:${contrastColor(e.color)}" onclick="chooseSwapPick(${jsArg(String(e.id))})">${esc(e.abbr)} ${esc(e.shift_name)}</span>`).join("")}
       <button class="btn small" onclick="cancelSwapPick()">×</button>
     </div>`;
   } else {
@@ -3575,7 +3627,7 @@ function renderTopTable() {
           <th><button class="th-btn" data-table="top" data-k="total">Total${arrow("total")}</button></th>
         </tr></thead>
         <tbody>${rows.map((r) => `
-          <tr class="top-row" onclick="showTaskPanel('${escAttr(r.k)}')" title="Ver personas con esta asignación">
+          <tr class="top-row" onclick="showTaskPanel(${jsArg(r.k)})" title="Ver personas con esta asignación">
             <td>${esc(r.k)}</td>
             <td>${topCell(r.k, "mes")}</td>
             <td>${topCell(r.k, "intervalo")}</td>
@@ -3687,7 +3739,7 @@ function renderComboTable(pid) {
           <th><button class="th-btn" data-table="combo" data-k="total">Total${arrow("total")}</button></th>
         </tr></thead>
         <tbody>${rows.map((r) => `
-          <tr class="top-row" onclick="showComboPanel('${escAttr(r.name)}', ${pid != null ? "'me'" : "'all'"})" title="Ver detalle de la combinación">
+          <tr class="top-row" onclick="showComboPanel(${jsArg(r.name)}, ${pid != null ? "'me'" : "'all'"})" title="Ver detalle de la combinación">
             <td>${esc(r.name)}</td>
             <td>${r.mes}</td>
             ${pid == null ? `<td>${r.intervalo}</td>` : ""}
@@ -3733,12 +3785,12 @@ function showComboPanel(comboKey, scope) {
           <th><button class="th-btn" data-k="total" onclick="comboPanelSortBy('total')">Total${arrow("total")}</button></th>
         </tr></thead>
         <tbody>${rows.map((r) => {
-          return `<tr>${scope === "all" ? `<td>${esc(r.p)}</td>` : ""}<td class="top-row" onclick="showTaskPanel('${escAttr(r.m)}')" title="Ver estadísticas de esta asignación">${esc(r.m)}</td><td>${r.mes}</td><td>${r.año}</td><td>${r.total}</td></tr>`;
+          return `<tr>${scope === "all" ? `<td>${esc(r.p)}</td>` : ""}<td class="top-row" onclick="showTaskPanel(${jsArg(r.m)})" title="Ver estadísticas de esta asignación">${esc(r.m)}</td><td>${r.mes}</td><td>${r.año}</td><td>${r.total}</td></tr>`;
         }).join("")}</tbody>
       </table>
     </div>
     <div class="panel-export-row">
-      <button class="btn" onclick="exportComboPanel('${escAttr(comboKey)}')">Exportar imagen PNG</button>
+      <button class="btn" onclick="exportComboPanel(${jsArg(comboKey)})">Exportar imagen PNG</button>
     </div>`);
 }
 
@@ -4489,38 +4541,70 @@ function turnsUntilDate(effDate) {
   return n;
 }
 
-function openPayPop() {
-  const pay = payInfo();
-  const target = payTarget();
-  const tstr = todayStr();
-  const diff = target ? Math.max(0, Math.round((new Date(target.eff) - new Date(tstr)) / 86400000)) : 0;
+/* Ventanas de Pago, Reunión y Saldo: el mismo diseño para las tres (la cuenta atrás arriba,
+   el ajuste del día del mes dentro de «Ajustes»). Las tres salen de aquí para no repetir el HTML. */
+function specialPopBody(kind) {
+  const pay = kind === "pay";
+  const mon = MONTHS[state.view.month - 1].toLowerCase();
+  const ymKey = `${state.view.year}-${pad(state.view.month)}`;
+  const info = pay ? payInfo() : meetingInfo();
+  const target = pay ? payTarget() : meetTarget();
+  const fin = pay && window.financeEnabled && window.financeEnabled();
+  const diff = target ? Math.max(0, Math.round((new Date(target.eff) - new Date(todayStr())) / 86400000)) : 0;
   const turns = target ? turnsUntilDate(target.eff) : 0;
-  const def = state.settings.pay_day || "22";
+  const notes = [];
+  if (pay && info && info.shifted) notes.push("trasladado por caer en domingo");
+  if (!pay && info && info.auto) notes.push("último viernes del mes");
+  if (info && info.custom) notes.push("excepción de este mes");
+  const def = pay ? (state.settings.pay_day || "22") : (state.settings.meeting_day || "0");
+  const cur = pay
+    ? (info ? info.orig : def)
+    : (info && info.auto ? "0" : (state.settings[`meeting_day_${ymKey}`] || def));
+  const hl = pay ? state.payHighlight : state.meetHighlight;
+  const persist = pay ? state.payPersist : state.meetPersist;
+  const fn = (name) => (pay ? name.replace("X", "Pay") : name.replace("X", "Meet"));
+  return `
+    <div class="sp-pop">
+      <div class="sp-when">
+        <div class="sp-date">${esc(info ? info.label : "sin día configurado")}</div>
+        ${notes.length ? `<div class="sp-notes">${esc(notes.join(" · "))}</div>` : ""}
+        ${target ? `<div class="sp-count">Faltan <b>${diff}</b> día${diff !== 1 ? "s" : ""} · <b>${turns}</b> turno${turns !== 1 ? "s" : ""}</div>` : ""}
+        ${target && target.rolled ? `<div class="sp-rolled">${pay ? "El pago" : "La reunión"} de este mes ya pasó: se cuenta hasta ${pay ? "el próximo" : "la siguiente"} (${esc(target.label)}).</div>` : ""}
+      </div>
+      ${fin ? `<div id="paySalary" class="pay-salary"></div>` : ""}
+      <details class="sp-set">
+        <summary>Ajustes de ${pay ? "pago" : "reunión"}</summary>
+        <div class="form">
+          <div class="row">
+            <label>Día de ${pay ? "pago" : "reunión"} de ${mon}
+              <input type="number" id="${pay ? "fPayDayPop" : "fMeetDayPop"}" value="${esc(cur)}" min="0" max="31">
+            </label>
+          </div>
+          <p class="sp-help">${pay
+            ? `Solo aplica a ${mon}. Los demás meses usan el día por defecto (${esc(def)}). Si cae en domingo se adelanta al viernes.`
+            : `0 = automático (último viernes del mes). Solo aplica a ${mon}.`}</p>
+          <label class="check"><input type="checkbox" ${persist ? "checked" : ""} onclick="${fn("setXPersist")}(this.checked)"> Mantener el resaltado al cerrar</label>
+          <div class="btn-row">
+            <button class="btn primary" onclick="${fn("saveXDay")}()">Guardar</button>
+            ${info && info.custom ? `<button class="btn" onclick="${fn("clearXException")}()">Volver ${pay ? "al día por defecto" : "al automático"}</button>` : ""}
+          </div>
+        </div>
+      </details>
+      <div class="btn-row sp-foot">
+        <button class="btn" onclick="${fn("toggleXHighlight")}()">${hl ? "Quitar resaltado" : "Resaltar en el calendario"}</button>
+        <button class="btn" onclick="${fn("closeXPop")}()">Cerrar</button>
+      </div>
+    </div>`;
+}
+
+function openPayPop() {
+  const target = payTarget();
   const fin = window.financeEnabled && window.financeEnabled();
-  $("#payPopBody").innerHTML = `
-    ${fin ? `<div id="paySalary" class="pay-salary"></div><details class="pay-day-opts"><summary>Día de pago y resaltado</summary>` : ""}
-    <div class="form">
-      <p class="pay-modal-text">Pago: <strong>${pay ? pay.label : "sin día configurado"}</strong>${pay && pay.shifted ? " (trasladado por caer en domingo)" : ""}${pay && pay.custom ? " (excepción de este mes)" : ""}</p>
-      ${target && target.rolled ? `<p class="pay-modal-text" style="color:var(--yellow);font-size:12px">El pago de este mes ya pasó: se cuenta hasta el próximo pago (${target.label}).</p>` : ""}
-      ${target ? `<p class="pay-modal-text big">Faltan ${diff} día${diff !== 1 ? "s" : ""} · ${turns} turno${turns !== 1 ? "s" : ""}</p>` : ""}
-      <div class="row">
-        <label>Día de pago de ${MONTHS[state.view.month - 1].toLowerCase()}
-          <input type="number" id="fPayDayPop" value="${esc(pay ? pay.orig : def)}" min="0" max="31">
-        </label>
-      </div>
-      <p class="pay-modal-text" style="color:var(--muted);font-size:12px">Este cambio solo aplica a ${MONTHS[state.view.month - 1].toLowerCase()}. Los demás meses usan el día por defecto (${esc(def)}). Si cae en domingo se muestra el viernes anterior.</p>
-      <label class="check"><input type="checkbox" id="fPayPersist" ${state.payPersist ? "checked" : ""} onclick="setPayPersist(this.checked)"> Mantener resaltado al cerrar</label>
-      <div class="btn-row">
-        <button class="btn" onclick="closePayPop()">Cerrar</button>
-        <button class="btn primary" onclick="savePayDay()">Guardar</button>
-        ${pay && pay.custom ? `<button class="btn" onclick="clearPayException()">Volver al día por defecto</button>` : ""}
-        <button class="btn" onclick="togglePayHighlight()">${state.payHighlight ? "Quitar resaltado" : "Resaltar en calendario"}</button>
-      </div>
-    </div>${fin ? "</details>" : ""}`;
+  $("#payPopBody").innerHTML = specialPopBody("pay");
   $("#payPop").classList.toggle("pay-fin", !!fin);
   $("#payPop h3").textContent = fin ? "Pago y salario" : "Día de pago";
   $("#payPop").classList.remove("hidden");
-  positionPayPop();
+  positionPopAt("#payPop", "#payBox");
   if (fin) window.loadPaySalary($("#paySalary"), target ? target.eff.slice(0, 7) : null);
 }
 
@@ -4557,10 +4641,10 @@ function closePayPop() {
   }
 }
 
-function positionPayPop() {
-  const pop = $("#payPop");
-  const box = $("#payBox");
-  const rect = box.getBoundingClientRect();
+/** Coloca una ventana flotante bajo su caja (o encima si no cabe). La usan Pago y Reunión. */
+function positionPopAt(popSel, boxSel) {
+  const pop = $(popSel);
+  const rect = $(boxSel).getBoundingClientRect();
   const pw = pop.offsetWidth;
   const ph = pop.offsetHeight;
   let left = rect.left;
@@ -4571,6 +4655,10 @@ function positionPayPop() {
   pop.style.top = `${top}px`;
 }
 
+function positionPayPop() {
+  positionPopAt("#payPop", "#payBox");
+}
+
 function togglePayHighlight() {
   state.payHighlight = !state.payHighlight;
   closePayPop();
@@ -4578,33 +4666,9 @@ function togglePayHighlight() {
 }
 
 function openMeetPop() {
-  const meet = meetingInfo();
-  const target = meetTarget();
-  const tstr = todayStr();
-  const diff = Math.max(0, Math.round((new Date(target.eff) - new Date(tstr)) / 86400000));
-  const turns = turnsUntilDate(target.eff);
-  const auto = meet.auto;
-  $("#meetPopBody").innerHTML = `
-    <div class="form">
-      <p class="pay-modal-text">Reunión: <strong>${meet.label}</strong>${auto ? " (último viernes del mes)" : ""}${meet.custom ? " (excepción de este mes)" : ""}</p>
-      ${target.rolled ? `<p class="pay-modal-text" style="color:var(--yellow);font-size:12px">La reunión de este mes ya pasó: se cuenta hasta la siguiente (${target.label}).</p>` : ""}
-      <p class="pay-modal-text big">Faltan ${diff} día${diff !== 1 ? "s" : ""} · ${turns} turno${turns !== 1 ? "s" : ""}</p>
-      <label class="check"><input type="checkbox" id="fMeetPersist" ${state.meetPersist ? "checked" : ""} onclick="setMeetPersist(this.checked)"> Mantener resaltado al cerrar</label>
-      <div class="row">
-        <label>Día de reunión de ${MONTHS[state.view.month - 1].toLowerCase()}
-          <input type="number" id="fMeetDayPop" value="${esc(meet.auto ? "0" : (state.settings[`meeting_day_${state.view.year}-${pad(state.view.month)}`] || state.settings.meeting_day || "0"))}" min="0" max="31">
-        </label>
-      </div>
-      <p class="pay-modal-text" style="color:var(--muted);font-size:12px">0 = automático (último viernes del mes). Este cambio solo aplica a ${MONTHS[state.view.month - 1].toLowerCase()}.</p>
-      <div class="btn-row">
-        <button class="btn" onclick="closeMeetPop()">Cerrar</button>
-        <button class="btn primary" onclick="saveMeetDay()">Guardar</button>
-        ${meet.custom ? `<button class="btn" onclick="clearMeetException()">Volver al automático</button>` : ""}
-        <button class="btn" onclick="toggleMeetHighlight()">${state.meetHighlight ? "Quitar resaltado" : "Resaltar"}</button>
-      </div>
-    </div>`;
+  $("#meetPopBody").innerHTML = specialPopBody("meet");
   $("#meetPop").classList.remove("hidden");
-  positionMeetPop();
+  positionPopAt("#meetPop", "#meetBox");
 }
 
 function closeMeetPop() {
@@ -4616,17 +4680,7 @@ function closeMeetPop() {
 }
 
 function positionMeetPop() {
-  const pop = $("#meetPop");
-  const box = $("#meetBox");
-  const rect = box.getBoundingClientRect();
-  const pw = pop.offsetWidth;
-  const ph = pop.offsetHeight;
-  let left = rect.left;
-  if (left + pw > window.innerWidth - 10) left = Math.max(10, window.innerWidth - pw - 10);
-  let top = rect.bottom + 8;
-  if (top + ph > window.innerHeight - 10) top = Math.max(10, rect.top - ph - 8);
-  pop.style.left = `${left}px`;
-  pop.style.top = `${top}px`;
+  positionPopAt("#meetPop", "#meetBox");
 }
 
 function toggleMeetHighlight() {
@@ -5202,7 +5256,7 @@ function showTaskPanel(taskKey) {
       </table>
     </div>
     <div class="panel-export-row">
-      <button class="btn" onclick="exportTaskPanel('${escAttr(taskKey)}')">Exportar imagen PNG</button>
+      <button class="btn" onclick="exportTaskPanel(${jsArg(taskKey)})">Exportar imagen PNG</button>
     </div>`);
 }
 
@@ -5784,6 +5838,9 @@ function bindEvents() {
   $("#errBack").addEventListener("click", (e) => { if (e.target === $("#errBack")) $("#errBack").classList.add("hidden"); });
   $("#confirmOk").addEventListener("click", () => resolveConfirm(true));
   $("#confirmCancel").addEventListener("click", () => resolveConfirm(false));
+  $("#asuetoNac").addEventListener("click", () => resolveAsueto("NAC"));
+  $("#asuetoInst").addEventListener("click", () => resolveAsueto("INST"));
+  $("#asuetoCancel").addEventListener("click", () => resolveAsueto(null));
   $("#confirmBack").addEventListener("click", (e) => { if (e.target === $("#confirmBack")) resolveConfirm(false); });
 
   document.addEventListener("click", (e) => {

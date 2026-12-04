@@ -66,6 +66,9 @@ data class UiState(
     val statsV2: Boolean = false,
     /** Compartir el calendario como se ve en la app (si no, con el diseño de la web). */
     val shareAppLook: Boolean = false,
+    val widgetFromToday: Boolean = true,
+    /** Día esperando a que se elija si el asueto es nacional o institucional. */
+    val askAsueto: LocalDate? = null,
     val editing: Boolean = false,
     val tool: Tool? = null,
     val compareIds: Set<Int> = emptySet(),
@@ -103,6 +106,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             theme = store.theme,
             statsV2 = store.statsV2,
             shareAppLook = store.shareAppLook,
+            widgetFromToday = store.widgetFromToday,
             compareIds = store.compareIds,
             compareMode = if (store.compareFree) CompareMode.Free else CompareMode.Shifts,
             recents = store.recents,
@@ -353,6 +357,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+
+    /**
+     * Quita de la cola los cambios que ya no hacen falta: si al final el plan quedó como lo tiene la PC,
+     * no se envía nada; y si unos pocos se anulan entre sí (quitar y volver a poner lo mismo, apagar y
+     * encender una opción), se van los que sobran mientras el resultado siga siendo el mismo.
+     */
+    private fun trimOutbox(after: ShifterState) {
+        val from = base ?: return
+        if (outbox.isEmpty() || outbox.size > 40) return
+        val target = after.signature()
+        if (from.signature() == target) { outbox.clear(); return }
+
+        fun replay(ops: List<Op>): String? {
+            var st = from
+            for (op in ops) st = runCatching { Engine.run(st, op.method, op.path, op.body).first }.getOrElse { return null }
+            return st.signature()
+        }
+        // un cambio que crea algo con id provisional no puede irse si otro posterior usa ese id
+        fun safe(kept: List<Op>, dropped: List<Op>): Boolean {
+            val ids = dropped.mapNotNull { it.temp?.second }
+            if (ids.isEmpty()) return true
+            val text = kept.joinToString(" ") { it.toJson().toString() }
+            return ids.none { text.contains(it.toString()) }
+        }
+
+        var changed = true
+        while (changed && outbox.isNotEmpty()) {
+            changed = false
+            for (size in 1..2) { // sobra uno suelto, o una pareja que se anula
+                for (i in 0..outbox.size - size) {
+                    val dropped = outbox.subList(i, i + size).toList()
+                    val kept = outbox.filterIndexed { k, _ -> k < i || k >= i + size }
+                    if (!safe(kept, dropped) || replay(kept) != target) continue
+                    outbox.clear(); outbox += kept
+                    changed = true
+                    break
+                }
+                if (changed) break
+            }
+        }
+    }
+
     /** Cambio hecho en el móvil: se aplica ya en la base local y se envía a la PC unos segundos después. */
     private fun local(path: String, body: JSONObject? = null, method: String = "POST", ok: String? = null) {
         val st = _ui.value.data ?: return toast("Primero sincroniza con la PC una vez")
@@ -388,6 +434,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // id provisional de lo creado en el móvil: la PC lo traduce al id real (también cambios y saldo)
         val temp = table?.let { t -> val before = ids(st, t).toSet(); ids(after, t).firstOrNull { it < 0 && it !in before }?.let { t to it } }
         outbox += Op(UUID.randomUUID().toString(), System.currentTimeMillis() + store.clockOffset, method, path, body, keys, temp)
+        trimOutbox(after) // lo que se anula (quitar y volver a poner lo mismo) no viaja a la PC
         _ui.update { it.copy(data = after, stats = after, pending = outbox.size, message = ok ?: it.message) }
         viewModelScope.launch {
             saveOutbox()
@@ -405,6 +452,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showMonth(ym: YearMonth) {
         _ui.update { it.copy(month = ym) } // la base local tiene todos los meses: cambiar de mes no pide nada
+        // sin PC los asuetos nacionales se ponen aquí (con PC los pone ella al pedirle el mes)
+        val data = _ui.value.data
+        if (_ui.value.standalone && data != null && data.needsNationalAsuetos(ym)) {
+            local("/api/asuetos/ensure", JSONObject().put("year", ym.year).put("month", ym.monthValue))
+        }
     }
 
     fun setPerson(id: Int) {
@@ -440,6 +492,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setShareAppLook(on: Boolean) {
         store.shareAppLook = on
         _ui.update { it.copy(shareAppLook = on) }
+    }
+
+    fun setWidgetFromToday(on: Boolean) {
+        store.widgetFromToday = on
+        _ui.update { it.copy(widgetFromToday = on) }
+        WeekWidget.refreshAll(getApplication())
     }
 
     fun setTheme(theme: String) {
@@ -496,7 +554,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val pid = s.person?.id ?: return true
         when (tool) {
             Tool.Clear -> setShift(pid, date, null)
-            is Tool.ShiftTool -> setShift(pid, date, tool.shiftId)
+            is Tool.ShiftTool -> {
+                val asueto = s.data?.shift(tool.shiftId)?.group == "asueto"
+                val yaEs = s.data?.on(date.toString())?.any { s.data.shift(it.shiftId)?.group == "asueto" } == true
+                // ponerlo pregunta el tipo; tocarlo otra vez lo quita sin preguntar
+                if (asueto && !yaEs) _ui.update { it.copy(askAsueto = date) } else setShift(pid, date, tool.shiftId)
+            }
             is Tool.TaskTool -> setTask(pid, date, tool.code)
             Tool.Lead -> {
                 val data = s.data
@@ -736,8 +799,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .put("month", date.monthValue)
 
     /** Igual que la web: tocar el mismo turno otra vez lo quita. shiftId null borra el día. */
-    fun setShift(personId: Int, date: LocalDate, shiftId: Int?) =
-        local("/api/assignments/set", dayBody(personId, date).put("shift_id", shiftId ?: JSONObject.NULL))
+    fun setShift(personId: Int, date: LocalDate, shiftId: Int?, kind: String? = null) =
+        local("/api/assignments/set", dayBody(personId, date).put("shift_id", shiftId ?: JSONObject.NULL).apply { kind?.let { put("kind", it) } })
+
+    /** Respuesta a «¿nacional o institucional?»: null cancela. */
+    fun pickAsuetoKind(kind: String?) {
+        val date = _ui.value.askAsueto ?: return
+        val pid = _ui.value.person?.id
+        val shiftId = (_ui.value.tool as? Tool.ShiftTool)?.shiftId
+        _ui.update { it.copy(askAsueto = null) }
+        if (kind != null && pid != null && shiftId != null) setShift(pid, date, shiftId, kind)
+    }
 
     fun setTask(personId: Int, date: LocalDate, task: String) =
         local("/api/assignments/settask", dayBody(personId, date).put("task", task))

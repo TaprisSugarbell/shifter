@@ -52,6 +52,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.mutableLongStateOf
 import dev.shifter.mobile.ui.BarsIcon
 import dev.shifter.mobile.ui.CalendarScreen
 import dev.shifter.mobile.ui.ManageScreen
@@ -77,6 +79,7 @@ class MainActivity : ComponentActivity() {
             ShifterTheme(ui.theme) {
                 ui.planOffer?.let { offer -> PlanOfferDialog(offer, ui, vm) }
                 dev.shifter.mobile.ui.SharePreviewDialog() // vista previa antes de compartir una imagen
+                if (ui.askAsueto != null) AsuetoKindDialog(vm)
                 if (!ui.ready) return@ShifterTheme
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 val snack = remember { SnackbarHostState() }
@@ -85,6 +88,15 @@ class MainActivity : ComponentActivity() {
                         vm.consumeMessage()
                         snack.showSnackbar(it)
                     }
+                }
+                // Atrás: primero vuelve a la pestaña Mes y, si ya está en ella, pide confirmación tocando dos veces
+                var backAt by remember { mutableLongStateOf(0L) }
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                BackHandler(enabled = !ui.editing) {
+                    if (tab != 0) { tab = 0; return@BackHandler }
+                    val now = System.currentTimeMillis()
+                    if (now - backAt < 2_000) (ctx as? android.app.Activity)?.finish()
+                    else { backAt = now; vm.toast("Toca atrás otra vez para salir") }
                 }
                 val pending = ui.data?.swaps?.count { it.pending && it.hasReceiver } ?: 0
                 val finance = ui.data?.flag("finance_enabled", false) == true
@@ -139,11 +151,25 @@ class MainActivity : ComponentActivity() {
             else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
             else -> null
         } ?: return
+        // solo archivos que otra app comparte (content://): un file:// podría apuntar a los datos privados de esta app
+        if (uri.scheme != "content") return
         lifecycleScope.launch {
             val text = withContext(Dispatchers.IO) { readPlanText(this@MainActivity, uri) }
             vm.offerPlan(text)
         }
     }
+}
+
+/** Al poner un asueto: nacional (se repite todos los años) o institucional (solo este año). */
+@Composable
+private fun AsuetoKindDialog(vm: MainViewModel) {
+    AlertDialog(
+        onDismissRequest = { vm.pickAsuetoKind(null) },
+        title = { Text("¿Qué asueto es?") },
+        text = { Text("El nacional se repite todos los años en la misma fecha. El institucional es solo de este año.") },
+        confirmButton = { TextButton(onClick = { vm.pickAsuetoKind("NAC") }) { Text("Nacional") } },
+        dismissButton = { TextButton(onClick = { vm.pickAsuetoKind("INST") }) { Text("Institucional") } },
+    )
 }
 
 @Composable

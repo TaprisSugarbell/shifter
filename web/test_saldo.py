@@ -45,7 +45,7 @@ def saldo(p):
     return sum(r["minutes"] for r in db.execute("SELECT minutes FROM balance WHERE person_id = ?", (p,)))
 
 
-# --- No trabajado: se extiende hasta fin de mes y queda encima del asueto ---
+# --- No trabajado: se extiende hasta el turno que cierra la racha y queda encima del asueto ---
 y = pid("PruebaNT")
 db.execute("DELETE FROM assignments WHERE person_id = ? AND date LIKE '2027-03-%'", (y,))
 put(y, "2027-03-10", "notrabajado")
@@ -56,10 +56,12 @@ r = c.post("/api/assignments/fill", json={"person_id": y, "year": 2027, "month":
 assert r.status_code == 200, r.get_data(as_text=True)
 assert day(y, "2027-03-11") == ["notrabajado"]
 assert day(y, "2027-03-12") == ["asueto", "notrabajado"], day(y, "2027-03-12")
-assert day(y, "2027-03-20") == ["mañana"], "un turno de trabajo se respeta"
-assert day(y, "2027-03-31") == ["notrabajado"], "llega hasta fin de mes"
+assert day(y, "2027-03-19") == ["notrabajado"], "sigue hasta el día antes del turno"
+assert day(y, "2027-03-20") == ["mañana"], "un turno de trabajo cierra la racha y se respeta"
+assert day(y, "2027-03-21") == ["libre"], "después del turno ya no sigue"
+assert day(y, "2027-03-31") == ["libre"], "no llega hasta fin de mes"
 assert day(y, "2027-03-09") == ["libre"]
-print("OK: No trabajado hasta fin de mes y encima del asueto")
+print("OK: No trabajado hasta el turno que lo cierra y encima del asueto")
 
 # --- Ajuste propio: cubre una Noche teniendo Libre -> +16h, el día siguiente Descanso (-8h) = +8h ---
 a = pid("PruebaSaldo")
