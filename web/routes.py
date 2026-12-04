@@ -464,6 +464,18 @@ def create_assignment():
         conflict = night_day_conflict(conn, person_id, date, shift["shift_group"])
         if conflict:
             return jsonify({"error": conflict}), 400
+        # mismas reglas que al pintar: sin repetir el turno, máximo 2 turnos y sin Tarde + Noche
+        same_day = conn.execute(
+            "SELECT a.shift_id, s.shift_group, s.is_off FROM assignments a JOIN shifts s ON s.id = a.shift_id "
+            "WHERE a.person_id = ? AND a.date = ?", (person_id, date)).fetchall()
+        if any(r["shift_id"] == shift_id for r in same_day):
+            return jsonify({"error": "Ya tiene ese turno ese día"}), 400
+        if not shift["is_off"] and shift["shift_group"] not in ("asueto", "incapacidad", "permiso"):
+            work = [r for r in same_day if not r["is_off"] and r["shift_group"] not in ("asueto", "incapacidad", "permiso")]
+            if len(work) >= 2:
+                return jsonify({"error": "Máximo 2 turnos por día"}), 400
+            if work and {work[0]["shift_group"], shift["shift_group"]} == {"tarde", "noche"}:
+                return jsonify({"error": "Tarde y Noche no se pueden combinar"}), 400
         cur = conn.execute(
             "INSERT INTO assignments (person_id, date, shift_id, task, custom_start, custom_end) "
             "VALUES (?, ?, ?, ?, ?, ?)",
@@ -2121,6 +2133,29 @@ def export_plan():
         mimetype="application/octet-stream",
         headers={"Content-Disposition": f"attachment; filename=plan_{safe}_{date.today().isoformat()}.shifter"},
     )
+
+
+@api.get("/api/coverage")
+def coverage():
+    """Días pintados por mes de un año (para el mapa de calor del selector de meses). Los asuetos no cuentan:
+    se ponen a todo el equipo y harían ver con días un mes vacío."""
+    person_id = request.args.get("person_id", type=int)
+    year = request.args.get("year", type=int)
+    if not person_id or not year:
+        return jsonify({"error": "person_id y year son obligatorios"}), 400
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT DISTINCT a.date FROM assignments a JOIN shifts s ON s.id = a.shift_id "
+            "WHERE a.person_id = ? AND a.date >= ? AND a.date < ? AND COALESCE(s.shift_group, '') != 'asueto'",
+            (person_id, f"{year:04d}-01-01", f"{year + 1:04d}-01-01"),
+        ).fetchall()
+    finally:
+        conn.close()
+    months = [0] * 12
+    for r in rows:
+        months[int(r["date"][5:7]) - 1] += 1
+    return jsonify({"year": year, "months": months, "days": [calendar.monthrange(year, m)[1] for m in range(1, 13)]})
 
 
 @api.get("/api/finance/salary")

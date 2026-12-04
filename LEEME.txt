@@ -5,13 +5,13 @@ WEB (otra PC con Windows)
 2. Extrae el zip completo y abre web\iniciar.bat. La primera vez descarga las librerias.
 3. Abre http://localhost:5050. Si el Firewall pregunta, permite solo redes privadas.
 
-APP 1.12 (Android 7 o superior)
-1. Instala Shifter-1.12.apk. Widget: manten pulsado el escritorio > Widgets > Shifter Semana (pide el perfil; con el engrane se cambia).
+APP 1.13 (Android 7 o superior)
+1. Instala Shifter-1.13.apk. Widget: manten pulsado el escritorio > Widgets > Shifter Semana (pide el perfil; con el engrane se cambia).
 2. Escribe la IP de la PC (ipconfig, Direccion IPv4) y el puerto 5050. Misma Wi-Fi.
 3. La primera vez copia toda la base al movil. Despues funciona sin la PC: pintas,
-   editas y ves estadisticas en el movil, y cada cierto tiempo (Mas > Conexion) envia
+   editas y ves estadisticas en el movil, y cada cierto tiempo (Mas > Conexion con la PC) envia
    tus cambios y trae los de la web. Si los dos tocan el mismo dia, gana el ultimo cambio.
-   La app 1.12 necesita la web de esta carpeta (saldo, reloj, estadisticas nuevas y finanzas); con una web anterior no sincroniza.
+   La app 1.13 necesita la web de esta carpeta (saldo, reloj, estadisticas nuevas y finanzas); con una web anterior no sincroniza.
 
 IMPORTANTE
 - web\data\shifter.db contiene tus turnos y el TOKEN de tu bot de Telegram. No compartas este zip.
@@ -32,6 +32,16 @@ PLAN SIN PC (.shifter)
 - El archivo solo lleva el plan de esa persona: sin apodos, emojis, fichas ni planes de los demas.
 - Desde la 1.12 el archivo va cifrado (no se lee con un editor ni en WhatsApp); la app abre los nuevos y los antiguos.
 - La sincronizacion con la PC esta en Mas > Conexion y apariencia > Ajustes avanzados (desactivada en instalaciones nuevas).
+
+NOVEDADES 1.13
+- Turnos repetidos: el boton Anadir del dia podia guardar el mismo turno varias veces (por eso
+  mayo se veia raro al poner asueto). Ya no deja repetir, ni mas de 2 turnos, ni Tarde+Noche;
+  los repetidos que ya habia se borran solos al iniciar la web.
+- Al tocar el mes (web y app) cada mes se pinta como mapa de calor segun los dias pintados
+  de la persona, sin contar asuetos; los meses vacios quedan apagados.
+- Compartir en el movil muestra una vista previa antes de abrir el menu de compartir.
+- Mas > Apariencia y compartir: elegir la imagen con el diseno de la web o como se ve en la app.
+- Mas reorganizado: Equipo, Calendario, Esta app (apariencia, funciones, conexion) y Datos.
 
 NOVEDADES 1.12
 - Finanzas (se activa en la web Opciones > Avanzado o en la app Mas > Conexion y apariencia > Ajustes avanzados):

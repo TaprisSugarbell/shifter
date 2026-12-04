@@ -4404,6 +4404,7 @@ function renderStats() {
 
 function openMonthPicker() {
   state.pickerYear = state.view.year;
+  state.mpCoverage = null; // se recalcula cada vez: puede haber días nuevos
   $("#monthPicker").classList.remove("hidden");
   renderMonthPicker();
 }
@@ -4412,14 +4413,33 @@ function closeMonthPicker() {
   $("#monthPicker").classList.add("hidden");
 }
 
-function renderMonthPicker() {
+// Mapa de calor del selector: qué tan pintado está cada mes de la persona activa (sin contar asuetos)
+async function loadMonthCoverage(year) {
+  const key = `${state.activePersonId}|${year}`;
+  try {
+    const r = await api("GET", `/api/coverage?person_id=${state.activePersonId}&year=${year}`);
+    state.mpCoverage = { key, ...r };
+  } catch (e) { state.mpCoverage = null; return; }
+  if (!$("#monthPicker").classList.contains("hidden") && state.pickerYear === year) renderMonthPicker(true);
+}
+
+function renderMonthPicker(fromLoad) {
   $("#mpYear").textContent = state.pickerYear;
   const g = $("#mpGrid");
   g.innerHTML = "";
+  const cov = state.mpCoverage && state.mpCoverage.key === `${state.activePersonId}|${state.pickerYear}` ? state.mpCoverage : null;
+  if (!cov && !fromLoad) loadMonthCoverage(state.pickerYear);
   for (let m = 1; m <= 12; m++) {
     const b = document.createElement("button");
     b.className = "mp-month" + (m === state.view.month && state.pickerYear === state.view.year ? " on" : "");
     b.textContent = MONTHS[m - 1].slice(0, 3);
+    if (cov) {
+      const n = cov.months[m - 1], dim = cov.days[m - 1];
+      const pct = Math.round((n / dim) * 100);
+      if (n) b.style.background = `color-mix(in srgb, var(--accent) ${Math.round(12 + 0.55 * pct)}%, var(--bg3))`;
+      b.title = n ? `${n} de ${dim} días pintados` : "Sin días pintados";
+      b.classList.toggle("mp-empty", !n);
+    }
     b.addEventListener("click", () => {
       closeMonthPicker();
       goToMonth(state.pickerYear, m);

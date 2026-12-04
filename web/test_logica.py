@@ -56,9 +56,9 @@ assert any("antes-de-restaurar" in n for n in names), "antes de restaurar se gua
 assert c.post("/api/backups/..%2Fshifter.db/restore").status_code in (404, 405)
 print(f"OK: copia diaria, copia manual y restaurar ({len(names)} copias)")
 
-# --- reloj UTC: desactivado por defecto y con minutos de adelanto ---
+# --- reloj UTC: opción y minutos de adelanto (la copia trae lo que tenga la DB real) ---
 st = c.get("/api/state").get_json()["settings"]
-assert st.get("utc_clock") == "0" and st.get("utc_offset") == "5", st
+assert st.get("utc_clock") in ("0", "1", "2") and st.get("utc_offset", "").isdigit(), "faltan opciones del reloj UTC"
 for v in ("6", "7"):  # cambiar la misma opción dos veces (antes la segunda daba error 500)
     r = c.post("/api/settings", json={"utc_clock": "1", "utc_offset": v})
     assert r.status_code == 200, r.get_data(as_text=True)[:200]

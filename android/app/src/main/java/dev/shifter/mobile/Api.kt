@@ -206,6 +206,11 @@ class Store(context: Context) {
         get() = prefs.getBoolean("stats_v2", false)
         set(v) = prefs.edit().putBoolean("stats_v2", v).apply()
 
+    /** Imagen del calendario al compartir: false = diseño de la web, true = como se ve en la app. */
+    var shareAppLook: Boolean
+        get() = prefs.getBoolean("share_app_look", false)
+        set(v) = prefs.edit().putBoolean("share_app_look", v).apply()
+
     var compareIds: Set<Int>
         get() = prefs.getString("compare", "").orEmpty().split(",").mapNotNull { it.toIntOrNull() }.toSet()
         set(v) = prefs.edit().putString("compare", v.joinToString(",")).apply()

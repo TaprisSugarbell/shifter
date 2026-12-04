@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import dev.shifter.mobile.MainViewModel
 import dev.shifter.mobile.Person
@@ -80,38 +81,71 @@ private fun hex(c: Long) = "#%06x".format(c and 0xFFFFFF)
 fun ManageScreen(ui: UiState, vm: MainViewModel) {
     val data = ui.data
     var section by rememberSaveable { mutableStateOf<String?>(null) }
+    fun toggle(key: String) { section = if (section == key) null else key }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Text("Más", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 20.dp, top = 16.dp))
-        SyncPill(ui, Modifier.padding(start = 20.dp, top = 4.dp, bottom = 8.dp))
+        SyncPill(ui, Modifier.padding(start = 20.dp, top = 4.dp, bottom = 4.dp))
+
         if (data == null) {
             Text("Conéctate al servidor para gestionar personas, turnos y opciones.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Group("Personas", "${data.people.size} personas · fichas, colores y fijados", section == "people") { section = if (section == "people") null else "people" }
+            Caption("Equipo")
+            Group("👥", "Personas", "${data.people.size} personas · fichas, colores y fijados", section == "people") { toggle("people") }
             if (section == "people") PeopleSection(data, ui, vm)
-            Group("Turnos", "${data.shifts.size} turnos · nombre, letra, color y horario", section == "shifts") { section = if (section == "shifts") null else "shifts" }
+            Group("🕒", "Turnos", "${data.shifts.size} turnos · nombre, letra, color y horario", section == "shifts") { toggle("shifts") }
             if (section == "shifts") ShiftsSection(data, ui, vm)
-            Group("Opciones de la web", "Calendario, pago, reunión, cambios y exportación", section == "options") { section = if (section == "options") null else "options" }
+
+            Caption("Calendario")
+            Group("📅", "Calendario, pago y reunión", "Primer día, semanas, fines de semana, día de pago, reloj y cambios", section == "options") { toggle("options") }
             if (section == "options") OptionsSection(data, ui, vm)
-            Group("Importar / exportar", "Compartir plan (.shifter) · copias JSON, CSV y SQLite", section == "data") { section = if (section == "data") null else "data" }
+        }
+
+        Caption("Esta app")
+        Group("🎨", "Apariencia y compartir", "Tema, imagen al compartir y widget", section == "look") { toggle("look") }
+        if (section == "look") SettingsScreen(ui, vm, part = "look")
+        Group("🧪", "Funciones", listOfNotNull(
+            "Finanzas".takeIf { data?.flag("finance_enabled", false) == true },
+            "Nuevas estadísticas".takeIf { ui.statsV2 },
+        ).joinToString(" · ").ifEmpty { "Finanzas y nuevas estadísticas (apagadas)" }, section == "features") { toggle("features") }
+        if (section == "features") SettingsScreen(ui, vm, part = "features")
+        Group("🔄", "Conexión con la PC", if (ui.standalone) "Sin PC: los datos viven en este móvil" else ui.serverUrl.removePrefix("http://"), section == "sync") { toggle("sync") }
+        if (section == "sync") SettingsScreen(ui, vm, part = "sync")
+
+        if (data != null) {
+            Caption("Datos")
+            Group("📦", "Importar / exportar", "Compartir plan (.shifter) · copias JSON, CSV y SQLite", section == "data") { toggle("data") }
             if (section == "data") DataSection(data, ui, vm)
         }
-        Group("Conexión y apariencia", if (ui.standalone) "Sin PC · ajustes avanzados" else ui.serverUrl.removePrefix("http://"), section == "app") { section = if (section == "app") null else "app" }
-        if (section == "app") SettingsScreen(ui, vm)
+
+        Text(
+            "Shifter móvil ${dev.shifter.mobile.BuildConfig.VERSION_NAME}",
+            Modifier.fillMaxWidth().padding(top = 20.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
-private fun Group(title: String, subtitle: String, open: Boolean, onClick: () -> Unit) {
+private fun Caption(text: String) {
+    Text(text.uppercase(), Modifier.padding(start = 22.dp, top = 16.dp, bottom = 2.dp), style = captionStyle, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun Group(icon: String, title: String, subtitle: String, open: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         shape = MaterialTheme.shapes.large,
         color = if (open) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.size(40.dp)) {
+                Box(contentAlignment = Alignment.Center) { Text(icon, fontSize = 18.sp) }
+            }
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
             }
             Text(if (open) "▴" else "▾", style = MaterialTheme.typography.titleMedium)
         }

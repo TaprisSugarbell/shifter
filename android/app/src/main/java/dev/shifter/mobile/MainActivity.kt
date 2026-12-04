@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
             val ui by vm.ui.collectAsStateWithLifecycle()
             ShifterTheme(ui.theme) {
                 ui.planOffer?.let { offer -> PlanOfferDialog(offer, ui, vm) }
+                dev.shifter.mobile.ui.SharePreviewDialog() // vista previa antes de compartir una imagen
                 if (!ui.ready) return@ShifterTheme
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 val snack = remember { SnackbarHostState() }

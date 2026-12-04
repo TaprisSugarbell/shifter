@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 
@@ -224,9 +225,38 @@ def init_db():
             (order,),
         )
     conn.execute("UPDATE shifts SET is_off = 0 WHERE shift_group = 'permiso'")
+    remove_duplicate_assignments(conn)
     sync_users(conn)
     conn.commit()
     conn.close()
+
+
+def remove_duplicate_assignments(conn):
+    """Quita turnos repetidos (misma persona, día y turno) que dejaba «Añadir» del panel del día al pulsarlo
+    varias veces. Se queda el más antiguo; no se toca uno que use un cambio de turno."""
+    dups = conn.execute(
+        "SELECT person_id, date, shift_id FROM assignments GROUP BY person_id, date, shift_id HAVING COUNT(*) > 1"
+    ).fetchall()
+    if not dups:
+        return 0
+    used = set()
+    for row in conn.execute("SELECT ids_a, ids_b FROM swaps"):
+        for col in (row["ids_a"], row["ids_b"]):
+            try:
+                used.update(int(x) for x in json.loads(col or "[]"))
+            except (ValueError, TypeError):
+                pass
+    removed = 0
+    for d in dups:
+        ids = [r["id"] for r in conn.execute(
+            "SELECT id FROM assignments WHERE person_id = ? AND date = ? AND shift_id = ? ORDER BY id",
+            (d["person_id"], d["date"], d["shift_id"]))]
+        keep = next((i for i in ids if i in used), ids[0])
+        for i in ids:
+            if i != keep and i not in used:
+                conn.execute("DELETE FROM assignments WHERE id = ?", (i,))
+                removed += 1
+    return removed
 
 
 def migrate_swaps_keep_on_delete(conn):

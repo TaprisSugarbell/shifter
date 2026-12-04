@@ -64,6 +64,8 @@ data class UiState(
     val message: String? = null,
     val theme: String = "system",
     val statsV2: Boolean = false,
+    /** Compartir el calendario como se ve en la app (si no, con el diseño de la web). */
+    val shareAppLook: Boolean = false,
     val editing: Boolean = false,
     val tool: Tool? = null,
     val compareIds: Set<Int> = emptySet(),
@@ -100,6 +102,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             personId = store.personId,
             theme = store.theme,
             statsV2 = store.statsV2,
+            shareAppLook = store.shareAppLook,
             compareIds = store.compareIds,
             compareMode = if (store.compareFree) CompareMode.Free else CompareMode.Shifts,
             recents = store.recents,
@@ -432,6 +435,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setStatsV2(on: Boolean) {
         store.statsV2 = on
         _ui.update { it.copy(statsV2 = on) }
+    }
+
+    fun setShareAppLook(on: Boolean) {
+        store.shareAppLook = on
+        _ui.update { it.copy(shareAppLook = on) }
     }
 
     fun setTheme(theme: String) {

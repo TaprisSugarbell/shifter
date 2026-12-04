@@ -523,7 +523,12 @@ private fun SwapSide(name: String, items: List<SwapItem>) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false) {
+/**
+ * Ajustes de la app. En Más se muestra por partes ([part]): "look" apariencia, imagen y widget;
+ * "features" funciones opcionales; "sync" conexión con la PC. "all" lo muestra todo.
+ */
+fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, part: String = "all") {
+    fun show(p: String) = part == "all" || part == p
     var input by rememberSaveable { mutableStateOf(ui.serverUrl.removePrefix("http://")) }
     var testing by rememberSaveable { mutableStateOf(false) }
     var result by rememberSaveable { mutableStateOf<String?>(null) }
@@ -591,108 +596,105 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false) 
             return@Column
         }
 
-        SectionTitle("Apariencia")
-        val options = listOf("system" to "Sistema", "dark" to "Oscuro", "light" to "Claro")
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { i, (key, label) ->
-                SegmentedButton(
-                    selected = ui.theme == key,
-                    onClick = { vm.setTheme(key) },
-                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                ) { Text(label) }
+        if (show("look")) {
+            SectionTitle("Tema")
+            val options = listOf("system" to "Sistema", "dark" to "Oscuro", "light" to "Claro")
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                options.forEachIndexed { i, (key, label) ->
+                    SegmentedButton(
+                        selected = ui.theme == key,
+                        onClick = { vm.setTheme(key) },
+                        shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                    ) { Text(label) }
+                }
             }
-        }
 
-        SectionTitle("Widget")
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        OutlinedButton(
-            // la misma pantalla del atajo: pide el widget y luego dice dónde quedó
-            onClick = { ctx.startActivity(android.content.Intent(ctx, dev.shifter.mobile.PinWidgetActivity::class.java)) },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Añadir widget Semana a la pantalla de inicio") }
-        Text(
-            "También: mantén pulsado el icono de Shifter > «Añadir widget».",
-            Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+            SectionTitle("Imagen al compartir el calendario")
+            val looks = listOf(false to "Diseño de la web", true to "Como se ve en la app")
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                looks.forEachIndexed { i, (app, label) ->
+                    SegmentedButton(
+                        selected = ui.shareAppLook == app,
+                        onClick = { vm.setShareAppLook(app) },
+                        shape = SegmentedButtonDefaults.itemShape(i, looks.size),
+                    ) { Text(label, maxLines = 1) }
+                }
+            }
+            Text(
+                if (ui.shareAppLook) "Se comparte el calendario tal como lo ves aquí (chips, colores y resumen del mes)."
+                else "Se dibuja como la imagen PNG de la web (título, semanas, horas y comparación).",
+                Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Antes de compartir se muestra una vista previa.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
-        SectionTitle("Ajustes avanzados")
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Nuevas estadísticas")
-                Text(
-                    "Experimental: cambia la pestaña Estadísticas por un resumen nuevo (comparación con el equipo, equidad, cobertura y mapa del año)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            androidx.compose.material3.Switch(checked = ui.statsV2, onCheckedChange = vm::setStatsV2)
-        }
-        val finOn = ui.data?.flag("finance_enabled", false) == true
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Finanzas")
-                Text(
-                    "Añade la pestaña Finanzas y, en el botón Pago, el neto aproximado del día de pago con su desglose. Funciona sin conexión",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            androidx.compose.material3.Switch(
-                checked = finOn, enabled = ui.canEdit,
-                onCheckedChange = { vm.saveSettings(mapOf("finance_enabled" to if (it) "1" else "0")) },
+            SectionTitle("Widget")
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            OutlinedButton(
+                // la misma pantalla del atajo: pide el widget y luego dice dónde quedó
+                onClick = { ctx.startActivity(android.content.Intent(ctx, dev.shifter.mobile.PinWidgetActivity::class.java)) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Añadir widget Semana a la pantalla de inicio") }
+            Text(
+                "También: mantén pulsado el icono de Shifter > «Añadir widget».",
+                Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text("Sincronizar con una PC")
-                Text(
-                    if (pcOn) "Envía tus cambios a la web de Shifter y trae los de los demás"
-                    else "Desactivado: la app usa el plan de este móvil (p. ej. un archivo .shifter)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            androidx.compose.material3.Switch(
-                checked = pcOn,
-                onCheckedChange = { on -> if (on) pcOn = true else if (ui.standalone) pcOn = false else askOff = true },
-            )
-        }
-        if (pcOn) {
+
+        if (show("features")) {
             Spacer(Modifier.height(8.dp))
-            ServerFields()
-            if (!ui.standalone) {
-                SyncPill(ui, Modifier.padding(top = 12.dp))
-                SectionTitle("Sincronizar con la PC cada")
-                val every = listOf(30 to "30 s", 60 to "1 min", 300 to "5 min", 900 to "15 min")
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    every.forEachIndexed { i, (secs, label) ->
-                        SegmentedButton(
-                            selected = ui.syncSeconds == secs,
-                            onClick = { vm.setSyncEvery(secs) },
-                            shape = SegmentedButtonDefaults.itemShape(i, every.size),
-                        ) { Text(label) }
+            FeatureSwitch(
+                "Nuevas estadísticas", "Experimental: cambia Resumen por uno nuevo (comparación con el equipo, equidad, cobertura y mapa del año). Solo en este móvil.",
+                ui.statsV2, true, vm::setStatsV2,
+            )
+            FeatureSwitch(
+                "Finanzas", "Pestaña Finanzas y, en el botón Pago, el neto aproximado del día de pago con su desglose. Funciona sin conexión; se comparte con la PC.",
+                ui.data?.flag("finance_enabled", false) == true, ui.canEdit,
+            ) { vm.saveSettings(mapOf("finance_enabled" to if (it) "1" else "0")) }
+        }
+
+        if (show("sync")) {
+            Spacer(Modifier.height(8.dp))
+            FeatureSwitch(
+                "Sincronizar con una PC",
+                if (pcOn) "Envía tus cambios a la web de Shifter y trae los de los demás"
+                else "Desactivado: la app usa el plan de este móvil (p. ej. un archivo .shifter)",
+                pcOn, true,
+            ) { on -> if (on) pcOn = true else if (ui.standalone) pcOn = false else askOff = true }
+            if (pcOn) {
+                ServerFields()
+                if (!ui.standalone) {
+                    SyncPill(ui, Modifier.padding(top = 12.dp))
+                    SectionTitle("Sincronizar cada")
+                    val every = listOf(30 to "30 s", 60 to "1 min", 300 to "5 min", 900 to "15 min")
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        every.forEachIndexed { i, (secs, label) ->
+                            SegmentedButton(
+                                selected = ui.syncSeconds == secs,
+                                onClick = { vm.setSyncEvery(secs) },
+                                shape = SegmentedButtonDefaults.itemShape(i, every.size),
+                            ) { Text(label) }
+                        }
+                    }
+                    Text(
+                        "Además se envía unos segundos después de cada cambio y al cerrar la app. Si la PC está apagada, se reintenta después.",
+                        Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(onClick = vm::syncNow, enabled = !ui.syncing, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text(if (ui.syncing) "Sincronizando…" else "Sincronizar ahora")
                     }
                 }
-                Text(
-                    "Además se envía solo unos segundos después de cada cambio y al cerrar la app. Si la PC está apagada, se reintenta después.",
-                    Modifier.padding(top = 6.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedButton(onClick = vm::syncNow, enabled = !ui.syncing, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Text(if (ui.syncing) "Sincronizando…" else "Sincronizar ahora")
-                }
             }
         }
 
-        SectionTitle("Acerca de")
-        Text("Shifter móvil ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
-        Text(
-            "El móvil tiene su propia base: pintas, editas y calculas sin la PC. Con la PC activada, cada cierto tiempo envía tus cambios y trae los de la web; si los dos tocan lo mismo, gana el cambio más reciente.",
-            Modifier.padding(top = 4.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (part == "all") {
+            SectionTitle("Acerca de")
+            Text("Shifter móvil ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
+        }
     }
     if (askOff) {
         ConfirmDialog(
@@ -702,5 +704,17 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false) 
             onConfirm = { vm.disconnectPc(); askOff = false; if (vm.ui.value.standalone) pcOn = false },
             onDismiss = { askOff = false },
         )
+    }
+}
+
+/** Interruptor con título y explicación (ajustes de la app). */
+@Composable
+private fun FeatureSwitch(title: String, detail: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
     }
 }

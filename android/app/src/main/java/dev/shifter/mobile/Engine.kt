@@ -316,6 +316,14 @@ class Engine(state: ShifterState) {
         if (people.none { it.id == pid }) throw RuleError("Persona no encontrada")
         val s = shift(b.getInt("shift_id")) ?: throw RuleError("Turno no encontrado")
         nightDayConflict(pid, date, s.group)?.let { throw RuleError(it) }
+        // mismas reglas que al pintar (routes.create_assignment): sin repetir, máximo 2 turnos, sin Tarde + Noche
+        val sameDay = on(pid, date)
+        if (sameDay.any { it.shiftId == s.id }) throw RuleError("Ya tiene ese turno ese día")
+        if (!s.isOff && s.group !in markers) {
+            val work = sameDay.filter { !offOf(it) && groupOf(it) !in markers }
+            if (work.size >= 2) throw RuleError("Máximo 2 turnos por día")
+            if (work.isNotEmpty() && setOf(groupOf(work[0]), s.group) == setOf("tarde", "noche")) throw RuleError("Tarde y Noche no se pueden combinar")
+        }
         val a = insert(pid, date, s.id, b.optString("task").trim(), b.optString("custom_start").takeIf { !b.isNull("custom_start") && it.isNotEmpty() },
             b.optString("custom_end").takeIf { !b.isNull("custom_end") && it.isNotEmpty() })
         if (s.group in setOf("mañana", "tarde", "noche")) asg.removeAll { it !== a && it.personId == pid && it.date == date && groupOf(it) == "descanso" }

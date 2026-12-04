@@ -165,7 +165,7 @@ fun MonthBar(ui: UiState, vm: MainViewModel, trailing: @Composable () -> Unit = 
         if (ui.month != YearMonth.now()) TextButton(onClick = vm::goToday, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Hoy") }
         trailing()
     }
-    if (picker) MonthPicker(ui.month, onPick = { vm.showMonth(it); picker = false }, onDismiss = { picker = false })
+    if (picker) MonthPicker(ui.month, ui.data, ui.person?.id, onPick = { vm.showMonth(it); picker = false }, onDismiss = { picker = false })
 }
 
 /**
@@ -302,8 +302,21 @@ private fun MiniChip(symbol: String, color: Color, text: String, on: Boolean, on
 
 /** Selector de mes por año (el desplegable del título en la web). */
 @Composable
-private fun MonthPicker(current: YearMonth, onPick: (YearMonth) -> Unit, onDismiss: () -> Unit) {
+private fun MonthPicker(current: YearMonth, data: ShifterState?, personId: Int?, onPick: (YearMonth) -> Unit, onDismiss: () -> Unit) {
     var year by rememberSaveable { mutableStateOf(current.year) }
+    // mapa de calor: días pintados de la persona por mes; los asuetos no cuentan (los tiene todo el equipo)
+    val painted = remember(data, personId, year) {
+        val counts = IntArray(12)
+        if (data != null && personId != null) {
+            val prefix = "%04d-".format(year)
+            data.assignments.asSequence()
+                .filter { it.personId == personId && it.date.startsWith(prefix) && data.shift(it.shiftId)?.group != "asueto" }
+                .map { it.date }.distinct().forEach { counts[it.substring(5, 7).toInt() - 1]++ }
+        }
+        counts
+    }
+    val accent = MaterialTheme.colorScheme.primary
+    val empty = MaterialTheme.colorScheme.surfaceContainerHigh
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = { onPick(YearMonth.now()) }) { Text("Hoy") } },
@@ -322,19 +335,29 @@ private fun MonthPicker(current: YearMonth, onPick: (YearMonth) -> Unit, onDismi
                         row.forEach { m ->
                             val ym = YearMonth.of(year, m)
                             val on = ym == current
+                            val n = painted[m - 1]
+                            val frac = n.toFloat() / ym.lengthOfMonth()
+                            val bg = if (n == 0) empty else androidx.compose.ui.graphics.lerp(empty, accent, 0.18f + 0.6f * frac)
                             Surface(
                                 onClick = { onPick(ym) },
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                color = bg,
+                                border = if (on) BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface) else null,
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text(
-                                    monthName(ym.month).take(3),
-                                    Modifier.padding(vertical = 12.dp),
-                                    textAlign = TextAlign.Center,
-                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                )
+                                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        monthName(ym.month).take(3),
+                                        textAlign = TextAlign.Center,
+                                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (n == 0) MaterialTheme.colorScheme.onSurfaceVariant else contrastOn(bg),
+                                    )
+                                    Text(
+                                        if (n == 0) "—" else "$n d",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (n == 0) MaterialTheme.colorScheme.onSurfaceVariant else contrastOn(bg).copy(alpha = 0.8f),
+                                    )
+                                }
                             }
                         }
                     }
@@ -373,14 +396,18 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                     }
                     IconButton(
                         onClick = {
-                            // imagen con el mismo diseño que la exportación PNG de la web (no una captura de pantalla)
+                            // Ajustes: diseño de la web (dibujado aparte) o como se ve en la app (captura del calendario)
                             val d = data
                             val p = person
                             if (d != null && p != null) scope.launch {
-                                val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                    buildCalendarBitmap(d, ui.month, p.id, ui.compareIds, ui.compareMode)
-                                }
-                                sharePng(context, bmp, calendarFileName(d, ui.month, p.id, ui.compareIds))
+                                val name = calendarFileName(d, ui.month, p.id, ui.compareIds)
+                                if (ui.shareAppLook) shareCapture(context, capture, name)
+                                else SharePreview.show(
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        buildCalendarBitmap(d, ui.month, p.id, ui.compareIds, ui.compareMode)
+                                    },
+                                    name,
+                                )
                             }
                         },
                         enabled = data != null,

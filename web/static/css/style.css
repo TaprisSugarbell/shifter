@@ -2327,3 +2327,4 @@ kbd {
 .pay-day-opts summary { cursor: pointer; color: var(--muted); font-size: 12px; margin: 4px 0; }
 .fin-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .fin-row label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); flex: 1 1 160px; }
+.mp-month.mp-empty { opacity: .55; }
