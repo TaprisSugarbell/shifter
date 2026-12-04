@@ -67,7 +67,9 @@ import androidx.compose.ui.unit.sp
 import dev.shifter.mobile.COMBOS
 import dev.shifter.mobile.MainViewModel
 import dev.shifter.mobile.Period
+import dev.shifter.mobile.RangeStats
 import dev.shifter.mobile.ShifterState
+import dev.shifter.mobile.fmtSaldo
 import dev.shifter.mobile.StatsIndex
 import dev.shifter.mobile.UiState
 import dev.shifter.mobile.fmtMinutes
@@ -99,10 +101,12 @@ private sealed interface Panel {
 
 @Composable
 fun StatsScreen(ui: UiState, vm: MainViewModel) {
+    if (ui.statsV2) return StatsV2Screen(ui, vm) // Ajustes avanzados → Nuevas estadísticas (experimental)
     LaunchedEffect(ui.serverUrl, ui.data) { vm.loadStats() } // se recalcula cuando cambian los datos (web o app)
     val stats = ui.stats
     val person = ui.person
-    var all by rememberSaveable { mutableStateOf(false) }
+    var view by rememberSaveable { mutableStateOf(0) } // 0 = Individual, 1 = Todos, 2 = Año
+    val all = view == 1
     var pickPerson by rememberSaveable { mutableStateOf(false) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     val capture = rememberGraphicsLayer()
@@ -111,7 +115,7 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
     val interval = ui.interval ?: StatsIndex.currentQuarter()
     val idx = remember(stats, ui.month, interval) { stats?.let { StatsIndex(it, ui.month, interval) } }
 
-    PullToRefreshBox(isRefreshing = false, onRefresh = vm::refresh) {
+    RefreshBox(vm) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (person != null) PersonButton(person, { pickPerson = true }, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
@@ -123,8 +127,8 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
             Spacer(Modifier.height(4.dp))
             MonthBar(ui, vm)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                listOf(false to "Individual", true to "Todos").forEachIndexed { i, (v, label) ->
-                    SegmentedButton(selected = all == v, onClick = { all = v }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+                listOf("Individual", "Todos", "Año").forEachIndexed { i, label ->
+                    SegmentedButton(selected = view == i, onClick = { view = i }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
                 }
             }
             if (idx == null || person == null) {
@@ -132,8 +136,11 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
                 return@Column
             }
             Column(Modifier.capturable(capture).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                if (all) AllStats(idx, ui, vm, onPanel = { panel = it }, onPerson = { vm.setPerson(it); all = false })
-                else PersonStats(idx, person.id, ui, onPanel = { panel = it })
+                when (view) {
+                    1 -> AllStats(idx, ui, vm, onPanel = { panel = it }, onPerson = { vm.setPerson(it); view = 0 })
+                    2 -> YearStats(idx.data, person.id, ui, vm, onPerson = { vm.setPerson(it) })
+                    else -> PersonStats(idx, person.id, ui, onPanel = { panel = it })
+                }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -197,6 +204,112 @@ private fun PersonStats(idx: StatsIndex, pid: Int, ui: UiState, onPanel: (Panel)
     }
     StatTable("Combinaciones de ${p.display} — mes, año y total", listOf("Combinación", "Mes", "Año", "Total"), listOf(130.dp, 56.dp, 56.dp, 56.dp), combos,
         onRow = { onPanel(Panel.Combo(combos[it][0].text, mine = true)) })
+
+    // --- más tablas del mes ---
+    val rs = remember(idx, pid) { RangeStats.month(idx.data, ui.month) }
+    val first = if (idx.data.firstDayMonday) java.time.DayOfWeek.MONDAY else java.time.DayOfWeek.SUNDAY
+    val weeks = remember(rs, pid) { rs.weeklyMinutes(pid, first) }
+    val target = (idx.data.setting("weekly_hours_target", "40").toDoubleOrNull() ?: 40.0) * 60
+    StatTable("Horas por semana de ${p.display}", listOf("Semana", "Horas", "Objetivo"), listOf(150.dp, 64.dp, 80.dp),
+        weeks.map { (w, m) -> listOf(Cell(w, 0.0), Cell(fmtMinutes(m), m.toDouble()), Cell(if (m > target) "pasa" else "ok", m - target)) })
+    val wd = remember(rs, pid) { rs.weekdays(pid) }
+    StatTable("Días trabajados por día de la semana", listOf("Día", "Días"), listOf(150.dp, 64.dp),
+        WEEKDAYS.mapIndexed { i, n -> listOf(Cell(n, i.toDouble()), c(wd[i])) }, highlightMax = setOf(1))
+    StatTable("Detalles del mes", listOf("Dato", "Valor"), listOf(190.dp, 80.dp), detailRows(rs, pid))
+}
+
+private val WEEKDAYS = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+private val MONTHS_SHORT = listOf("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+
+/** Fines de semana, noches, rachas, asuetos trabajados, cambios y saldo de un rango (mes o año). */
+private fun detailRows(rs: RangeStats, pid: Int): List<List<Cell>> = listOf(
+    listOf(Cell("Días trabajados", 0.0), c(rs.worked(pid))),
+    listOf(Cell("Horas", 0.0), Cell(fmtMinutes(rs.minutes(pid)), rs.minutes(pid).toDouble())),
+    listOf(Cell("Noches", 0.0), c(rs.nights(pid))),
+    listOf(Cell("Fines de semana trabajados (días)", 0.0), c(rs.weekendDays(pid))),
+    listOf(Cell("Asuetos trabajados", 0.0), c(rs.asuetosWorked(pid))),
+    listOf(Cell("Libres / descansos", 0.0), c(rs.offDays(pid))),
+    listOf(Cell("No trabajado", 0.0), c(rs.notWorked(pid))),
+    listOf(Cell("Racha más larga trabajando", 0.0), Cell("${rs.longestRun(pid, true)} d", rs.longestRun(pid, true).toDouble())),
+    listOf(Cell("Racha más larga libre", 0.0), Cell("${rs.longestRun(pid, false)} d", rs.longestRun(pid, false).toDouble())),
+    listOf(Cell("Cambios de turno", 0.0), c(rs.swaps(pid))),
+    listOf(Cell("Saldo de horas anotado", 0.0), Cell(if (rs.saldo(pid) == 0) "0 h" else fmtSaldo(rs.saldo(pid)), rs.saldo(pid).toDouble())),
+)
+
+/**
+ * Estadísticas anuales: resumen del año de la persona, mes a mes con gráfico de horas, día de la semana,
+ * récords y la tabla del equipo en el año. El año es el del mes que se ve (‹ › cambian de año).
+ */
+@Composable
+private fun YearStats(data: ShifterState, pid: Int, ui: UiState, vm: MainViewModel, onPerson: (Int) -> Unit) {
+    val year = ui.month.year
+    val p = data.person(pid) ?: return
+    val ys = remember(data, year) { RangeStats.year(data, year) }
+    val months = remember(data, year, pid) { (1..12).map { m -> RangeStats.month(data, java.time.YearMonth.of(year, m)) } }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { vm.showMonth(ui.month.minusYears(1)) }) { Text("‹", style = MaterialTheme.typography.titleLarge) }
+        Text("${p.display} · $year", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        IconButton(onClick = { vm.showMonth(ui.month.plusYears(1)) }) { Text("›", style = MaterialTheme.typography.titleLarge) }
+    }
+    Card {
+        Row(Modifier.padding(vertical = 16.dp)) {
+            Stat("horas del año", fmtMinutes(ys.minutes(pid)), Modifier.weight(1f))
+            Stat("días trabajados", "${ys.worked(pid)}", Modifier.weight(1f))
+            Stat("noches", "${ys.nights(pid)}", Modifier.weight(1f))
+            Stat("findes", "${ys.weekendDays(pid)}", Modifier.weight(1f))
+        }
+    }
+
+    // gráfico de barras: horas por mes
+    val mins = months.map { it.minutes(pid) }
+    val max = (mins.maxOrNull() ?: 0).coerceAtLeast(1)
+    Text("HORAS POR MES", Modifier.padding(top = 16.dp, bottom = 8.dp), style = captionStyle, color = MaterialTheme.colorScheme.primary)
+    Card {
+        Row(Modifier.fillMaxWidth().height(175.dp).padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.Bottom) {
+            mins.forEachIndexed { i, m ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                    if (m > 0) Text("${Math.round(m / 60.0)}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(
+                        Modifier.width(14.dp).height((90 * m / max).coerceAtLeast(if (m > 0) 2 else 0).dp)
+                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                            .background(if (i + 1 == ui.month.monthValue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                    )
+                    Text(MONTHS_SHORT[i].take(1), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+
+    StatTable(
+        "Mes a mes de ${p.display}", listOf("Mes", "Días", "Horas", "Noches", "Findes", "Libres", "Cambios", "Saldo"),
+        listOf(56.dp, 50.dp, 60.dp, 60.dp, 60.dp, 60.dp, 66.dp, 64.dp),
+        months.mapIndexed { i, rs ->
+            val sal = rs.saldo(pid)
+            listOf(Cell(MONTHS_SHORT[i], i.toDouble()), c(rs.worked(pid)), Cell(fmtMinutes(rs.minutes(pid)), rs.minutes(pid).toDouble()),
+                c(rs.nights(pid)), c(rs.weekendDays(pid)), c(rs.offDays(pid)), c(rs.swaps(pid)), Cell(if (sal == 0) "0" else fmtSaldo(sal), sal.toDouble()))
+        },
+        highlightMax = setOf(2, 3),
+    )
+    val wd = remember(ys, pid) { ys.weekdays(pid) }
+    StatTable("Días trabajados por día de la semana en $year", listOf("Día", "Días"), listOf(150.dp, 64.dp),
+        WEEKDAYS.mapIndexed { i, n -> listOf(Cell(n, i.toDouble()), c(wd[i])) }, highlightMax = setOf(1))
+    val best = mins.indices.maxByOrNull { mins[it] }
+    StatTable("Récords y totales de $year", listOf("Dato", "Valor"), listOf(190.dp, 90.dp),
+        detailRows(ys, pid) + listOfNotNull(best?.takeIf { mins[it] > 0 }?.let {
+            listOf(Cell("Mes con más horas", 0.0), Cell("${MONTHS_SHORT[it]} (${fmtMinutes(mins[it])})", mins[it].toDouble()))
+        }))
+
+    val team = remember(ys) {
+        data.people.map { q ->
+            val sal = ys.saldo(q.id)
+            listOf(Cell(q.display, 0.0), Cell(fmtMinutes(ys.minutes(q.id)), ys.minutes(q.id).toDouble()), c(ys.worked(q.id)), c(ys.nights(q.id)),
+                c(ys.weekendDays(q.id)), c(ys.asuetosWorked(q.id)), c(ys.longestRun(q.id, true)), c(ys.swaps(q.id)),
+                Cell(if (sal == 0) "0" else fmtSaldo(sal), sal.toDouble()))
+        }
+    }
+    StatTable("Equipo en $year", listOf("Persona", "Horas", "Días", "Noches", "Findes", "Asuetos", "Racha", "Cambios", "Saldo"),
+        listOf(110.dp, 64.dp, 50.dp, 60.dp, 60.dp, 64.dp, 56.dp, 66.dp, 64.dp),
+        team, highlightMax = setOf(1, 3, 4, 5), initialSort = 1, onRow = { onPerson(data.people[it].id) })
 }
 
 @Composable
@@ -267,6 +380,26 @@ private fun AllStats(idx: StatsIndex, ui: UiState, vm: MainViewModel, onPanel: (
     }
     StatTable("Personas por combinación", listOf("Combinación", "Mes", "Intervalo", "Año", "Total"), listOf(96.dp, 120.dp, 120.dp, 120.dp, 120.dp), combos,
         onRow = { onPanel(Panel.Combo(combos[it][0].text, mine = false)) })
+
+    // fines de semana, rachas, cambios y saldo del mes por persona
+    val rs = remember(idx) { RangeStats.month(idx.data, ui.month) }
+    val extra = remember(rs) {
+        people.map { p ->
+            val sal = rs.saldo(p.id)
+            listOf(Cell(p.display, 0.0), c(rs.weekendDays(p.id)), c(rs.nights(p.id)), c(rs.asuetosWorked(p.id)),
+                c(rs.longestRun(p.id, true)), c(rs.longestRun(p.id, false)), c(rs.swaps(p.id)), c(rs.notWorked(p.id)),
+                Cell(if (sal == 0) "0" else fmtSaldo(sal), sal.toDouble()))
+        }
+    }
+    StatTable("Fines de semana, rachas y saldo en ${monthName(ui.month.month).lowercase()}",
+        listOf("Persona", "Findes", "Noches", "Asuetos", "Racha T", "Racha L", "Cambios", "NT", "Saldo"),
+        listOf(110.dp, 60.dp, 60.dp, 64.dp, 64.dp, 64.dp, 66.dp, 44.dp, 64.dp),
+        extra, highlightMax = setOf(1, 2, 4), onRow = { onPerson(people[it].id) })
+    val wdRows = remember(rs) {
+        people.map { p -> val w = rs.weekdays(p.id); listOf(Cell(p.display, 0.0)) + (0 until 7).map { c(w[it]) } }
+    }
+    StatTable("Días trabajados por día de la semana", listOf("Persona", "L", "M", "X", "J", "V", "S", "D"),
+        listOf(110.dp, 36.dp, 36.dp, 36.dp, 36.dp, 36.dp, 36.dp, 36.dp), wdRows, highlightMax = setOf(6, 7), onRow = { onPerson(people[it].id) })
 }
 
 /** "Intervalo: desde → hasta" + "Trimestre actual" (fin exclusivo, como la web). */

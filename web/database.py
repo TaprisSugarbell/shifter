@@ -21,8 +21,11 @@ DEFAULT_SETTINGS = {
     "swap_overlay_letters": "1",
     "swap_highlight_cells": "1",
     "telegram_bot_token": "",
-    "utc_clock": "0",  # reloj UTC desactivado por defecto
+    "utc_clock": "0",  # reloj: 0 ninguno, 1 UTC, 2 el mío (UTC−6 + utc_offset min)
     "utc_offset": "5",  # minutos que va adelantado «mi UTC»
+    "stats_v2": "0",  # estadísticas nuevas (experimental)
+    "finance_enabled": "0",  # sección Finanzas (salario aproximado del día de pago)
+    "finance": "",  # JSON: tarifas y, por persona, su base y aumentos (ver finance.py)
 }
 
 DEFAULT_SHIFTS = [

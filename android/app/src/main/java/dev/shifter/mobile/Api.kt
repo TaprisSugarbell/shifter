@@ -201,6 +201,11 @@ class Store(context: Context) {
         get() = prefs.getString("theme", "system").orEmpty()
         set(v) = prefs.edit().putString("theme", v).apply()
 
+    /** Ajustes avanzados → «Nuevas estadísticas» (experimental). */
+    var statsV2: Boolean
+        get() = prefs.getBoolean("stats_v2", false)
+        set(v) = prefs.edit().putBoolean("stats_v2", v).apply()
+
     var compareIds: Set<Int>
         get() = prefs.getString("compare", "").orEmpty().split(",").mapNotNull { it.toIntOrNull() }.toSet()
         set(v) = prefs.edit().putString("compare", v.joinToString(",")).apply()

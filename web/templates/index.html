@@ -75,6 +75,10 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
     Cambios
   </button>
+  <button id="tabFinance" class="tab hidden" title="Finanzas: salario aproximado">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+    Finanzas
+  </button>
 </div>
 
 <div class="layout">
@@ -142,6 +146,10 @@
 
     <div id="viewSwaps" class="hidden">
       <div id="swapsContent" class="stats-content"></div>
+    </div>
+
+    <div id="viewFinance" class="hidden">
+      <div id="financeContent" class="stats-content"></div>
     </div>
   </main>
 </div>
@@ -296,5 +304,7 @@
 </div>
 
 <script src="/static/js/app.js"></script>
+<script src="/static/js/stats_v2.js"></script>
+<script src="/static/js/finance.js"></script>
 </body>
 </html>

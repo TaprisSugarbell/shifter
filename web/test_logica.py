@@ -65,3 +65,30 @@ for v in ("6", "7"):  # cambiar la misma opción dos veces (antes la segunda dab
 st = c.get("/api/state").get_json()["settings"]
 assert st["utc_clock"] == "1" and st["utc_offset"] == "7"
 print("OK: reloj UTC desactivado por defecto; se activa con 7 min de adelanto")
+
+# --- el móvil sin conexión: ajuste «Solo yo», saldo y borrar llegan por /api/sync con ids provisionales ---
+import time  # noqa: E402
+
+pid = db.execute("SELECT id FROM people ORDER BY id LIMIT 1").fetchone()["id"]
+libre = db.execute("SELECT id FROM shifts WHERE shift_group = 'libre'").fetchone()["id"]
+manana = db.execute("SELECT id FROM shifts WHERE shift_group = 'mañana'").fetchone()["id"]
+db.execute("DELETE FROM assignments WHERE person_id = ? AND date = '2027-08-03'", (pid,))
+db.execute("INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, '2027-08-03', ?, '')", (pid, libre))
+db.commit()
+now = int(time.time() * 1000)
+ops = [
+    {"id": "m1", "ts": now, "method": "POST", "path": "/api/swaps", "temp": {"table": "swaps", "id": -900},
+     "body": {"person_a": pid, "no_receiver": True, "ids_a": [], "entries": [{"date": "2027-08-03", "shift_id": manana}], "reason": "sin red"},
+     "keys": [["cell", f"{pid}|2027-08-03"]]},
+    {"id": "m2", "ts": now, "method": "POST", "path": "/api/balance", "temp": {"table": "balance", "id": -901},
+     "body": {"person_id": pid, "date": "2027-08-04", "minutes": 120, "reason": "anotado sin red"}},
+    {"id": "m3", "ts": now, "method": "DELETE", "path": "/api/balance/-901", "body": None},
+    {"id": "m4", "ts": now, "method": "DELETE", "path": "/api/swaps/-900", "body": None},
+]
+res = c.post("/api/sync", json={"ops": ops}).get_json()["results"]
+assert all(r["status"] == "ok" for r in res), res
+assert not db.execute("SELECT 1 FROM swaps WHERE reason = 'sin red'").fetchone(), "el ajuste se creó y luego se deshizo"
+assert not db.execute("SELECT 1 FROM balance WHERE reason = 'anotado sin red'").fetchone()
+assert db.execute("SELECT s.shift_group FROM assignments a JOIN shifts s ON s.id = a.shift_id WHERE a.person_id = ? AND a.date = '2027-08-03'",
+                  (pid,)).fetchone()[0] == "libre", "deshacer devolvió el Libre"
+print("OK: ajuste, saldo y borrados hechos sin conexión llegan bien a la PC (ids provisionales)")

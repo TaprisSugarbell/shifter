@@ -119,10 +119,11 @@ print("OK: quitar el turno salda la deuda")
 r = c.post("/api/balance", json={"person_id": a, "date": "2026-11-25", "minutes": 480, "reason": "Mañana extra no reclamada"})
 assert r.status_code == 200, r.get_data(as_text=True)
 assert saldo(a) == 480
-r = c.post("/api/balance", json={"person_id": a, "date": "2026-11-25", "minutes": 480, "reason": ""})
-assert r.status_code == 400, "la justificación es obligatoria"
-bid = db.execute("SELECT id FROM balance WHERE person_id = ? AND swap_id IS NULL", (a,)).fetchone()["id"]
-assert c.delete(f"/api/balance/{bid}").status_code == 200
+r = c.post("/api/balance", json={"person_id": a, "date": "2026-11-25", "minutes": -480, "reason": ""})
+assert r.status_code == 200, "la justificación es opcional"
+assert saldo(a) == 0
+for row in db.execute("SELECT id FROM balance WHERE person_id = ? AND swap_id IS NULL", (a,)).fetchall():
+    assert c.delete(f"/api/balance/{row['id']}").status_code == 200
 assert saldo(a) == 0
 linked = db.execute("SELECT id FROM balance WHERE person_id = ? AND swap_id IS NOT NULL", (a,)).fetchone()["id"]
 assert c.delete(f"/api/balance/{linked}").status_code == 400, "la de un cambio se borra borrando el cambio"

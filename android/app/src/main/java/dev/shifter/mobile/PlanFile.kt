@@ -32,6 +32,7 @@ object PlanFile {
     private val SETTINGS = setOf(
         "first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "weekly_hours_target",
         "weekend_border_color", "weekend_letter_color", "pay_day", "meeting_day", "show_adjacent_days", "export_tasks",
+        "finance_enabled",
     )
     private val SPECIAL = Regex("^(pay_day|meeting_day)_\\d{4}-\\d{2}$")
 
@@ -69,6 +70,9 @@ object PlanFile {
         raw.put("people", JSONArray(st.people.map(::personJson)))
         raw.put("assignments", JSONArray(st.assignments.map(::assignmentJson)))
         raw.put("manual_changes", JSONArray(st.manualChanges.map { (p, d) -> JSONObject().put("person_id", p).put("date", d) }))
+        // cambios de turno y saldo: también se crean y borran en el móvil sin PC
+        raw.put("swaps", JSONArray(st.swaps.map { JSONObject(it.raw) }))
+        raw.put("balance", JSONArray(st.balance.map(ShifterState::balanceJson)))
         return raw.toString()
     }
 
@@ -77,7 +81,8 @@ object PlanFile {
         val p = st.person(personId) ?: throw IllegalArgumentException("Persona no encontrada")
         val raw = baseText?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
         val names = st.people.associate { it.id to it.name }
-        val swaps = raw.optJSONArray("swaps").objects()
+        // lo que hay ahora en el móvil (incluye cambios y saldo hechos sin conexión)
+        val swaps = st.swaps.map { JSONObject(it.raw) }
             .filter { personId == it.optInt("person_a") || personId == it.optInt("person_b") }
             .map { sw ->
                 val other = if (sw.optInt("person_a") == personId) sw.optInt("person_b") else sw.optInt("person_a")
@@ -86,19 +91,44 @@ object PlanFile {
                     else put("other_name", "")
                 }
             }
-        return JSONObject()
+        val plan = JSONObject()
             .put("format", FORMAT)
             .put("version", 1)
             .put("exported_at", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")))
             .put("person_id", personId)
-            .put("settings", settingsJson(st, onlyPlan = true))
+            .put("settings", settingsJson(st, onlyPlan = true).apply { planFinance(st, personId)?.let { put("finance", it) } })
             .put("shifts", JSONArray(st.shifts.map(::shiftJson)))
             .put("people", JSONArray(listOf(JSONObject().put("id", p.id).put("name", p.name).put("color", hex(p.color)).put("is_primary", 1))))
             .put("assignments", JSONArray(st.assignments.filter { it.personId == personId }.map(::assignmentJson) + missingAsuetos(st, personId)))
             .put("swaps", JSONArray(swaps))
             .put("manual_changes", JSONArray(st.manualChanges.filter { it.first == personId }.map { (q, d) -> JSONObject().put("person_id", q).put("date", d) }))
-            .put("balance", JSONArray(raw.optJSONArray("balance").objects().filter { it.optInt("person_id") == personId }))
-            .toString()
+            .put("balance", JSONArray(st.balance.filter { it.personId == personId }.map(ShifterState::balanceJson)))
+        // cifrado (como el de la web): la app lo abre, pero no se lee con un editor ni en la vista previa de un chat
+        return PlanCrypto.encrypt(plan.toString())
+    }
+
+    /** Tarifas de Finanzas con solo la base y los aumentos de esa persona. */
+    private fun planFinance(st: ShifterState, personId: Int): String? {
+        val fin = Finance.raw(st.settings)
+        if (fin.length() == 0) return null
+        val mine = fin.optJSONObject("people")?.optJSONObject(personId.toString())
+        fin.put("people", JSONObject().apply { if (mine != null) put(personId.toString(), mine) })
+        return fin.toString()
+    }
+
+    /** Lleva a la base del móvil la base y los aumentos del plan (con el id que tiene la persona en el móvil). */
+    private fun mergeFinance(base: JSONObject, plan: JSONObject, planPid: Int, pid: Int) {
+        val ps = plan.optJSONObject("settings") ?: return
+        val pf = runCatching { JSONObject(ps.optString("finance").ifBlank { "{}" }) }.getOrNull() ?: return
+        val bs = base.optJSONObject("settings") ?: JSONObject().also { base.put("settings", it) }
+        val bf = runCatching { JSONObject(bs.optString("finance").ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
+        if (pf.length() == 0) return
+        // tarifas: si el móvil aún no tiene, las del plan
+        if (Finance.DEFAULTS.keys.none { bf.has(it) }) Finance.DEFAULTS.keys.forEach { k -> if (pf.has(k)) bf.put(k, pf.get(k)) }
+        val people = bf.optJSONObject("people") ?: JSONObject().also { bf.put("people", it) }
+        pf.optJSONObject("people")?.optJSONObject(planPid.toString())?.let { people.put(pid.toString(), it) }
+        bs.put("finance", bf.toString())
+        if (ps.optString("finance_enabled") == "1" && !bs.has("finance_enabled")) bs.put("finance_enabled", "1")
     }
 
     /** Los asuetos son de todo el equipo: van todos aunque a la persona le falte alguno. */
@@ -151,7 +181,7 @@ object PlanFile {
      */
     fun addPlan(baseText: String, planText: String): Pair<String, Int> {
         val base = JSONObject(baseText)
-        val plan = JSONObject(planText)
+        val plan = JSONObject(plain(planText))
         fun arr(o: JSONObject, k: String) = o.optJSONArray(k) ?: JSONArray().also { o.put(k, it) }
         val all = listOf("people", "shifts", "assignments", "swaps", "balance").flatMap { arr(base, it).objects() }
         var next = minOf(0, all.minOfOrNull { it.optInt("id") } ?: 0) - 1
@@ -224,13 +254,24 @@ object PlanFile {
         }
         val mc = arr(base, "manual_changes")
         for (m in arr(plan, "manual_changes").objects()) mc.put(JSONObject().put("person_id", pid).put("date", m.optString("date")))
+        mergeFinance(base, plan, planPid, pid)
         return base.toString() to pid
+    }
+
+    /** JSON del plan, descifrado si viene cifrado (los de versiones anteriores van en claro). */
+    fun plain(text: String): String {
+        val o = runCatching { JSONObject(text) }.getOrNull() ?: return text
+        return if (PlanCrypto.isEncrypted(o)) PlanCrypto.decrypt(o) else text
     }
 
     /** Comprueba que el archivo es un plan válido; lanza IllegalArgumentException con el motivo si no. */
     fun read(text: String): PlanOffer {
         if (text.length > MAX_BYTES) throw IllegalArgumentException("El archivo es demasiado grande")
-        val o = runCatching { JSONObject(text) }.getOrNull() ?: throw IllegalArgumentException("No es un plan de Shifter")
+        val outer = runCatching { JSONObject(text) }.getOrNull() ?: throw IllegalArgumentException("No es un plan de Shifter")
+        // los planes nuevos van cifrados; los de versiones anteriores, en claro
+        val o = if (PlanCrypto.isEncrypted(outer)) {
+            runCatching { JSONObject(PlanCrypto.decrypt(outer)) }.getOrElse { throw IllegalArgumentException(it.message ?: "El plan está dañado") }
+        } else outer
         if (o.optString("format") != FORMAT) throw IllegalArgumentException("No es un plan de Shifter (.shifter)")
         if (o.optInt("version", 0) !in 1..1) throw IllegalArgumentException("Plan de una versión más nueva: actualiza la app")
         o.optJSONObject("settings")?.remove("telegram_bot_token")

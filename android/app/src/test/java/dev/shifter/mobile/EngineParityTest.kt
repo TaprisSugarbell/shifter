@@ -36,6 +36,12 @@ class EngineParityTest {
             val m = s.getJSONArray("manual")
             val expManual = (0 until m.length()).map { m.getJSONArray(it).let { a -> a.getInt(0) to a.getString(1) } }.toSet()
             if (after.manualChanges != expManual) failures += "$what\n  marcas distintas"
+            if (s.has("saldo")) {
+                val saldo = after.balance.filter { it.personId == pid }.sumOf { it.minutes }
+                if (saldo != s.getInt("saldo")) failures += "$what\n  saldo PC=${s.getInt("saldo")} móvil=$saldo"
+                val adj = after.swaps.count { it.personA == pid && it.personB == pid }
+                if (adj != s.getInt("adjusts")) failures += "$what\n  ajustes PC=${s.getInt("adjusts")} móvil=$adj"
+            }
         }
         if (failures.isNotEmpty()) fail("${failures.size} de ${steps.length()} pasos distintos:\n" + failures.take(12).joinToString("\n"))
         assertEquals(400, steps.length())

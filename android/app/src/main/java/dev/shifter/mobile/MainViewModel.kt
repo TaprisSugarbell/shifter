@@ -63,6 +63,7 @@ data class UiState(
     val pending: Int = 0,
     val message: String? = null,
     val theme: String = "system",
+    val statsV2: Boolean = false,
     val editing: Boolean = false,
     val tool: Tool? = null,
     val compareIds: Set<Int> = emptySet(),
@@ -98,6 +99,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             serverUrl = store.serverUrl,
             personId = store.personId,
             theme = store.theme,
+            statsV2 = store.statsV2,
             compareIds = store.compareIds,
             compareMode = if (store.compareFree) CompareMode.Free else CompareMode.Shifts,
             recents = store.recents,
@@ -290,6 +292,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() = viewModelScope.launch { sync(force = true) }
     fun syncNow() = refresh()
 
+    /** Para «deslizar para refrescar»: sincroniza (si hay PC) y vuelve; dura al menos 400 ms para que se vea. */
+    suspend fun refreshNow() {
+        val t0 = System.currentTimeMillis()
+        sync(force = true)
+        val dt = System.currentTimeMillis() - t0
+        if (dt < 400) delay(400 - dt)
+    }
+
     fun setSyncEvery(seconds: Int) {
         store.syncEvery = seconds
         _ui.update { it.copy(syncSeconds = seconds) }
@@ -367,12 +377,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        val table = path.trim('/').split("/").let { p -> if (method == "POST" && p.size == 2 && p[1] in setOf("people", "shifts", "assignments")) p[1] else null }
-        val temp = table?.let { t ->
-            val before = when (t) { "people" -> st.people.map { it.id }; "shifts" -> st.shifts.map { it.id }; else -> st.assignments.map { it.id } }.toSet()
-            when (t) { "people" -> after.people.map { it.id }; "shifts" -> after.shifts.map { it.id }; else -> after.assignments.map { it.id } }
-                .firstOrNull { it < 0 && it !in before }?.let { t to it }
+        val table = path.trim('/').split("/").let { p -> if (method == "POST" && p.size == 2 && p[1] in setOf("people", "shifts", "assignments", "swaps", "balance")) p[1] else null }
+        fun ids(s: ShifterState, t: String) = when (t) {
+            "people" -> s.people.map { it.id }; "shifts" -> s.shifts.map { it.id }; "swaps" -> s.swaps.map { it.id }
+            "balance" -> s.balance.map { it.id }; else -> s.assignments.map { it.id }
         }
+        // id provisional de lo creado en el móvil: la PC lo traduce al id real (también cambios y saldo)
+        val temp = table?.let { t -> val before = ids(st, t).toSet(); ids(after, t).firstOrNull { it < 0 && it !in before }?.let { t to it } }
         outbox += Op(UUID.randomUUID().toString(), System.currentTimeMillis() + store.clockOffset, method, path, body, keys, temp)
         _ui.update { it.copy(data = after, stats = after, pending = outbox.size, message = ok ?: it.message) }
         viewModelScope.launch {
@@ -416,6 +427,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setCompareMode(mode: CompareMode) {
         store.compareFree = mode == CompareMode.Free
         _ui.update { it.copy(compareMode = mode) }
+    }
+
+    fun setStatsV2(on: Boolean) {
+        store.statsV2 = on
+        _ui.update { it.copy(statsV2 = on) }
     }
 
     fun setTheme(theme: String) {
@@ -519,55 +535,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun swapSet(f: (SwapDraft) -> SwapDraft) = updateSwap(f)
 
+    /** Buscar quién te cambia (con una persona o con cualquiera): se calcula en el móvil, con o sin PC. */
     fun swapSearch() {
         val s = _ui.value
         val sw = s.swap ?: return
         val pid = s.person?.id ?: return
+        val data = s.data ?: return
         if (sw.mine.isEmpty()) {
             toast("Toca primero tus turnos en el calendario")
             return
         }
         updateSwap { it.copy(searching = true, suggestions = null) }
         viewModelScope.launch {
-            sync()
-            if (!_ui.value.online || outbox.isNotEmpty() || sw.mine.any { it.id < 0 }) {
-                updateSwap { it.copy(searching = false) }
-                return@launch toast("Buscar cambios necesita la PC encendida y todo sincronizado")
-            }
-            val body = JSONObject()
-                .put("person_a", pid)
-                .put("ids_a", JSONArray(sw.mine.map { it.id }))
-                .put("year", s.month.year)
-                .put("month", s.month.monthValue)
-            sw.personB?.let { body.put("person_b", it) }
-            if (sw.past) body.put("allow_past", true)
-            val result = try {
-                val arr = JSONArray(Api(s.serverUrl).post("/api/swaps/suggestions", body))
-                (0 until arr.length()).map { i ->
-                    val o = arr.getJSONObject(i)
-                    val combos = o.getJSONArray("combos")
-                    SwapSuggestion(o.getInt("person_b"), (0 until combos.length()).map { j ->
-                        val c = combos.getJSONObject(j)
-                        val entries = c.getJSONArray("entries")
-                        SwapCombo(
-                            ids = (0 until c.getJSONArray("ids").length()).map { c.getJSONArray("ids").getInt(it) },
-                            items = (0 until entries.length()).map { k ->
-                                val e = entries.getJSONObject(k)
-                                SwapItem(e.optString("date"), e.optString("abbr"), ShifterState.parseColor(e.optString("color"), 0xFF888888), e.optString("shift_name"))
-                            },
-                            hours = c.optDouble("hours") / 60.0,
-                            note = c.optString("note"),
-                            option = c.optString("option"),
-                            warn24 = c.optBoolean("warn_24"),
-                        )
-                    })
+            val result = withContext(Dispatchers.Default) {
+                try {
+                    data.swapSuggestions(pid, sw.mine.map { it.id }, sw.personB, allowPast = sw.past)
+                } catch (e: RuleError) {
+                    toast(e.message ?: "No se puede")
+                    null
                 }
-            } catch (e: ApiException) {
-                toast(e.message ?: "Error")
-                null
-            } catch (e: Exception) {
-                toast("Respuesta no válida del servidor")
-                null
             }
             updateSwap { it.copy(searching = false, suggestions = result ?: emptyList()) }
             if (result != null && result.isEmpty()) toast("Sin cambios viables según las reglas (ventana 7 días, rachas, 16 h)")
@@ -601,18 +587,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val delta = s.data?.ownAdjustDelta(pid, sw.dayShifts) ?: 0
             if (delta == 0) "Ajuste registrado (mismas horas)" else "Ajuste registrado · saldo ${fmtSaldo(delta)} (${saldoPhrase(delta)})"
         }
-        act("/api/swaps", body, ok = okText)
+        // «Solo yo» se guarda en el móvil al momento (con o sin PC); con otra persona necesita la PC
+        local("/api/swaps", body, ok = okText) // se registra en el móvil y la PC lo valida al sincronizar
         _ui.update { it.copy(swap = null, tool = null) }
     }
 
-    // --- saldo de horas (necesita la PC, como los cambios) ---
+    // --- saldo de horas (se guarda en el móvil y se envía a la PC al sincronizar) ---
 
     /** Anota horas a mano: minutes > 0 se le deben a la persona, < 0 la persona debe (o se salda). */
     fun addBalance(personId: Int, date: LocalDate, minutes: Int, reason: String) =
-        act("/api/balance", JSONObject().put("person_id", personId).put("date", date.toString()).put("minutes", minutes).put("reason", reason.trim()),
+        local("/api/balance", JSONObject().put("person_id", personId).put("date", date.toString()).put("minutes", minutes).put("reason", reason.trim()),
             ok = "Saldo anotado")
 
-    fun deleteBalance(id: Int) = act("/api/balance/$id", method = "DELETE", ok = "Anotación borrada")
+    /** Saldar cambiando días propios («Solo yo»): p. ej. un día de trabajo pasa a Libre. */
+    fun ownAdjust(personId: Int, dayShifts: Map<String, Int>, reason: String) {
+        if (dayShifts.isEmpty()) return toast("Elige al menos un día")
+        val body = JSONObject().put("person_a", personId).put("no_receiver", true).put("ids_a", JSONArray())
+            .put("entries", JSONArray(dayShifts.toSortedMap().map { (d, sid) -> JSONObject().put("date", d).put("shift_id", sid) }))
+            .put("reason", reason.trim().ifEmpty { "Saldar horas" })
+        if (dayShifts.keys.any { it < LocalDate.now().toString() }) body.put("allow_past", true)
+        val delta = _ui.value.data?.ownAdjustDelta(personId, dayShifts) ?: 0
+        local("/api/swaps", body, ok = "Saldado · ${fmtSaldo(delta)}")
+    }
+
+    fun deleteBalance(id: Int) = local("/api/balance/$id", method = "DELETE", ok = "Anotación borrada")
 
     // --- barra: mes completo y secuencias ---
 
@@ -659,6 +657,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deletePerson(id: Int) = local("/api/people/$id", method = "DELETE", ok = "Persona eliminada")
     fun togglePin(id: Int) = local("/api/people/$id/pin", JSONObject())
 
+    /** Nuevo orden de los fijados (ids de arriba abajo), como arrastrarlos en la web. */
+    fun reorderPinned(ids: List<Int>) = local("/api/people/reorder", JSONObject().put("ids", JSONArray(ids)))
+
     fun saveShift(id: Int?, fields: JSONObject) =
         if (id == null) local("/api/shifts", fields, ok = "Turno añadido") else local("/api/shifts/$id", fields, method = "PUT", ok = "Turno guardado")
 
@@ -667,8 +668,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveSettings(values: Map<String, String>) =
         local("/api/settings", JSONObject(values as Map<*, *>), ok = "Opciones guardadas")
 
-    fun deleteSwap(id: Int) = act("/api/swaps/$id", method = "DELETE", ok = "Cambio eliminado")
-    fun approveSwapException(id: Int) = act("/api/swaps/$id/approve", JSONObject().put("exception", true), ok = "Cambio aprobado (excepción)")
+    fun deleteSwap(id: Int) = local("/api/swaps/$id", method = "DELETE", ok = "Cambio eliminado")
+    fun approveSwapException(id: Int) = local("/api/swaps/$id/approve", JSONObject().put("exception", true), ok = "Cambio aprobado (excepción)")
 
     // --- importar / exportar ---
 
@@ -755,6 +756,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    fun approveSwap(id: Int) = act("/api/swaps/$id/approve", JSONObject(), ok = "Cambio aprobado")
-    fun rejectSwap(id: Int) = act("/api/swaps/$id/reject", JSONObject(), ok = "Cambio rechazado")
+    fun approveSwap(id: Int) = local("/api/swaps/$id/approve", JSONObject(), ok = "Cambio aprobado")
+    fun rejectSwap(id: Int) = local("/api/swaps/$id/reject", JSONObject(), ok = "Cambio rechazado")
 }

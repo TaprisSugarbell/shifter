@@ -86,13 +86,15 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val pending = ui.data?.swaps?.count { it.pending && it.hasReceiver } ?: 0
+                val finance = ui.data?.flag("finance_enabled", false) == true
+                if (tab == 5 && !finance) tab = 0
                 Scaffold(
                     snackbarHost = { SnackbarHost(snack) },
                     bottomBar = {
                         NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                            NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.DateRange, null) }, label = { Text("Mes") })
-                            NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Filled.Person, null) }, label = { Text("Equipo") })
-                            NavigationBarItem(tab == 4, { tab = 4 }, { Icon(BarsIcon, null) }, label = { Text("Resumen") })
+                            NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.DateRange, null) }, label = { NavLabel("Mes", finance) })
+                            NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Filled.Person, null) }, label = { NavLabel("Equipo", finance) })
+                            NavigationBarItem(tab == 4, { tab = 4 }, { Icon(BarsIcon, null) }, label = { NavLabel("Resumen", finance) })
                             NavigationBarItem(
                                 tab == 2, { tab = 2 },
                                 {
@@ -100,9 +102,10 @@ class MainActivity : ComponentActivity() {
                                         Icon(Icons.Filled.Refresh, null)
                                     }
                                 },
-                                label = { Text("Cambios") },
+                                label = { NavLabel("Cambios", finance) },
                             )
-                            NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Filled.Settings, null) }, label = { Text("Más") })
+                            if (finance) NavigationBarItem(tab == 5, { tab = 5 }, { Text("$", fontWeight = androidx.compose.ui.text.font.FontWeight.Black) }, label = { NavLabel("Finanzas", finance) })
+                            NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Filled.Settings, null) }, label = { NavLabel("Más", finance) })
                         }
                     },
                 ) { pad ->
@@ -112,6 +115,7 @@ class MainActivity : ComponentActivity() {
                             1 -> TeamScreen(ui, vm)
                             2 -> SwapsScreen(ui, vm)
                             4 -> StatsScreen(ui, vm)
+                            5 -> dev.shifter.mobile.ui.FinanceScreen(ui, vm)
                             else -> ManageScreen(ui, vm)
                         }
                     }
@@ -177,3 +181,8 @@ private fun PlanOfferDialog(offer: PlanOffer, ui: UiState, vm: MainViewModel) {
         dismissButton = { TextButton(onClick = vm::dismissPlan) { Text("Cancelar") } },
     )
 }
+
+/** Etiqueta de la barra inferior: con 6 pestañas (Finanzas activado) va más pequeña y en una línea. */
+@androidx.compose.runtime.Composable
+private fun NavLabel(text: String, small: Boolean) =
+    Text(text, maxLines = 1, softWrap = false, style = if (small) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium)

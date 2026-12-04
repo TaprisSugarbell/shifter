@@ -168,6 +168,24 @@ fun MonthBar(ui: UiState, vm: MainViewModel, trailing: @Composable () -> Unit = 
     if (picker) MonthPicker(ui.month, onPick = { vm.showMonth(it); picker = false }, onDismiss = { picker = false })
 }
 
+/**
+ * «Deslizar para refrescar» que sí se cierra: el indicador se activa al soltar y se oculta cuando termina la
+ * sincronización (antes siempre era isRefreshing = false y se quedaba a medias). Sin PC solo hace la animación.
+ */
+@Composable
+fun RefreshBox(vm: MainViewModel, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+    var refreshing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            scope.launch { try { vm.refreshNow() } finally { refreshing = false } }
+        },
+        content = content,
+    )
+}
+
 /** Punto de estado de sincronización: verde al día, naranja pendiente/sin PC disponible, gris sin PC. */
 @Composable
 private fun SyncDot(ui: UiState) {
@@ -248,12 +266,21 @@ private fun InfoChips(data: ShifterState, ui: UiState, vm: MainViewModel, person
                         Text("${d.dayOfMonth}/${d.monthValue}  ${fmtSaldo(b.minutes)}  ${b.reason.ifEmpty { "Ajuste propio" }}",
                             Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
                     }
-                    Text("Se anota o salda en la pestaña Cambios.", Modifier.padding(top = 10.dp),
+                    Text("«Saldar» elige qué días pasan a Libre (o qué libres trabaja si debe horas).", Modifier.padding(top = 10.dp),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
-            confirmButton = { TextButton(onClick = { open = null }) { Text("Cerrar") } },
+            confirmButton = {
+                val total = data.balanceUpTo(person.id).total
+                if (total != 0 && ui.canEdit) TextButton(onClick = { open = "saldar" }) { Text("Saldar…") }
+            },
+            dismissButton = { TextButton(onClick = { open = null }) { Text("Cerrar") } },
         )
+        "saldar" -> SaldarDialog(data, person.id, data.balanceUpTo(person.id).total, vm,
+            onPaid = {
+                val t = data.balanceUpTo(person.id).total
+                vm.addBalance(person.id, LocalDate.now(), -t, "Pagado"); open = null
+            }) { open = null }
     }
 }
 
@@ -329,7 +356,7 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
     val scope = rememberCoroutineScope()
 
     Box(Modifier.fillMaxSize()) {
-        PullToRefreshBox(isRefreshing = false, onRefresh = vm::refresh) {
+        RefreshBox(vm) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 // cabecera compacta: persona (con su color) · comparar · compartir
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -545,13 +572,23 @@ private fun SpecialSheet(kind: String, data: ShifterState, ui: UiState, vm: Main
         mutableStateOf((if (pay) data.payDayConfigured(ym) else data.meetingDayConfigured(ym)).toString())
     }
     val today = LocalDate.now()
+    val salary = pay && data.flag("finance_enabled", false)
     fun label(d: LocalDate) = "${dayName(d.dayOfWeek)} ${d.dayOfMonth} de ${monthName(d.month).lowercase()}"
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Badge(if (pay) "$" else "⚑", if (pay) PayColor else MeetColor, 32) },
-        title = { Text(if (pay) "Pago" else "Reunión") },
+        title = { Text(if (pay && salary) "Pago y salario" else if (pay) "Pago" else "Reunión") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                // Finanzas activado: primero el salario aproximado del próximo pago, con su desglose
+                if (salary && target != null) {
+                    val pid = ui.person?.id ?: -1
+                    val r = remember(data, pid, target.date) { dev.shifter.mobile.Finance.compute(data, pid, YearMonth.from(target.date)) }
+                    FinanceBreakdown(r, compact = true)
+                    Text("${ui.person?.display ?: ""} · estimado con el calendario (más en la pestaña Finanzas)",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                }
                 val extra = buildList {
                     if (pay && eff != null && eff.dayOfMonth != minOf(data.payDayConfigured(ym), ym.lengthOfMonth())) add("trasladado por caer en domingo")
                     if (!pay && !custom && data.meetingDayConfigured(ym) == 0) add("último viernes del mes")
@@ -779,12 +816,24 @@ private fun DayCell(
                     val bg = s.color.toColor()
                     val fg = contrastOn(bg)
                     Box(Modifier.weight(1f).fillMaxWidth().background(bg), contentAlignment = Alignment.Center) {
+                        if (rows > 1) {
+                            // media celda: letra y asignación en una línea (debajo no cabía y se cortaba, p. ej. M CAP del 25/11)
+                            Text(
+                                s.abbr + (if (a.isLead) "▲" else "") + (if (a.task.isNotEmpty()) " ${a.task}" else ""),
+                                color = fg,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = if (a.task.length > 2) 9.sp else 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip,
+                            )
+                            return@Box
+                        }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 s.abbr + if (a.isLead) "▲" else "",
                                 color = fg,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = if (rows == 1) 17.sp else 12.sp,
+                                fontSize = 17.sp,
                                 maxLines = 1,
                             )
                             if (a.task.isNotEmpty()) {
@@ -816,7 +865,16 @@ private fun DayCell(
         val numColor = if (main.isNotEmpty()) contrastOn(main.first().second.color.toColor()).copy(alpha = 0.85f)
         else MaterialTheme.colorScheme.onSurfaceVariant
         Text("%02d".format(date.dayOfMonth), Modifier.padding(start = 4.dp, top = 2.dp), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = numColor)
-        Row(Modifier.align(Alignment.TopEnd).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+        Row(Modifier.align(Alignment.TopEnd).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
+            // saldo arriba, en la franja del número: abajo tapaba la letra del turno de antes (p. ej. la L del 25/11)
+            if (saldo != 0 && inMonth) {
+                Text(
+                    fmtSaldo(saldo).replace(" h", ""),
+                    Modifier.clip(RoundedCornerShape(4.dp)).background(if (saldo > 0) Color(0xFF16A34A) else Color(0xFFDC2626))
+                        .padding(horizontal = 2.dp),
+                    color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, lineHeight = 8.sp,
+                )
+            }
             if ("pay" in special) Badge("$", PayColor, 13)
             if ("meet" in special) Badge("⚑", MeetColor, 13)
         }
@@ -825,16 +883,6 @@ private fun DayCell(
                 if (manual) Badge("✎", Color(0xFF64748B), 13)
                 if (pendingSwap) Badge("⇄", palette.warn, 13)
             }
-        }
-        if (saldo != 0 && inMonth) {
-            // horas que deja este día en el saldo (+ se le deben, − debe)
-            Text(
-                fmtSaldo(saldo).replace(" h", "h"),
-                Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = if (match != null) 6.dp else 2.dp)
-                    .clip(RoundedCornerShape(5.dp)).background(if (saldo > 0) Color(0xFF16A34A) else Color(0xFFDC2626))
-                    .padding(horizontal = 3.dp),
-                color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
-            )
         }
         if (match != null) {
             val c = when (match) { 3 -> palette.ok; 2 -> palette.warn; else -> palette.danger }

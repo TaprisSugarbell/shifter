@@ -12,6 +12,8 @@ from datetime import date, datetime, timedelta
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
+import finance
+import plan_crypto
 from database import DB_PATH, PEOPLE_SQL, get_db, init_db, save_user, sync_users
 from exchange import (
     fetch_swap_rows,
@@ -41,6 +43,9 @@ ALLOWED_SETTINGS = {
     "telegram_bot_token",
     "utc_clock",
     "utc_offset",
+    "stats_v2",
+    "finance_enabled",
+    "finance",
 }
 
 TASK_GROUPS = {
@@ -900,8 +905,7 @@ def create_balance():
     reason = str(data.get("reason") or "").strip()[:300]
     if not person_id or not re.match(r"^\d{4}-\d{2}-\d{2}$", day) or not minutes:
         return jsonify({"error": "Indica persona, fecha y horas (distintas de 0)"}), 400
-    if not reason:
-        return jsonify({"error": "Escribe una justificación"}), 400
+    # la justificación es opcional
     conn = get_db()
     try:
         if not conn.execute("SELECT 1 FROM people WHERE id = ?", (person_id,)).fetchone():
@@ -2040,7 +2044,21 @@ PLAN_FORMAT = "shifter-plan"
 PLAN_SETTINGS = {
     "first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "weekly_hours_target",
     "weekend_border_color", "weekend_letter_color", "pay_day", "meeting_day", "show_adjacent_days", "export_tasks",
+    "finance_enabled",
 }
+
+
+def plan_finance(settings, person_id):
+    """Tarifas de Finanzas con solo los aumentos de esa persona (los de los demás no van en su plan)."""
+    try:
+        fin = json.loads(settings.get("finance") or "{}")
+    except ValueError:
+        return None
+    if not isinstance(fin, dict) or not fin:
+        return None
+    people = fin.get("people") if isinstance(fin.get("people"), dict) else {}
+    fin["people"] = {str(person_id): people[str(person_id)]} if str(person_id) in people else {}
+    return json.dumps(fin, ensure_ascii=False)
 
 
 def build_plan(conn, person_id):
@@ -2072,8 +2090,9 @@ def build_plan(conn, person_id):
         "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "person_id": person_id,
         "settings": {
-            k: v for k, v in full["settings"].items()
-            if k in PLAN_SETTINGS or re.match(r"^(pay_day|meeting_day)_\d{4}-\d{2}$", k)
+            **{k: v for k, v in full["settings"].items()
+               if k in PLAN_SETTINGS or re.match(r"^(pay_day|meeting_day)_\d{4}-\d{2}$", k)},
+            **({"finance": fin} if (fin := plan_finance(full["settings"], person_id)) else {}),
         },
         "shifts": full["shifts"],
         "people": [{"id": person["id"], "name": person["name"], "color": person["color"], "is_primary": 1}],
@@ -2095,12 +2114,32 @@ def export_plan():
     if not plan:
         return jsonify({"error": "Persona no encontrada"}), 404
     safe = re.sub(r"[^A-Za-z0-9_-]+", "_", plan["people"][0]["name"]).strip("_") or "plan"
-    body = json.dumps(plan, ensure_ascii=False, separators=(",", ":"))
+    # cifrado: la app lo abre, pero no se lee con un editor ni en la vista previa de un chat
+    body = plan_crypto.encrypt(json.dumps(plan, ensure_ascii=False, separators=(",", ":")))
     return Response(
         body,
         mimetype="application/octet-stream",
         headers={"Content-Disposition": f"attachment; filename=plan_{safe}_{date.today().isoformat()}.shifter"},
     )
+
+
+@api.get("/api/finance/salary")
+def finance_salary():
+    """Salario aproximado de un pago (por defecto el próximo) con su desglose."""
+    person_id = request.args.get("person_id", type=int)
+    pay = request.args.get("pay", "")
+    y = m = None
+    if re.match(r"^\d{4}-\d{2}$", pay):
+        y, m = int(pay[:4]), int(pay[5:])
+        if not 1 <= m <= 12:
+            return jsonify({"error": "Mes inválido"}), 400
+    conn = get_db()
+    try:
+        if not person_id or not conn.execute("SELECT 1 FROM people WHERE id = ?", (person_id,)).fetchone():
+            return jsonify({"error": "Persona no encontrada"}), 404
+        return jsonify(finance.compute_db(conn, person_id, y, m))
+    finally:
+        conn.close()
 
 
 @api.get("/api/export/csv")

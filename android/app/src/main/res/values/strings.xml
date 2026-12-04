@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_desc">Semana actual de una persona, con hoy resaltado</string>
+    <string name="shortcut_widget">Añadir widget</string>
+    <string name="shortcut_widget_long">Añadir widget Semana</string>
 </resources>

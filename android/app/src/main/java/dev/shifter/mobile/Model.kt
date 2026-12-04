@@ -65,6 +65,8 @@ data class Swap(
     /** Nombre guardado de cada lado: si se borra a una persona, el cambio se conserva y se ve su nombre. */
     val nameA: String = "",
     val nameB: String = "",
+    /** JSON completo del cambio (ids, targets/prev con turno…): el motor lo usa para deshacer sin la PC. */
+    val raw: String = "{}",
 ) {
     val pending: Boolean get() = status == "pendiente"
     val hasReceiver: Boolean get() = personA != personB
@@ -177,51 +179,59 @@ data class ShifterState(
                         isLead = it.optInt("is_lead") == 1,
                     )
                 },
-                swaps = o.optJSONArray("swaps").objects().map { sw ->
-                    val details = sw.optJSONObject("details")
-                    fun item(j: JSONObject) = SwapItem(
-                        date = j.optString("date"),
-                        abbr = j.optString("abbr"),
-                        color = parseColor(j.optString("color"), 0xFF888888),
-                        shiftName = j.optString("shift_name").ifEmpty { j.optString("name") },
-                    )
-                    fun items(key: String) = details?.optJSONArray(key).objects().map(::item)
-                    val own = sw.optInt("person_a") == sw.optInt("person_b")
-                    // ajuste propio: lo que quedó está en "targets" (los ids nuevos pueden no resolverse)
-                    val targets = sw.optJSONArray("targets").objects().map(::item)
-                    Swap(
-                        id = sw.getInt("id"),
-                        personA = sw.optInt("person_a"),
-                        personB = sw.optInt("person_b"),
-                        status = sw.optString("status"),
-                        note = sw.optString("note"),
-                        createdAt = sw.optString("created_at"),
-                        exception = sw.optInt("exception") == 1,
-                        itemsA = if (own && targets.isNotEmpty()) targets else items("a"),
-                        itemsB = items("b"),
-                        reason = sw.optString("reason"),
-                        minutes = sw.optInt("minutes"),
-                        prev = sw.optJSONArray("prev").objects().map(::item),
-                        otherName = sw.optString("other_name"),
-                        nameA = sw.optString("name_a"),
-                        nameB = sw.optString("name_b"),
-                    )
-                },
-                balance = o.optJSONArray("balance").objects().map {
-                    BalanceEntry(
-                        id = it.getInt("id"),
-                        personId = it.optInt("person_id"),
-                        date = it.optString("date"),
-                        minutes = it.optInt("minutes"),
-                        reason = it.optString("reason"),
-                        swapId = if (it.isNull("swap_id")) null else it.optInt("swap_id"),
-                    )
-                },
+                swaps = o.optJSONArray("swaps").objects().map(::swapFrom),
+                balance = o.optJSONArray("balance").objects().map(::balanceFrom),
                 firstDayMonday = settings?.optString("first_day", "monday") != "sunday",
                 manualChanges = o.optJSONArray("manual_changes").objects().map { it.optInt("person_id") to it.optString("date") }.toSet(),
                 settings = settings?.let { st -> st.keys().asSequence().associateWith { st.optString(it) } }.orEmpty(),
             )
         }
+
+        /** Cambio de turno desde su JSON (el de la PC o uno creado en el móvil); [Swap.raw] guarda el original. */
+        fun swapFrom(sw: JSONObject): Swap {
+            val details = sw.optJSONObject("details")
+            fun item(j: JSONObject) = SwapItem(
+                date = j.optString("date"),
+                abbr = j.optString("abbr"),
+                color = parseColor(j.optString("color"), 0xFF888888),
+                shiftName = j.optString("shift_name").ifEmpty { j.optString("name") },
+            )
+            fun items(key: String) = details?.optJSONArray(key).objects().map(::item)
+            val own = sw.optInt("person_a") == sw.optInt("person_b")
+            // ajuste propio: lo que quedó está en "targets" (los ids nuevos pueden no resolverse)
+            val targets = sw.optJSONArray("targets").objects().map(::item)
+            return Swap(
+                id = sw.getInt("id"),
+                personA = sw.optInt("person_a"),
+                personB = sw.optInt("person_b"),
+                status = sw.optString("status"),
+                note = sw.optString("note"),
+                createdAt = sw.optString("created_at"),
+                exception = sw.optInt("exception") == 1,
+                itemsA = if (own && targets.isNotEmpty()) targets else items("a"),
+                itemsB = items("b"),
+                reason = sw.optString("reason"),
+                minutes = sw.optInt("minutes"),
+                prev = sw.optJSONArray("prev").objects().map(::item),
+                otherName = sw.optString("other_name"),
+                nameA = sw.optString("name_a"),
+                nameB = sw.optString("name_b"),
+                raw = sw.toString(),
+            )
+        }
+
+        fun balanceFrom(b: JSONObject) = BalanceEntry(
+            id = b.getInt("id"),
+            personId = b.optInt("person_id"),
+            date = b.optString("date"),
+            minutes = b.optInt("minutes"),
+            reason = b.optString("reason"),
+            swapId = if (b.isNull("swap_id")) null else b.optInt("swap_id"),
+        )
+
+        fun balanceJson(b: BalanceEntry): JSONObject = JSONObject()
+            .put("id", b.id).put("person_id", b.personId).put("date", b.date).put("minutes", b.minutes)
+            .put("reason", b.reason).put("swap_id", b.swapId ?: JSONObject.NULL)
 
         /** Quita datos que no deben quedarse guardados en el móvil (token del bot). */
         fun sanitize(text: String): String {

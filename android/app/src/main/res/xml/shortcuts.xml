@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Atajos al mantener pulsado el icono: el de widget funciona también en launchers que no listan los widgets ahí (Xiaomi) -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_widget"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_widget"
+        android:shortcutLongLabel="@string/shortcut_widget_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="dev.shifter.mobile"
+            android:targetClass="dev.shifter.mobile.PinWidgetActivity" />
+    </shortcut>
+</shortcuts>

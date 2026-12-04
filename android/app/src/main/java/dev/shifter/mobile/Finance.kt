@@ -1,0 +1,236 @@
+package dev.shifter.mobile
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.Locale
+import kotlin.math.floor
+
+/**
+ * Salario aproximado del día de pago, sin conexión. Es la misma cuenta que web/finance.py (ahí están las reglas
+ * explicadas); FinanceTest compara los dos con los casos de tools/make_finance_cases.py.
+ */
+data class FinanceLine(val label: String, val detail: String, val amount: Double, val kind: String) {
+    val minus: Boolean get() = kind == "descuento"
+}
+
+data class FinanceResult(
+    val ym: YearMonth,
+    val payDate: LocalDate?,
+    val label: String,
+    val base: Double,
+    val lines: List<FinanceLine>,
+    val ingresos: Double,
+    val descuentos: Double,
+    val net: Double,
+    val notes: List<String>,
+)
+
+data class Raise(val from: String, val amount: Double)
+
+object Finance {
+    val DEFAULTS = linkedMapOf(
+        "base" to 527.72, "alim" to 1.25, "transp" to 2.0, "noche" to 4.75, "tarde" to 1.0, "asueto" to 2.0,
+        "afp" to 7.25, "isss" to 3.0, "isss_tope" to 1000.0, "fondo" to 1.2, "retraso" to 3.0, "prima" to 70.0,
+    )
+    val LABELS = mapOf(
+        "base" to "Sueldo base general", "alim" to "Alimentación por día", "transp" to "Transporte por día",
+        "noche" to "Nocturnidad: horas por noche", "tarde" to "Nocturnidad: horas por tarde", "asueto" to "Asueto: veces la hora",
+        "afp" to "AFP %", "isss" to "ISSS %", "isss_tope" to "ISSS: tope (0 = sin tope)", "fondo" to "Fondo de protección %",
+        "retraso" to "Meses de retraso de extras", "prima" to "Prima de junio %",
+    )
+    private val MARKERS = setOf("asueto", "incapacidad", "permiso")
+    private val MONTHS = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+        "octubre", "noviembre", "diciembre")
+
+    /** Redondeo normal a centavos, igual que r2() de la web. */
+    fun r2(x: Double) = floor(x * 100 + 0.5 + 1e-7) / 100
+
+    fun fmt(x: Double): String = String.format(Locale.US, "%,.2f", x)
+    fun money(x: Double): String = (if (x < 0) "−$" else "$") + fmt(kotlin.math.abs(x))
+    fun num(x: Double): String =
+        if (x == floor(x) && kotlin.math.abs(x) < 1e15) x.toLong().toString() else BigDecimal.valueOf(x).stripTrailingZeros().toPlainString()
+
+    fun raw(settings: Map<String, String>): JSONObject =
+        runCatching { JSONObject(settings["finance"].orEmpty().ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
+
+    private fun numOf(v: Any?): Double? = when (v) {
+        null, JSONObject.NULL -> null
+        is Number -> v.toDouble()
+        is String -> v.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+        else -> null
+    }
+
+    /** Tarifas con sus valores por defecto donde falten o no sean número. */
+    fun rates(settings: Map<String, String>): Map<String, Double> {
+        val o = raw(settings)
+        val out = DEFAULTS.mapValues { (k, def) -> numOf(o.opt(k)) ?: def }.toMutableMap()
+        out["retraso"] = out.getValue("retraso").toInt().coerceIn(0, 12).toDouble()
+        return out
+    }
+
+    private fun personObj(settings: Map<String, String>, personId: Int): JSONObject? =
+        raw(settings).optJSONObject("people")?.optJSONObject(personId.toString())
+
+    fun ownBase(settings: Map<String, String>, personId: Int): Double? = numOf(personObj(settings, personId)?.opt("base"))
+
+    fun raises(settings: Map<String, String>, personId: Int): List<Raise> {
+        val a = personObj(settings, personId)?.optJSONArray("raises") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Raise(it.optString("from").take(7), numOf(it.opt("amount")) ?: 0.0) }
+            .sortedBy { it.from }
+    }
+
+    fun baseFor(settings: Map<String, String>, rates: Map<String, Double>, personId: Int, ym: YearMonth): Double {
+        val key = "%04d-%02d".format(ym.year, ym.monthValue)
+        return (ownBase(settings, personId) ?: rates.getValue("base")) + raises(settings, personId).filter { it.from <= key }.sumOf { it.amount }
+    }
+
+    /** Opción `finance` con la base o los aumentos de una persona cambiados (para guardarla en /api/settings). */
+    fun withPerson(settings: Map<String, String>, personId: Int, base: Double?, raises: List<Raise>): String {
+        val o = raw(settings)
+        val people = o.optJSONObject("people") ?: JSONObject().also { o.put("people", it) }
+        val p = people.optJSONObject(personId.toString()) ?: JSONObject()
+        if (base == null) p.remove("base") else p.put("base", base)
+        p.put("raises", JSONArray(raises.sortedBy { it.from }.map { JSONObject().put("from", it.from).put("amount", it.amount) }))
+        people.put(personId.toString(), p)
+        return o.toString()
+    }
+
+    fun withRates(settings: Map<String, String>, rates: Map<String, Double>?): String {
+        val o = raw(settings)
+        DEFAULTS.keys.forEach { o.remove(it) }
+        rates?.forEach { (k, v) -> o.put(k, v) }
+        return o.toString()
+    }
+
+    fun nextPayMonth(st: ShifterState, today: LocalDate = LocalDate.now()): YearMonth {
+        val ym = YearMonth.from(today)
+        val pd = st.payDay(ym)
+        return if (pd != null && pd.isBefore(today)) ym.plusMonths(1) else ym
+    }
+
+    private class Data(st: ShifterState, personId: Int) {
+        val shift = st.shifts.associateBy { it.id }
+        val asuetos = HashSet<String>()
+        val byDate = HashMap<String, MutableList<Assignment>>()
+        private val contract = HashMap<String, Boolean>()
+
+        init {
+            for (a in st.assignments) {
+                val s = shift[a.shiftId] ?: continue
+                if (s.group == "asueto") asuetos += a.date
+                if (a.personId == personId) byDate.getOrPut(a.date) { mutableListOf() } += a
+            }
+        }
+
+        fun group(a: Assignment) = shift.getValue(a.shiftId).group
+        fun isWork(a: Assignment) = shift.getValue(a.shiftId).let { !it.isOff && it.group !in MARKERS }
+        private fun groups(d: String) = byDate[d].orEmpty().map(::group).toSet()
+
+        fun inContract(ym: String) = contract.getOrPut(ym) { byDate.keys.any { it.startsWith(ym) && (groups(it) - setOf("asueto", "notrabajado")).isNotEmpty() } }
+
+        fun counted(d: String): Boolean {
+            val g = groups(d)
+            if (g.isEmpty() || "notrabajado" in g) return false
+            return (g - "asueto").isNotEmpty() || inContract(d.take(7))
+        }
+
+        fun days(ym: YearMonth) = (1..ym.lengthOfMonth()).map { ym.atDay(it).toString() }
+        fun attended(ym: YearMonth) = days(ym).count { d -> byDate[d].orEmpty().any(::isWork) }
+        fun work(ym: YearMonth) = days(ym).flatMap { d -> byDate[d].orEmpty().filter(::isWork).map { d to it } }
+
+        private fun minutes(t: String?): Int? = t?.split(":")?.takeIf { it.size >= 2 }?.let { p ->
+            val h = p[0].trim().toIntOrNull(); val m = p[1].trim().toIntOrNull()
+            if (h == null || m == null) null else h * 60 + m
+        }
+
+        fun asuetoHours(d: String, a: Assignment): Double {
+            val s = shift.getValue(a.shiftId)
+            val start = minutes(a.customStart ?: s.start) ?: return 0.0
+            var end = minutes(a.customEnd ?: s.end) ?: return 0.0
+            if (end <= start) end += 1440
+            val day = LocalDate.parse(d)
+            var total = 0
+            for (k in 0..1) if (day.plusDays(k.toLong()).toString() in asuetos) {
+                val lo = 1440 * k; val hi = 1440 * (k + 1)
+                total += maxOf(0, minOf(end, hi) - maxOf(start, lo))
+            }
+            return total / 60.0
+        }
+    }
+
+    fun compute(st: ShifterState, personId: Int, ym: YearMonth): FinanceResult {
+        val settings = st.settings
+        val cfg = rates(settings)
+        val data = Data(st, personId)
+        val lines = mutableListOf<FinanceLine>()
+        val notes = mutableListOf<String>()
+        fun line(label: String, detail: String, amount: Double, kind: String = "ingreso") { lines += FinanceLine(label, detail, r2(amount), kind) }
+        fun mName(m: Int) = MONTHS[m - 1]
+        fun s(n: Int) = if (n != 1) "s" else ""
+
+        val base = baseFor(settings, cfg, personId, ym)
+        val days = data.days(ym)
+        val counted = days.count(data::counted)
+        val sueldo: Double
+        if (counted == days.size) {
+            sueldo = r2(base)
+            line("Sueldo de ${mName(ym.monthValue)}", "mes completo · base ${fmt(base)}", sueldo)
+        } else {
+            sueldo = r2(base / days.size * counted)
+            line("Sueldo de ${mName(ym.monthValue)}", "$counted de ${days.size} días · base ${fmt(base)}", sueldo)
+            if (counted == 0) notes += "${mName(ym.monthValue).replaceFirstChar { it.uppercase() }} no tiene días en el calendario: se toma como fuera de contrato."
+        }
+
+        val retraso = cfg.getValue("retraso").toInt()
+        val eym = ym.minusMonths(retraso.toLong())
+        val hora = baseFor(settings, cfg, personId, eym) / eym.lengthOfMonth() / 8
+        var noches = 0; var tardes = 0; var horasAsueto = 0.0
+        for ((d, a) in data.work(eym)) {
+            when (data.group(a)) { "noche" -> noches++; "tarde" -> tardes++ }
+            horasAsueto += data.asuetoHours(d, a)
+        }
+        val horaTxt = String.format(Locale.US, "%.4f", hora)
+        val noct = r2(hora * (cfg.getValue("noche") * noches + cfg.getValue("tarde") * tardes))
+        line("Nocturnidad de ${mName(eym.monthValue)}", "$noches noche${s(noches)} y $tardes tarde${s(tardes)} · hora $horaTxt", noct)
+        val asueto = r2(hora * cfg.getValue("asueto") * horasAsueto)
+        if (horasAsueto != 0.0) line("Asueto de ${mName(eym.monthValue)}",
+            "${num(Math.round(horasAsueto * 100) / 100.0)} h × ${num(cfg.getValue("asueto"))} · hora $horaTxt", asueto)
+
+        val pym = ym.minusMonths(1)
+        val asist = data.attended(pym)
+        val alim = r2(asist * cfg.getValue("alim"))
+        val transp = r2(asist * cfg.getValue("transp"))
+        if (cfg.getValue("alim") != 0.0) line("Alimentación de ${mName(pym.monthValue)}", "$asist días × ${fmt(cfg.getValue("alim"))}", alim)
+        if (cfg.getValue("transp") != 0.0) line("Transporte de ${mName(pym.monthValue)}", "$asist días × ${fmt(cfg.getValue("transp"))}", transp)
+
+        if (ym.monthValue == 6 && cfg.getValue("prima") != 0.0) {
+            var d = LocalDate.of(ym.year - 1, 6, 1)
+            val end = LocalDate.of(ym.year, 6, 1)
+            var pdays = 0
+            while (d.isBefore(end)) { if (data.counted(d.toString())) pdays++; d = d.plusDays(1) }
+            if (pdays > 0) line("Prima", "$pdays días de junio a mayo × ${num(cfg.getValue("prima"))} %", r2(base * pdays / 365 * cfg.getValue("prima") / 100))
+        }
+
+        val gravado = r2(sueldo + noct + asueto)
+        val afp = r2(gravado * cfg.getValue("afp") / 100)
+        val tope = cfg.getValue("isss_tope")
+        val isssBase = if (tope > 0) minOf(gravado, tope) else gravado
+        val isss = r2(isssBase * cfg.getValue("isss") / 100)
+        val fondo = r2(sueldo * cfg.getValue("fondo") / 100)
+        if (afp != 0.0) line("AFP", "${num(cfg.getValue("afp"))} % de ${fmt(gravado)}", -afp, "descuento")
+        if (isss != 0.0) line("ISSS", "${num(cfg.getValue("isss"))} % de ${fmt(isssBase)}", -isss, "descuento")
+        if (fondo != 0.0) line("Fondo de protección", "${num(cfg.getValue("fondo"))} % de ${fmt(sueldo)}", -fondo, "descuento")
+
+        val ingresos = r2(lines.filter { !it.minus }.sumOf { it.amount })
+        val descuentos = r2(-lines.filter { it.minus }.sumOf { it.amount })
+        if (ym.monthValue == 12) notes += "No incluye el aguinaldo de diciembre, si lo pagan."
+        notes += "Estimado. La nocturnidad y el asueto llegan con $retraso meses de retraso; a veces se juntan dos meses o se atrasan uno más."
+        return FinanceResult(
+            ym = ym, payDate = st.payDay(ym), label = "${mName(ym.monthValue).replaceFirstChar { it.uppercase() }} ${ym.year}",
+            base = r2(base), lines = lines, ingresos = ingresos, descuentos = descuentos, net = r2(ingresos - descuentos), notes = notes,
+        )
+    }
+}

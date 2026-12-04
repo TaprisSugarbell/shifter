@@ -13,6 +13,7 @@ if os.path.exists(src):
 os.environ["SHIFTER_DB_PATH"] = tmp
 
 from app import app  # noqa: E402
+import plan_crypto  # noqa: E402
 
 c = app.test_client()
 db = sqlite3.connect(tmp)
@@ -21,13 +22,36 @@ db.row_factory = sqlite3.Row
 pid = db.execute("SELECT id FROM people ORDER BY id LIMIT 1").fetchone()["id"]
 db.execute("UPDATE people SET nick = 'APODO_SECRETO', emoji = '🦄' WHERE id = ?", (pid,))
 db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('telegram_bot_token', 'TOKEN_SECRETO')")
+db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('finance', ?)",
+           (json.dumps({"base": 500, "people": {str(pid): {"raises": [{"from": "2026-01", "amount": 10}]},
+                                                 "99999": {"base": 777}}}),))
 db.commit()
+
+
+def open_plan(raw):
+    """El archivo va cifrado: no se lee nada a simple vista, pero se descifra con la clave de la app."""
+    outer = json.loads(raw)
+    assert plan_crypto.is_encrypted(outer) and set(outer) == {"format", "enc", "nonce", "data", "tag"}, outer.keys()
+    return plan_crypto.decrypt(outer)
 
 r = c.get(f"/api/export/plan?person_id={pid}")
 assert r.status_code == 200, r.get_data(as_text=True)
 assert ".shifter" in r.headers["Content-Disposition"]
-text = r.get_data(as_text=True)
+raw = r.get_data(as_text=True)
+for visible in ("assignments", "Javier", "name"):
+    assert visible not in raw, f"se ve «{visible}» sin descifrar"
+text = open_plan(raw)
 plan = json.loads(text)
+fin = json.loads(plan["settings"]["finance"])
+assert fin["base"] == 500 and list(fin["people"]) == [str(pid)], "solo los aumentos de esa persona"
+# un archivo tocado no se abre
+bad = json.loads(raw)
+bad["data"] = bad["data"][:-8] + ("A" * 8 if not bad["data"].endswith("A" * 8) else "B" * 8)
+try:
+    plan_crypto.decrypt(bad)
+    raise AssertionError("abrió un plan alterado")
+except ValueError:
+    pass
 assert plan["format"] == "shifter-plan" and plan["person_id"] == pid
 for secret in ("APODO_SECRETO", "🦄", "TOKEN_SECRETO", "telegram"):
     assert secret not in text, secret
@@ -45,9 +69,10 @@ asueto = db.execute("SELECT id FROM shifts WHERE shift_group = 'asueto' ORDER BY
 other = db.execute("SELECT id FROM people WHERE id != ? ORDER BY id LIMIT 1", (pid,)).fetchone()["id"]
 db.execute("INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, '2027-05-01', ?, '')", (other, asueto))
 db.commit()
-plan = json.loads(c.get(f"/api/export/plan?person_id={pid}").get_data(as_text=True))
+plan = json.loads(open_plan(c.get(f"/api/export/plan?person_id={pid}").get_data(as_text=True)))
 team = {r["date"] for r in db.execute("SELECT DISTINCT date FROM assignments WHERE shift_id = ?", (asueto,))}
 got = {a["date"] for a in plan["assignments"] if a["shift_id"] == asueto}
 assert team == got and "2027-05-01" in got, (team - got)
+print("OK: el plan va cifrado y solo lleva los aumentos de su persona")
 print(f"OK: el plan lleva los {len(got)} asuetos del equipo")
 print(f"OK: plan .shifter solo con lo de la persona ({len(plan['assignments'])} días, {len(plan['swaps'])} cambios, {len(text) // 1024} KB)")

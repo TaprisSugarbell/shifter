@@ -37,7 +37,8 @@ class PlanFileTest {
         assertEquals("Angela", offer.name)
         assertEquals(1, offer.days)
         assertEquals(1, offer.swaps) // el cambio de Javier consigo mismo no va
-        val plan = ShifterState.parse(JSONObject(text))
+        assertTrue("va cifrado", PlanCrypto.isEncrypted(JSONObject(text)))
+        val plan = ShifterState.parse(JSONObject(PlanFile.plain(text)))
         assertEquals(listOf(2), plan.people.map { it.id })
         assertTrue(plan.people.single().isPrimary)
         assertEquals("Javier", plan.swaps.single().otherName) // la otra persona del cambio, solo el nombre
@@ -54,7 +55,7 @@ class PlanFileTest {
     @Test fun exportCarriesTeamAsuetos() {
         // el 25/12 solo lo tiene Javier, pero el asueto es de todos: va en el plan de Angela
         val st = ShifterState.parse(withAsueto)
-        val plan = ShifterState.parse(JSONObject(PlanFile.export(withAsueto, st, 2)))
+        val plan = ShifterState.parse(JSONObject(PlanFile.plain(PlanFile.export(withAsueto, st, 2))))
         assertEquals(listOf("2026-12-25"), plan.assignments.filter { plan.shift(it.shiftId)?.group == "asueto" }.map { it.date })
     }
 
@@ -86,6 +87,22 @@ class PlanFileTest {
         assertEquals(480, st2.balanceUpTo(pid).total)
         assertTrue(PlanFile.isPristine(ShifterState.parse(PlanFile.emptyBase())))
         assertFalse(PlanFile.isPristine(st2))
+    }
+
+    @Test fun planCarriesOnlyThatPersonsSalaryAndKeepsItWhenAdded() {
+        val fin = Finance.withPerson(mapOf(), 2, null, listOf(Raise("2026-12", 40.0)))
+            .let { Finance.withPerson(mapOf("finance" to it), 1, 900.0, emptyList()) }
+            .let { Finance.withRates(mapOf("finance" to it), mapOf("afp" to 7.5)) }
+        val src = JSONObject(base).apply { getJSONObject("settings").put("finance", fin).put("finance_enabled", "1") }.toString()
+        val plan = PlanFile.export(src, ShifterState.parse(src), 2)
+        val inner = ShifterState.parse(JSONObject(PlanFile.plain(plan)))
+        assertEquals(listOf(Raise("2026-12", 40.0)), Finance.raises(inner.settings, 2))
+        assertEquals(null, Finance.ownBase(inner.settings, 1)) // la base de Javier no viaja en el plan de Angela
+        val (text, pid) = PlanFile.addPlan(PlanFile.emptyBase(), plan)
+        val st = ShifterState.parse(text)
+        assertEquals(listOf(Raise("2026-12", 40.0)), Finance.raises(st.settings, pid))
+        assertEquals(7.5, Finance.rates(st.settings).getValue("afp"), 0.0)
+        assertEquals("1", st.settings["finance_enabled"])
     }
 
     @Test fun rejectsOtherFiles() {

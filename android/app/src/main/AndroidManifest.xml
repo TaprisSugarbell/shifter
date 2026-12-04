@@ -29,6 +29,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <!-- Tocar un plan .shifter (WhatsApp, Archivos, correo…) o compartirlo con la app. La app comprueba que
                  sea un plan de Shifter antes de ofrecer abrirlo. -->
             <intent-filter>
@@ -48,6 +49,14 @@
                 <data android:mimeType="application/x-shifter" />
             </intent-filter>
         </activity>
+        <!-- Atajo «Añadir widget»: pide al launcher que lo ponga en la pantalla de inicio -->
+        <activity
+            android:name=".PinWidgetActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver android:name=".WidgetPinnedReceiver" android:exported="false" />
         <!-- Widget "Semana": la semana actual de un perfil -->
         <activity
             android:name=".WidgetConfigActivity"

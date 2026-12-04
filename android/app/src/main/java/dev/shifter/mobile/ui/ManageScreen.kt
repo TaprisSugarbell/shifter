@@ -1,5 +1,8 @@
 package dev.shifter.mobile.ui
 
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -127,6 +130,23 @@ private fun PeopleSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
                 shape = RoundedCornerShape(50), modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             Button(onClick = { editing = -1 }, enabled = ui.canEdit) { Text("+ Añadir") }
+        }
+        // orden de los fijados (salen primero en el selector de persona): ▲▼ como arrastrar en la web
+        val pinned = data.people.filter { it.pinned }.sortedWith(compareBy({ it.pinOrder }, { it.display.lowercase() }))
+        if (pinned.size > 1 && query.isBlank()) {
+            Text("ORDEN DE LOS FIJADOS", Modifier.padding(top = 12.dp, bottom = 4.dp), style = captionStyle, color = MaterialTheme.colorScheme.primary)
+            pinned.forEachIndexed { i, p ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("${i + 1}", Modifier.width(22.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Avatar(p, 26)
+                    Spacer(Modifier.width(10.dp))
+                    Text(p.display, Modifier.weight(1f))
+                    fun move(to: Int) = vm.reorderPinned(pinned.map { it.id }.toMutableList().apply { add(to, removeAt(i)) })
+                    IconButton(onClick = { move(i - 1) }, enabled = ui.canEdit && i > 0) { Text("▲") }
+                    IconButton(onClick = { move(i + 1) }, enabled = ui.canEdit && i < pinned.size - 1) { Text("▼") }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
         }
         val q = query.trim().lowercase()
         data.people.sortedWith(compareBy({ !it.pinned }, { it.pinOrder }, { it.display.lowercase() }))
@@ -369,10 +389,19 @@ private fun OptionsSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
         OptionSwitch(values, "mt_ask", "Preguntar siempre al interpretar un MT")
         OptionSwitch(values, "swap_overlay_letters", "Mostrar letra tentativa en cambios pendientes")
         OptionSwitch(values, "swap_highlight_cells", "Resaltar días con cambio pendiente")
-        SectionTitle("Reloj UTC (pestaña Equipo)")
-        OptionSwitch(values, "utc_clock", "Mostrar reloj UTC y el mío")
+        SectionTitle("Reloj (pestaña Equipo)")
+        val clocks = listOf("0" to "Ninguno", "1" to "UTC", "2" to "Mío")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            clocks.forEachIndexed { i, (k, l) ->
+                val cur = values["utc_clock"].orEmpty().let { if (it in setOf("1", "2")) it else "0" }
+                SegmentedButton(selected = cur == k, onClick = { values["utc_clock"] = k },
+                    shape = SegmentedButtonDefaults.itemShape(i, clocks.size)) { Text(l) }
+            }
+        }
+        Text("UTC: hora UTC+0, en rojo de 01:00–04:00 y 06:00–10:00. Mío: UTC−6 más los minutos de abajo.",
+            Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(values["utc_offset"].orEmpty(), { v -> values["utc_offset"] = v.filter { it.isDigit() || it == '-' }.take(4) },
-            label = { Text("Minutos que va adelantado mi UTC") }, singleLine = true,
+            label = { Text("Minutos que va adelantado el mío") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
         SectionTitle("Exportación")
         OptionSwitch(values, "export_tasks", "Incluir asignaciones al exportar")

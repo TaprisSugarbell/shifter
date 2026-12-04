@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vista previa del widget como imagen: la usan los launchers que no leen previewLayout (Xiaomi HyperOS/MIUI) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="280dp" android:height="80dp" android:viewportWidth="280" android:viewportHeight="80">
+    <path android:fillColor="#E61D2026" android:pathData="M18,0 H262 A18,18 0 0 1 280,18 V62 A18,18 0 0 1 262,80 H18 A18,18 0 0 1 0,62 V18 A18,18 0 0 1 18,0 Z"/>
+    <path android:fillColor="#efab6b" android:pathData="M14.0,24 H36.3 A6,6 0 0 1 42.3,30 V66 A6,6 0 0 1 36.3,72 H14.0 A6,6 0 0 1 8.0,66 V30 A6,6 0 0 1 14.0,24 Z"/>
+    <path android:fillColor="#5A606A" android:pathData="M16.6,8 H33.7 V16 H16.6 Z"/>
+    <path android:fillColor="#184677" android:pathData="M52.3,24 H74.6 A6,6 0 0 1 80.6,30 V66 A6,6 0 0 1 74.6,72 H52.3 A6,6 0 0 1 46.3,66 V30 A6,6 0 0 1 52.3,24 Z"/>
+    <path android:fillColor="#5A606A" android:pathData="M54.9,8 H72.0 V16 H54.9 Z"/>
+    <path android:fillColor="#a0649c" android:pathData="M90.6,24 H112.9 A6,6 0 0 1 118.9,30 V66 A6,6 0 0 1 112.9,72 H90.6 A6,6 0 0 1 84.6,66 V30 A6,6 0 0 1 90.6,24 Z"/>
+    <path android:fillColor="#5A606A" android:pathData="M93.1,8 H110.3 V16 H93.1 Z"/>
+    <path android:fillColor="#a0649c" android:pathData="M128.9,24 H151.1 A6,6 0 0 1 157.1,30 V66 A6,6 0 0 1 151.1,72 H128.9 A6,6 0 0 1 122.9,66 V30 A6,6 0 0 1 128.9,24 Z"/>
+    <path android:fillColor="#4DA3FF" android:pathData="M131.4,8 H148.6 V16 H131.4 Z"/>
+    <path android:fillColor="#67ad85" android:pathData="M167.1,24 H189.4 A6,6 0 0 1 195.4,30 V66 A6,6 0 0 1 189.4,72 H167.1 A6,6 0 0 1 161.1,66 V30 A6,6 0 0 1 167.1,24 Z"/>
+    <path android:fillColor="#5A606A" android:pathData="M169.7,8 H186.9 V16 H169.7 Z"/>
+    <path android:fillColor="#efab6b" android:pathData="M205.4,24 H227.7 A6,6 0 0 1 233.7,30 V66 A6,6 0 0 1 227.7,72 H205.4 A6,6 0 0 1 199.4,66 V30 A6,6 0 0 1 205.4,24 Z"/>
+    <path android:fillColor="#5A606A" android:pathData="M208.0,8 H225.1 V16 H208.0 Z"/>
+    <path android:fillColor="#184677" android:pathData="M243.7,24 H266.0 A6,6 0 0 1 272.0,30 V66 A6,6 0 0 1 266.0,72 H243.7 A6,6 0 0 1 237.7,66 V30 A6,6 0 0 1 243.7,24 Z"/>
+    <path android:fillColor="#5A606A" android:pathData="M246.3,8 H263.4 V16 H246.3 Z"/>
+</vector>

@@ -53,8 +53,14 @@ class Engine(state: ShifterState) {
     private val asg = state.assignments.toMutableList()
     private val settings = state.settings.toMutableMap()
     private val manual = state.manualChanges.toMutableSet()
+    private val swaps = state.swaps.map { JSONObject(it.raw) }.toMutableList()
+    private val balance = state.balance.toMutableList()
     private val base = state
-    private var nextId = minOf(-1, (state.assignments.map { it.id } + state.people.map { it.id } + state.shifts.map { it.id }).minOrNull() ?: 0) - 1
+    private var nextId = minOf(
+        -1,
+        (state.assignments.map { it.id } + state.people.map { it.id } + state.shifts.map { it.id } +
+            state.swaps.map { it.id } + state.balance.map { it.id }).minOrNull() ?: 0,
+    ) - 1
 
     private fun newId() = nextId--
     private fun shift(id: Int) = shifts.firstOrNull { it.id == id }
@@ -71,6 +77,7 @@ class Engine(state: ShifterState) {
     fun result(): ShifterState = base.copy(
         shifts = shifts.toList(), people = people.toList(), assignments = asg.toList(),
         settings = settings.toMap(), manualChanges = manual.toSet(),
+        swaps = swaps.map(ShifterState::swapFrom), balance = balance.toList(),
     )
 
     // --- reglas compartidas ---
@@ -189,6 +196,26 @@ class Engine(state: ShifterState) {
             }
             parts.getOrNull(1) == "shifts" && id != null && method == "DELETE" ->
                 throw RuleError("Los turnos no se pueden borrar: solo se puede cambiar su nombre")
+            // cambios propios y saldo también sin conexión (la PC los vuelve a aplicar al sincronizar)
+            path == "/api/swaps" && method == "POST" -> if (body.optBoolean("no_receiver")) createOwnAdjust(body) else createReceiverSwap(body)
+            parts.getOrNull(1) == "swaps" && id != null && parts.getOrNull(3) == "approve" -> {
+                val sw = swaps.firstOrNull { it.optInt("id") == id && it.optString("status") == "pendiente" }
+                    ?: throw RuleError("Cambio no encontrado o ya procesado")
+                if (sw.optInt("person_a") == sw.optInt("person_b")) throw RuleError("Este cambio no tiene receptor y no se aprueba manualmente")
+                applySwapExchange(sw, exception = body.optBoolean("exception") || body.optInt("exception") == 1, lenient = false)
+            }
+            parts.getOrNull(1) == "swaps" && id != null && method == "DELETE" -> deleteSwap(id)
+            parts.getOrNull(1) == "swaps" && id != null && parts.getOrNull(3) == "reject" -> {
+                val sw = swaps.firstOrNull { it.optInt("id") == id && it.optString("status") == "pendiente" }
+                    ?: throw RuleError("Cambio no encontrado o ya procesado")
+                sw.put("status", "rechazado")
+            }
+            path == "/api/balance" && method == "POST" -> createBalance(body)
+            parts.getOrNull(1) == "balance" && id != null && method == "DELETE" -> {
+                val b = balance.firstOrNull { it.id == id } ?: throw RuleError("Anotación no encontrada")
+                if (b.swapId != null) throw RuleError("Esta anotación viene de un cambio: borra el cambio en Cambios")
+                balance.remove(b)
+            }
             else -> throw RuleError("Esta acción necesita conexión con la PC")
         }
     }
@@ -372,6 +399,274 @@ class Engine(state: ShifterState) {
         }
     }
 
+    // --- cambios propios («Solo yo») y saldo: lo mismo que create_swap / delete_swap / balance de routes.py ---
+
+    private val markers = setOf("asueto", "incapacidad", "permiso")
+
+    /** Minutos de trabajo de un turno con su horario normal (0 si es libre, descanso, asueto, NT…). */
+    private fun workMinutes(shiftId: Int): Int {
+        val s = shift(shiftId) ?: return 0
+        if (s.isOff || s.group in markers || s.group == "notrabajado") return 0
+        return durationMinutes(s.start, s.end)
+    }
+
+    private fun shiftItem(date: String, s: Shift) = JSONObject()
+        .put("date", date).put("shift_id", s.id).put("shift_group", s.group).put("name", s.name)
+        .put("abbr", s.abbr).put("color", "#%06x".format(s.color and 0xFFFFFF))
+
+    private fun JSONArray?.list(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+    private fun createOwnAdjust(b: JSONObject) {
+        if (!b.optBoolean("no_receiver")) throw RuleError("Los cambios con otra persona necesitan la PC")
+        val pid = b.optInt("person_a").takeIf { it != 0 } ?: throw RuleError("Datos incompletos para el cambio")
+        var reason = b.optString("reason").trim().take(300)
+        val entries = b.optJSONArray("entries").list().filter { it.optString("date").isNotEmpty() && it.optInt("shift_id") != 0 }
+        if (entries.isEmpty()) throw RuleError("Datos incompletos para el cambio")
+        val rows = entries.map { e ->
+            val s = shift(e.optInt("shift_id")) ?: throw RuleError("Turno no encontrado")
+            if (s.group in markers || s.group == "notrabajado") throw RuleError("No se puede usar ${s.name} en la excepción")
+            e.optString("date") to s
+        }
+        val dates = rows.map { it.first }
+        val isPast = dates.any { it < LocalDate.now().toString() }
+        if (isPast && !b.optBoolean("allow_past")) throw RuleError("No se pueden usar días pasados")
+        if (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(dates.min()), LocalDate.parse(dates.max())) > 7) {
+            throw RuleError("Los turnos del cambio deben estar dentro de 7 días")
+        }
+
+        val prev = mutableListOf<JSONObject>()
+        fun capture(day: String) = on(pid, day).filter { groupOf(it) !in markers }.forEach { a ->
+            val s = shift(a.shiftId) ?: return@forEach
+            val mins = if (s.isOff || s.group == "notrabajado") 0 else durationMinutes(a.customStart ?: s.start, a.customEnd ?: s.end)
+            prev += shiftItem(day, s).put("minutes", mins) // horas reales (respeta un horario escrito a mano)
+        }
+        val targets = mutableListOf<JSONObject>()
+        val newIds = mutableListOf<Int>()
+        val affected = dates.toSet()
+        for ((day, s) in rows) {
+            capture(day)
+            asg.removeAll { it.personId == pid && it.date == day && groupOf(it) !in markers }
+            newIds += insert(pid, day, s.id, if (s.group == "tarde") "REL" else "").id
+            targets += shiftItem(day, s)
+        }
+        for ((day, s) in rows) {
+            if (s.group != "noche") continue
+            val nxt = next(day)
+            if (nxt in affected) continue
+            capture(nxt)
+            val did = descansoId()
+            asg.removeAll { it.personId == pid && it.date == nxt && groupOf(it) !in markers }
+            newIds += insert(pid, nxt, did).id
+            targets += shiftItem(nxt, shift(did)!!)
+        }
+
+        // ajustes propios anteriores sobre estos días: se funden en este (el saldo no cuenta dos veces)
+        val newDates = targets.map { it.optString("date") }.toMutableSet()
+        val reasons = mutableListOf<String>()
+        for (old in swaps.filter { it.optInt("person_a") == pid && it.optInt("person_b") == pid }.sortedBy { it.optInt("id") }) {
+            val oT = old.optJSONArray("targets").list()
+            val oP = old.optJSONArray("prev").list()
+            val oDates = (oT + oP).map { it.optString("date") }.filter { it.isNotEmpty() }.toSet()
+            if ((oDates intersect newDates).isEmpty()) continue
+            prev.removeAll { it.optString("date") in oDates }
+            prev += oP
+            val before = newDates.toSet()
+            targets += oT.filter { it.optString("date") !in before }
+            old.optJSONArray("ids_a").let { a -> if (a != null) for (i in 0 until a.length()) newIds += a.optInt(i) }
+            newDates += oDates
+            old.optString("reason").takeIf { it.isNotEmpty() }?.let { reasons += it }
+            swaps.remove(old)
+            balance.removeAll { it.swapId == old.optInt("id") }
+        }
+        if (reasons.isNotEmpty()) reason = (reasons + listOfNotNull(reason.ifEmpty { null })).joinToString("; ").take(300)
+
+        // otros cambios de esta persona que tocan estos días se anulan (como en la PC)
+        val myDates = dates.toSet()
+        swaps.filter { (it.optInt("person_a") == pid || it.optInt("person_b") == pid) }.filter { sw ->
+            val d = sw.optJSONObject("details")
+            val ds = (d?.optJSONArray("a").list() + d?.optJSONArray("b").list() + sw.optJSONArray("targets").list()).map { it.optString("date") }
+            ds.any { it in myDates }
+        }.forEach { sw -> swaps.remove(sw); balance.removeAll { it.swapId == sw.optInt("id") } }
+
+        val minutes = targets.sumOf { workMinutes(it.optInt("shift_id")) } -
+            prev.sumOf { if (it.has("minutes")) it.optInt("minutes") else workMinutes(it.optInt("shift_id")) }
+        val swapId = newId()
+        val note = (if (isPast) "Registro: cambio ocurrido en el pasado · " else "") + "Ajuste propio (sin otra persona)"
+        val name = people.firstOrNull { it.id == pid }?.name.orEmpty()
+        swaps += JSONObject()
+            .put("id", swapId).put("person_a", pid).put("person_b", pid)
+            .put("ids_a", JSONArray(newIds)).put("ids_b", JSONArray())
+            .put("status", "aprobado").put("exception", 1).put("note", note).put("option", "")
+            .put("created_at", java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
+            .put("targets", JSONArray(targets)).put("prev", JSONArray(prev))
+            .put("reason", reason).put("minutes", minutes).put("name_a", name).put("name_b", name)
+            .put("details", JSONObject().put("a", JSONArray()).put("b", JSONArray()))
+        if (minutes != 0) {
+            fun short(d: String) = "${d.substring(8).toInt()}/${d.substring(5, 7).toInt()}"
+            val before = prev.groupBy({ it.optString("date") }, { it.optString("abbr").ifEmpty { "?" } })
+            val detail = targets.sortedBy { it.optString("date") }.joinToString(" · ") { t ->
+                "${short(t.optString("date"))} ${before[t.optString("date")]?.joinToString("/") ?: "—"}→${t.optString("abbr").ifEmpty { "?" }}"
+            }
+            balance += BalanceEntry(newId(), pid, dates.min(), minutes, if (reason.isNotEmpty()) "$reason ($detail)" else detail, swapId)
+        }
+    }
+
+    // --- cambios con otra persona (create_swap / apply_swap_exchange de routes.py) ---
+
+    private fun exchange() = Exchange(asg.toList(), ::shift, people.associate { it.id to it.name })
+    private fun ints(o: JSONObject?, k: String): List<Int> = o?.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optInt(it) } }.orEmpty()
+    private fun itemJson(r: XRow) = JSONObject()
+        .put("id", r.id).put("date", r.date).put("shift_id", r.shiftId).put("shift_name", r.name).put("abbr", r.abbr)
+        .put("color", "#%06x".format(r.color and 0xFFFFFF)).put("shift_group", r.group).put("is_off", if (r.isOff) 1 else 0)
+
+    private fun createReceiverSwap(b: JSONObject) {
+        val pa = b.optInt("person_a"); val pb = b.optInt("person_b")
+        val idsA = ints(b, "ids_a"); val idsB = ints(b, "ids_b")
+        val allowPast = b.optBoolean("allow_past"); val force = b.optBoolean("force")
+        val option = if (b.has("option") && !b.isNull("option")) b.optString("option") else null
+        if (pa == 0 || pb == 0 || pa == pb || idsA.isEmpty() || idsB.isEmpty()) throw RuleError("Datos incompletos para el cambio")
+        if ((idsA.size > 2 || idsB.size > 2) && !force) throw RuleError("Máximo 2 turnos por lado")
+        val x = exchange()
+        val (rowsA, errA) = x.fetch(idsA, pa); if (errA != null) throw RuleError(errA)
+        val (rowsB, errB) = x.fetch(idsB, pb); if (errB != null) throw RuleError(errB)
+        val all = rowsA!! + rowsB!!
+        val isPast = all.any { it.date < LocalDate.now().toString() }
+        if (isPast && !allowPast) throw RuleError("No se pueden usar días pasados")
+        if (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(all.minOf { it.date }), LocalDate.parse(all.maxOf { it.date })) > 7) {
+            throw RuleError("Los turnos del cambio deben estar dentro de 7 días")
+        }
+        if ((rowsA.sumOf { it.minutes } > 16 * 60 || rowsB.sumOf { it.minutes } > 16 * 60) && !force) throw RuleError("Máximo 16h de turnos por lado")
+        val v = x.validate(pa, pb, rowsA, rowsB, option, lenient = allowPast || force)
+        if (!v.ok) throw RuleError(v.error!!)
+        val chosen = v.resolved ?: v.candidates[0]
+        val monthKey = YearMonth.now().toString()
+        val count = swaps.count {
+            it.optInt("person_a") == pa && it.optInt("person_a") != it.optInt("person_b") &&
+                it.optString("status") in setOf("pendiente", "aprobado") && it.optString("created_at").take(7) == monthKey &&
+                !it.optString("note").startsWith("Registro: cambio ocurrido en el pasado")
+        }
+        var exception = if (count >= 2 || force) 1 else 0
+        var note = chosen.note.orEmpty()
+        if (isPast) { note = "Registro: cambio ocurrido en el pasado" + if (note.isNotEmpty()) " · $note" else ""; exception = 0 }
+        val sw = JSONObject()
+            .put("id", newId()).put("person_a", pa).put("person_b", pb)
+            .put("ids_a", JSONArray(chosen.idsA)).put("ids_b", JSONArray(chosen.idsB))
+            .put("status", "pendiente").put("exception", exception).put("note", note).put("option", chosen.option.orEmpty())
+            .put("created_at", java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
+            .put("targets", JSONArray()).put("prev", JSONArray())
+            .put("reason", b.optString("reason").trim().take(300)).put("minutes", 0)
+            .put("name_a", people.firstOrNull { it.id == pa }?.name.orEmpty()).put("name_b", people.firstOrNull { it.id == pb }?.name.orEmpty())
+            .put("details", JSONObject()
+                .put("a", JSONArray(rowsA.filter { it.id in chosen.idsA }.sortedBy { it.date }.map(::itemJson)))
+                .put("b", JSONArray(rowsB.filter { it.id in chosen.idsB }.sortedBy { it.date }.map(::itemJson))))
+        swaps += sw
+        if (isPast) applySwapExchange(sw, exception = false, lenient = true) // registro de un cambio que ya ocurrió
+    }
+
+    /** apply_swap_exchange: intercambia las asignaciones, deriva Descanso/Libre y aprueba. */
+    private fun applySwapExchange(sw: JSONObject, exception: Boolean, lenient: Boolean) {
+        val pa = sw.optInt("person_a"); val pb = sw.optInt("person_b")
+        val idsA = ints(sw, "ids_a"); val idsB = ints(sw, "ids_b")
+        val x = exchange()
+        val (rowsA, errA) = x.fetch(idsA, pa); if (errA != null) throw RuleError(errA)
+        val (rowsB, errB) = x.fetch(idsB, pb); if (errB != null) throw RuleError(errB)
+        val v = x.validate(pa, pb, rowsA!!, rowsB!!, null, lenient)
+        if (!v.ok) throw RuleError("El cambio ya no es válido: ${v.error}")
+        val chosen = v.resolved ?: v.candidates[0]
+        if (chosen.idsA.toSet() != idsA.toSet() || chosen.idsB.toSet() != idsB.toSet()) throw RuleError("El cambio ya no es válido: la resolución no coincide")
+        asg.replaceAll { a -> when (a.id) { in idsA -> a.copy(personId = pb); in idsB -> a.copy(personId = pa); else -> a } }
+        val libre = firstShift("libre")?.id
+        val offIds = shifts.filter { it.group in setOf("libre", "descanso") }.map { it.id }.toSet()
+        val receiveA = rowsB.map { it.date }.toSet(); val receiveB = rowsA.map { it.date }.toSet()
+        receiveA.forEach { d -> asg.removeAll { it.personId == pa && it.date == d && it.shiftId in offIds } }
+        receiveB.forEach { d -> asg.removeAll { it.personId == pb && it.date == d && it.shiftId in offIds } }
+        fun hasWork(pid: Int, day: String) = on(pid, day).any { !offOf(it) && groupOf(it) !in setOf("asueto", "incapacidad") }
+        fun giverFix(pid: Int, rows: List<XRow>, receive: Set<String>) {
+            if (libre == null) return
+            for (r in rows) {
+                if (r.date !in receive && !hasWork(pid, r.date)) insert(pid, r.date, libre)
+                if (r.group == "noche") {
+                    val nx = next(r.date)
+                    if (hasWork(pid, nx)) asg.removeAll { it.personId == pid && it.date == nx && groupOf(it) == "descanso" }
+                    else asg.replaceAll { if (it.personId == pid && it.date == nx && groupOf(it) == "descanso") it.copy(shiftId = libre) else it }
+                }
+            }
+        }
+        giverFix(pa, rowsA, receiveA)
+        giverFix(pb, rowsB, receiveB)
+        val did = descansoId()
+        fun receiverFix(pid: Int, rows: List<XRow>) = rows.filter { it.group == "noche" }.forEach { r ->
+            val nx = next(r.date)
+            asg.replaceAll { if (it.personId == pid && it.date == nx && groupOf(it) == "libre") it.copy(shiftId = did) else it }
+            ensureDescanso(pid, nx, did)
+        }
+        receiverFix(pb, rowsA)
+        receiverFix(pa, rowsB)
+        sw.put("status", "aprobado")
+        if (exception) sw.put("exception", 1)
+    }
+
+    private fun deleteSwap(id: Int) {
+        val sw = swaps.firstOrNull { it.optInt("id") == id } ?: return
+        val a = sw.optInt("person_a"); val b = sw.optInt("person_b")
+        if (a == b) undoOwnAdjust(sw) else if (sw.optString("status") == "aprobado") undoReceiverSwap(sw)
+        swaps.remove(sw)
+        balance.removeAll { it.swapId == id }
+    }
+
+    /** Los días del ajuste vuelven a lo de antes, salvo los que se cambiaron a mano después. */
+    private fun undoOwnAdjust(sw: JSONObject) {
+        val pid = sw.optInt("person_a")
+        val targets = sw.optJSONArray("targets").list()
+        val prev = sw.optJSONArray("prev").list()
+        for (day in targets.map { it.optString("date") }.filter { it.isNotEmpty() }.toSet()) {
+            val now = on(pid, day).filter { groupOf(it) !in markers }.map { it.shiftId }.toSet()
+            if (now != targets.filter { it.optString("date") == day }.map { it.optInt("shift_id") }.toSet()) continue
+            asg.removeAll { it.personId == pid && it.date == day && groupOf(it) !in markers }
+            prev.filter { it.optString("date") == day }.forEach { p ->
+                val s = shift(p.optInt("shift_id")) ?: return@forEach
+                insert(pid, day, s.id, if (s.group == "tarde") "REL" else "")
+            }
+        }
+    }
+
+    /** undo_swap_changes de la PC: los turnos vuelven a sus dueños y se re-derivan Descanso/Libre. */
+    private fun undoReceiverSwap(sw: JSONObject) {
+        val pa = sw.optInt("person_a"); val pb = sw.optInt("person_b")
+        fun ids(k: String) = sw.optJSONArray(k).let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.optInt(it) } }
+        val idsA = ids("ids_a"); val idsB = ids("ids_b")
+        val libre = firstShift("libre")?.id
+        val did = descansoId()
+        fun hasWork(pid: Int, day: String) = on(pid, day).any { !offOf(it) && groupOf(it) !in setOf("asueto", "incapacidad") }
+        val rows = asg.filter { it.id in idsA || it.id in idsB }
+        for (r in rows) {
+            val owner = if (r.id in idsA) pa else pb
+            asg[asg.indexOf(r)] = r.copy(personId = owner)
+        }
+        for (r in asg.filter { it.id in idsA || it.id in idsB }) {
+            if (libre != null && hasWork(r.personId, r.date)) asg.removeAll { it.personId == r.personId && it.date == r.date && groupOf(it) == "libre" }
+        }
+        for (r in asg.filter { it.id in idsA || it.id in idsB }) {
+            if (groupOf(r) != "noche") continue
+            val owner = r.personId
+            val receiver = if (owner == pa) pb else pa
+            val nxt = next(r.date)
+            ensureDescanso(owner, nxt, did)
+            val off = on(receiver, nxt).firstOrNull { groupOf(it) == "descanso" } ?: continue
+            if (libre != null && !hasWork(receiver, nxt)) asg[asg.indexOf(off)] = off.copy(shiftId = libre) else asg.remove(off)
+        }
+    }
+
+    private fun createBalance(b: JSONObject) {
+        val pid = b.optInt("person_id")
+        val day = b.optString("date")
+        val minutes = b.optDouble("minutes", 0.0).let { if (it.isNaN()) 0 else Math.round(it).toInt() }
+        val reason = b.optString("reason").trim().take(300)
+        if (pid == 0 || !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(day) || minutes == 0) throw RuleError("Indica persona, fecha y horas (distintas de 0)")
+        if (people.none { it.id == pid }) throw RuleError("Persona no encontrada")
+        balance += BalanceEntry(newId(), pid, day, minutes, reason, null)
+    }
+
     private fun inMonth(date: String, ym: YearMonth) = date.startsWith(ym.toString())
 
     private fun clearMonth(pid: Int, ym: YearMonth) =
@@ -447,7 +742,7 @@ class Engine(state: ShifterState) {
         val ALLOWED_SETTINGS = setOf(
             "theme", "first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "weekly_hours_target",
             "weekend_border_color", "weekend_letter_color", "pay_day", "meeting_day", "export_tasks", "show_adjacent_days",
-            "mt_ask", "swap_overlay_letters", "swap_highlight_cells", "utc_clock", "utc_offset",
+            "mt_ask", "swap_overlay_letters", "swap_highlight_cells", "utc_clock", "utc_offset", "stats_v2", "finance_enabled", "finance",
         )
 
         /** Aplica una op y calcula qué toca (para que la PC decida quién cambió algo más tarde). */

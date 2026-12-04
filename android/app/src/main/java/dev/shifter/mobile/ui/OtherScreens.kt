@@ -57,6 +57,8 @@ import dev.shifter.mobile.Conn
 import dev.shifter.mobile.balanceUpTo
 import dev.shifter.mobile.fmtSaldo
 import dev.shifter.mobile.saldoPhrase
+import dev.shifter.mobile.ShifterState
+import dev.shifter.mobile.ownAdjustDelta
 import dev.shifter.mobile.MainViewModel
 import dev.shifter.mobile.Swap
 import dev.shifter.mobile.SwapItem
@@ -71,7 +73,7 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
     val date = LocalDate.parse(dateText)
     LaunchedEffect(date) { vm.showMonth(YearMonth.from(date)) }
 
-    PullToRefreshBox(isRefreshing = false, onRefresh = vm::refresh) {
+    RefreshBox(vm) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -92,7 +94,9 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
             Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 SyncPill(ui, Modifier.weight(1f))
                 // desactivado por defecto: se activa en Más → Opciones de la web → Reloj UTC
-                ui.data?.takeIf { it.setting("utc_clock") == "1" }?.let { UtcClock(it.setting("utc_offset", "5").toIntOrNull() ?: 0) }
+                ui.data?.takeIf { it.setting("utc_clock") in setOf("1", "2") }?.let {
+                    UtcClock(it.setting("utc_clock") == "2", it.setting("utc_offset", "5").toIntOrNull() ?: 0)
+                }
             }
             val data = ui.data
             Surface(
@@ -114,9 +118,12 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
     }
 }
 
-/** Reloj UTC real y «mío» con [aheadMin] minutos de adelanto. Rojo entre 01:00–04:00 y 06:00–10:00 UTC. */
+/**
+ * Un solo reloj: UTC+0 (rojo entre 01:00–04:00 y 06:00–10:00) o, si [mine], el mío = UTC−6 h + [aheadMin]
+ * minutos, siempre en color normal.
+ */
 @Composable
-private fun UtcClock(aheadMin: Int, modifier: Modifier = Modifier) {
+private fun UtcClock(mine: Boolean, aheadMin: Int, modifier: Modifier = Modifier) {
     var now by remember { mutableStateOf(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -124,10 +131,10 @@ private fun UtcClock(aheadMin: Int, modifier: Modifier = Modifier) {
             kotlinx.coroutines.delay(1000)
         }
     }
-    val red = now.hour in 1..3 || now.hour in 6..9
-    val mine = now.plusMinutes(aheadMin.toLong())
+    val red = !mine && (now.hour in 1..3 || now.hour in 6..9)
+    val t = if (mine) now.plusMinutes(aheadMin.toLong() - 360) else now
     Text(
-        "UTC %02d:%02d:%02d\nMío %02d:%02d:%02d".format(now.hour, now.minute, now.second, mine.hour, mine.minute, mine.second),
+        "%s %02d:%02d:%02d".format(if (mine) "Mío" else "UTC", t.hour, t.minute, t.second),
         modifier.clip(RoundedCornerShape(8.dp)).background((if (red) LocalPalette.current.danger else MaterialTheme.colorScheme.surfaceVariant).copy(alpha = 0.25f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         color = if (red) LocalPalette.current.danger else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -171,7 +178,7 @@ private fun PendingCard(data: dev.shifter.mobile.ShifterState, month: YearMonth,
 fun SwapsScreen(ui: UiState, vm: MainViewModel) {
     val data = ui.data
     val swaps = data?.swaps.orEmpty().sortedWith(compareBy({ !it.pending }, { -it.id }))
-    PullToRefreshBox(isRefreshing = false, onRefresh = vm::refresh) {
+    RefreshBox(vm) {
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -256,13 +263,13 @@ private fun SwapCard(sw: Swap, ui: UiState, vm: MainViewModel) {
             }
             if (sw.pending && sw.hasReceiver) {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { vm.rejectSwap(sw.id) }, enabled = ui.online, modifier = Modifier.weight(1f)) { Text("Rechazar") }
-                    if (sw.exception) Button(onClick = { vm.approveSwapException(sw.id) }, enabled = ui.online, modifier = Modifier.weight(1f)) { Text("Aprobar (excepción)") }
-                    else Button(onClick = { vm.approveSwap(sw.id) }, enabled = ui.online, modifier = Modifier.weight(1f)) { Text("Aprobar") }
+                    OutlinedButton(onClick = { vm.rejectSwap(sw.id) }, enabled = ui.canEdit, modifier = Modifier.weight(1f)) { Text("Rechazar") }
+                    if (sw.exception) Button(onClick = { vm.approveSwapException(sw.id) }, enabled = ui.canEdit, modifier = Modifier.weight(1f)) { Text("Aprobar (excepción)") }
+                    else Button(onClick = { vm.approveSwap(sw.id) }, enabled = ui.canEdit, modifier = Modifier.weight(1f)) { Text("Aprobar") }
                 }
             }
             var askDelete by rememberSaveable { mutableStateOf(false) }
-            TextButton(onClick = { askDelete = true }, enabled = ui.online, modifier = Modifier.align(Alignment.End)) {
+            TextButton(onClick = { askDelete = true }, enabled = ui.canEdit, modifier = Modifier.align(Alignment.End)) {
                 Text(if ((sw.status == "aprobado" && sw.hasReceiver) || !sw.hasReceiver) "Eliminar y deshacer" else "Eliminar", color = MaterialTheme.colorScheme.error)
             }
             if (askDelete) {
@@ -286,11 +293,12 @@ private fun SaldoSection(data: dev.shifter.mobile.ShifterState, ui: UiState, vm:
     }
     var dialog by remember { mutableStateOf<Pair<Int?, Int>?>(null) } // persona, horas a saldar
     var askDelete by remember { mutableStateOf<BalanceEntry?>(null) }
+    var saldar by remember { mutableStateOf<Pair<Int, Int>?>(null) } // persona, saldo
     val palette = LocalPalette.current
     Column {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) {
             Text("Saldo de horas", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { dialog = null to 0 }, enabled = ui.online) { Text("+ Anotar") }
+            TextButton(onClick = { dialog = null to 0 }, enabled = ui.canEdit) { Text("+ Anotar") }
         }
         if (rows.isEmpty()) {
             Text(
@@ -318,18 +326,21 @@ private fun SaldoSection(data: dev.shifter.mobile.ShifterState, ui: UiState, vm:
                                 Modifier.weight(1f).padding(vertical = 3.dp),
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            if (b.swapId == null) TextButton(onClick = { askDelete = b }, enabled = ui.online) { Text("×", color = MaterialTheme.colorScheme.error) }
+                            if (b.swapId == null) TextButton(onClick = { askDelete = b }, enabled = ui.canEdit) { Text("×", color = MaterialTheme.colorScheme.error) }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        OutlinedButton(onClick = { dialog = p.id to 0 }, enabled = ui.online) { Text("+ Anotar") }
-                        if (info.total != 0) Button(onClick = { dialog = p.id to -info.total }, enabled = ui.online) {
+                        OutlinedButton(onClick = { dialog = p.id to 0 }, enabled = ui.canEdit) { Text("+ Anotar") }
+                        if (info.total != 0) Button(onClick = { saldar = p.id to info.total }, enabled = ui.canEdit) {
                             Text("Saldar ${fmtSaldo(info.total).removePrefix("+").removePrefix("−")}")
                         }
                     }
                 }
             }
         }
+    }
+    saldar?.let { (pid, total) ->
+        SaldarDialog(data, pid, total, vm, onPaid = { saldar = null; dialog = pid to -total }) { saldar = null }
     }
     dialog?.let { (pid, settle) -> BalanceDialog(data, pid ?: ui.person?.id, settle, vm) { dialog = null } }
     askDelete?.let { b ->
@@ -362,7 +373,7 @@ private fun BalanceDialog(data: dev.shifter.mobile.ShifterState, personId: Int?,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 OutlinedTextField(dateText, { dateText = it }, label = { Text("Fecha (AAAA-MM-DD)") }, singleLine = true, isError = date == null,
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-                OutlinedTextField(reason, { reason = it.take(300) }, label = { Text("Justificación") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                OutlinedTextField(reason, { reason = it.take(300) }, label = { Text("Justificación (opcional)") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                 Text(
                     "Para cambiar turnos usa «Crear cambio → Solo yo»: el saldo se anota solo. Esto es para horas sin cambio en el calendario (pagadas, no reclamadas…).",
                     Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -371,7 +382,7 @@ private fun BalanceDialog(data: dev.shifter.mobile.ShifterState, personId: Int?,
         },
         confirmButton = {
             TextButton(
-                enabled = pid != null && date != null && h != null && h > 0 && reason.isNotBlank(),
+                enabled = pid != null && date != null && h != null && h > 0,
                 onClick = {
                     val minutes = Math.round(h!! * 60).toInt() * (if (owed) 1 else -1)
                     vm.addBalance(pid!!, date!!, minutes, reason)
@@ -385,6 +396,109 @@ private fun BalanceDialog(data: dev.shifter.mobile.ShifterState, personId: Int?,
         PersonSheet(data, null, emptyList(), multi = false, selected = emptySet(),
             onPick = { pid = it; pick = false }, onClear = {}, onDismiss = { pick = false }, title = "¿Quién?")
     }
+}
+
+/**
+ * Saldar eligiendo días del calendario: si se le deben horas, días de trabajo que pasan a Libre;
+ * si debe, días libres que pasan a un turno. Queda como ajuste propio («Solo yo») y descuenta del saldo.
+ * «Anotar como pagado» salda sin tocar el calendario.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SaldarDialog(
+    data: dev.shifter.mobile.ShifterState, personId: Int, total: Int, vm: MainViewModel,
+    onPaid: () -> Unit, onDismiss: () -> Unit,
+) {
+    val owed = total > 0 // le deben → se le quitan días de trabajo
+    val today = LocalDate.now()
+    var past by remember { mutableStateOf(false) }
+    val workGroups = setOf("mañana", "tarde", "noche")
+    val libre = data.shifts.filter { it.group == "libre" }.minByOrNull { it.id }
+    val workShifts = data.shifts.filter { it.group in workGroups && !it.isOff }.groupBy { it.group }.map { g -> g.value.minBy { it.id } }.sortedBy { ShifterState.GROUP_ORDER[it.group] ?: 9 }
+    var target by remember { mutableStateOf(workShifts.firstOrNull { it.group == "mañana" }?.id ?: workShifts.firstOrNull()?.id) }
+    val from = if (past) today.withDayOfMonth(1).minusMonths(1) else today
+    val days = remember(data, past) {
+        generateSequence(from) { it.plusDays(1) }.takeWhile { it <= today.plusDays(62) }.mapNotNull { d ->
+            val rows = data.of(personId, d.toString()).mapNotNull { data.shift(it.shiftId) }
+                .filter { it.group !in setOf("asueto") }
+            val isWork = rows.any { it.group in workGroups }
+            val isFree = rows.isEmpty() || rows.all { it.group == "libre" }
+            if ((owed && isWork) || (!owed && isFree)) d to rows else null
+        }.toList()
+    }
+    var chosen by remember { mutableStateOf(setOf<String>()) }
+    var reason by remember { mutableStateOf("") }
+    val newShift = if (owed) libre?.id else target
+    val dayShifts = if (newShift == null) emptyMap() else chosen.associateWith { newShift }
+    val delta = remember(dayShifts) { data.ownAdjustDelta(personId, dayShifts) }
+    val left = total + delta
+    val person = data.person(personId)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Saldar · ${person?.display ?: ""}") },
+        text = {
+            Column {
+                Text(
+                    if (owed) "Le deben ${fmtSaldo(total).removePrefix("+")}. Elige qué días pasan a Libre."
+                    else "Debe ${fmtSaldo(-total).removePrefix("+")}. Elige qué días libres trabaja.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (!owed && workShifts.isNotEmpty()) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        workShifts.forEachIndexed { i, s ->
+                            SegmentedButton(selected = target == s.id, onClick = { target = s.id },
+                                shape = SegmentedButtonDefaults.itemShape(i, workShifts.size)) { Text(s.abbr) }
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Text("Incluir días pasados", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    androidx.compose.material3.Switch(past, { on -> past = on; if (!on) chosen = chosen.filter { d -> d >= today.toString() }.toSet() })
+                }
+                Column(Modifier.height(260.dp).verticalScroll(rememberScrollState())) {
+                    if (days.isEmpty()) Text(
+                        if (owed) "No tiene días de trabajo en las próximas semanas." else "No tiene días libres en las próximas semanas.",
+                        Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    days.forEach { (d, rows) ->
+                        val key = d.toString()
+                        val on = key in chosen
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .clickable { chosen = if (on) chosen - key else chosen + key }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(on, { chosen = if (on) chosen - key else chosen + key })
+                            Text("${dayName(d.dayOfWeek, short = true)} ${d.dayOfMonth}/${d.monthValue}", Modifier.weight(1f))
+                            Text(
+                                rows.joinToString(" ") { it.abbr }.ifEmpty { "—" } +
+                                    (if (on) " → ${data.shift(newShift ?: -1)?.abbr ?: "?"}" else ""),
+                                fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        }
+                    }
+                }
+                if (chosen.isNotEmpty()) {
+                    val c = if (left == 0) LocalPalette.current.ok else MaterialTheme.colorScheme.onSurface
+                    Text("Cambio ${fmtSaldo(delta)} · queda ${if (left == 0) "al día" else saldoPhrase(left)}",
+                        Modifier.padding(top = 6.dp), color = c, fontWeight = FontWeight.Bold)
+                }
+                OutlinedTextField(reason, { reason = it.take(300) }, label = { Text("Justificación (opcional)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                TextButton(onClick = onPaid, modifier = Modifier.padding(top = 4.dp)) {
+                    Text("O anotar como pagado (sin tocar el calendario)")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = chosen.isNotEmpty() && newShift != null, onClick = {
+                vm.ownAdjust(personId, dayShifts, reason); onDismiss()
+            }) { Text("Saldar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
 
 @Composable
@@ -489,7 +603,45 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false) 
             }
         }
 
+        SectionTitle("Widget")
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        OutlinedButton(
+            // la misma pantalla del atajo: pide el widget y luego dice dónde quedó
+            onClick = { ctx.startActivity(android.content.Intent(ctx, dev.shifter.mobile.PinWidgetActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Añadir widget Semana a la pantalla de inicio") }
+        Text(
+            "También: mantén pulsado el icono de Shifter > «Añadir widget».",
+            Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
         SectionTitle("Ajustes avanzados")
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Nuevas estadísticas")
+                Text(
+                    "Experimental: cambia la pestaña Estadísticas por un resumen nuevo (comparación con el equipo, equidad, cobertura y mapa del año)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.material3.Switch(checked = ui.statsV2, onCheckedChange = vm::setStatsV2)
+        }
+        val finOn = ui.data?.flag("finance_enabled", false) == true
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Finanzas")
+                Text(
+                    "Añade la pestaña Finanzas y, en el botón Pago, el neto aproximado del día de pago con su desglose. Funciona sin conexión",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.material3.Switch(
+                checked = finOn, enabled = ui.canEdit,
+                onCheckedChange = { vm.saveSettings(mapOf("finance_enabled" to if (it) "1" else "0")) },
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
                 Text("Sincronizar con una PC")

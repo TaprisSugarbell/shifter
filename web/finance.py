@@ -1,0 +1,310 @@
+"""Salario aproximado del día de pago (sección Finanzas, se activa en Opciones).
+
+La app Android hace la misma cuenta en Finance.kt; si cambias algo aquí, cámbialo también allí
+(test_finanzas.py y FinanceTest.kt comprueban los mismos casos).
+
+Reglas (salario de interinato, cuadradas con boletas reales):
+- Sueldo del mes de pago = base completa si todos los días del mes están en el calendario; si no,
+  base / días del mes × días con turno (sin contar los «No trabajado» ni los días que solo tienen asueto,
+  que se pone a todo el equipo). Un mes sin días se toma como fuera de contrato.
+- Alimentación y transporte = días trabajados del mes anterior × tarifa (mañana + tarde el mismo día = 1 día).
+- Nocturnidad y asueto se pagan con `retraso` meses (3 por defecto):
+  hora = base de ese mes / días de ese mes / 8;
+  nocturnidad = hora × (4.75 × noches + 1 × tardes); asueto = hora × 2 × horas trabajadas dentro del asueto.
+- Descuentos (redondeo normal): AFP e ISSS sobre sueldo + extras (ISSS con tope); fondo solo sobre el sueldo.
+- Prima en junio: base × días de contrato de junio a mayo / 365 × 70 %.
+- Base por persona: base general (o la suya) + los aumentos desde su mes.
+"""
+import calendar
+import json
+import math
+from datetime import date, timedelta
+
+DEFAULTS = {
+    "base": 527.72,
+    "alim": 1.25,
+    "transp": 2.00,
+    "noche": 4.75,
+    "tarde": 1.0,
+    "asueto": 2.0,
+    "afp": 7.25,
+    "isss": 3.0,
+    "isss_tope": 1000.0,
+    "fondo": 1.2,
+    "retraso": 3,
+    "prima": 70.0,
+}
+MARKERS = {"asueto", "incapacidad", "permiso"}
+MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+          "octubre", "noviembre", "diciembre"]
+
+
+def r2(x):
+    """Redondeo normal a centavos (0.005 sube), igual en la app."""
+    return math.floor(x * 100 + 0.5 + 1e-7) / 100
+
+
+def fmt(x):
+    return f"{x:,.2f}"
+
+
+def num(x):
+    return f"{x:g}"
+
+
+def config(settings):
+    """Tarifas y aumentos guardados en la opción `finance` (JSON); lo que falte toma el valor por defecto."""
+    try:
+        raw = json.loads(settings.get("finance") or "{}")
+    except (TypeError, ValueError):
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    cfg = dict(DEFAULTS)
+    for k, v in DEFAULTS.items():
+        try:
+            if raw.get(k) not in (None, ""):
+                cfg[k] = type(v)(float(raw[k])) if isinstance(v, int) else float(raw[k])
+        except (TypeError, ValueError):
+            pass
+    cfg["retraso"] = max(0, min(12, int(cfg["retraso"])))
+    people = raw.get("people") if isinstance(raw.get("people"), dict) else {}
+    cfg["people"] = people
+    return cfg
+
+
+def person_cfg(cfg, person_id):
+    p = cfg["people"].get(str(person_id))
+    return p if isinstance(p, dict) else {}
+
+
+def base_for(cfg, person_id, y, m):
+    """Sueldo base de la persona en ese mes: su base (o la general) + aumentos con `from` <= el mes."""
+    p = person_cfg(cfg, person_id)
+    try:
+        base = float(p["base"]) if p.get("base") not in (None, "") else cfg["base"]
+    except (TypeError, ValueError):
+        base = cfg["base"]
+    ym = f"{y:04d}-{m:02d}"
+    for r in p.get("raises") or []:
+        try:
+            if isinstance(r, dict) and str(r.get("from", ""))[:7] <= ym:
+                base += float(r.get("amount") or 0)
+        except (TypeError, ValueError):
+            pass
+    return base
+
+
+def add_months(y, m, n):
+    t = y * 12 + (m - 1) + n
+    return t // 12, t % 12 + 1
+
+
+def pay_date(settings, y, m):
+    """Día de pago del mes (con su excepción); si cae en domingo, el viernes anterior. None si no hay."""
+    ov = settings.get(f"pay_day_{y:04d}-{m:02d}")
+    try:
+        pd = int(ov if ov not in (None, "") else (settings.get("pay_day") or 22))
+    except (TypeError, ValueError):
+        return None
+    if pd < 1 or pd > 31:
+        return None
+    d = date(y, m, min(pd, calendar.monthrange(y, m)[1]))
+    if d.weekday() == 6:
+        d -= timedelta(days=2)
+    return d
+
+
+def next_pay_month(settings, today):
+    """Mes del próximo pago (el de este mes si aún no pasó)."""
+    y, m = today.year, today.month
+    pd = pay_date(settings, y, m)
+    if pd is not None and pd < today:
+        y, m = add_months(y, m, 1)
+    return y, m
+
+
+def _minutes(hhmm):
+    try:
+        h, mi = str(hhmm).split(":")[:2]
+        return int(h) * 60 + int(mi)
+    except (ValueError, AttributeError):
+        return None
+
+
+class Data:
+    """Turnos de una persona preparados para las cuentas."""
+
+    def __init__(self, shifts, assignments, person_id):
+        self.shift = {s["id"]: s for s in shifts}
+        self.asuetos = set()
+        self.by_date = {}
+        self._contract = {}
+        for a in assignments:
+            s = self.shift.get(a["shift_id"])
+            if not s:
+                continue
+            if s.get("shift_group") == "asueto":
+                self.asuetos.add(a["date"])
+            if a["person_id"] == person_id:
+                self.by_date.setdefault(a["date"], []).append(a)
+
+    def group(self, a):
+        return self.shift[a["shift_id"]].get("shift_group") or ""
+
+    def is_work(self, a):
+        s = self.shift[a["shift_id"]]
+        return not s.get("is_off") and (s.get("shift_group") or "") not in MARKERS
+
+    def _groups(self, d):
+        return {self.group(a) for a in self.by_date.get(d, [])}
+
+    def in_contract(self, ym):
+        """¿Tiene ese mes algún día propio (turno, libre…)? El asueto lo tiene todo el equipo, así que no basta."""
+        if ym not in self._contract:
+            self._contract[ym] = any(
+                k.startswith(ym) and (self._groups(k) - {"asueto", "notrabajado"}) for k in self.by_date)
+        return self._contract[ym]
+
+    def counted(self, d):
+        """¿Día pagado en el sueldo? Tiene turno, libre o asueto (en un mes con contrato) y no es «No trabajado»."""
+        groups = self._groups(d)
+        if not groups or "notrabajado" in groups:
+            return False
+        return bool(groups - {"asueto"}) or self.in_contract(d[:7])
+
+    def month_days(self, y, m):
+        return [f"{y:04d}-{m:02d}-{d:02d}" for d in range(1, calendar.monthrange(y, m)[1] + 1)]
+
+    def attended(self, y, m):
+        return sum(1 for d in self.month_days(y, m) if any(self.is_work(a) for a in self.by_date.get(d, [])))
+
+    def work(self, y, m):
+        for d in self.month_days(y, m):
+            for a in self.by_date.get(d, []):
+                if self.is_work(a):
+                    yield d, a
+
+    def asueto_hours(self, d, a):
+        s = self.shift[a["shift_id"]]
+        start = _minutes(a.get("custom_start") or s.get("start_time"))
+        end = _minutes(a.get("custom_end") or s.get("end_time"))
+        if start is None or end is None:
+            return 0.0
+        if end <= start:
+            end += 1440
+        day = date.fromisoformat(d)
+        total = 0
+        for k in (0, 1):
+            if (day + timedelta(days=k)).isoformat() in self.asuetos:
+                lo, hi = 1440 * k, 1440 * (k + 1)
+                total += max(0, min(end, hi) - max(start, lo))
+        return total / 60
+
+
+def compute(settings, shifts, assignments, person_id, y, m):
+    """Desglose del pago de (y, m) para la persona."""
+    cfg = config(settings)
+    data = Data(shifts, assignments, person_id)
+    lines, notes = [], []
+
+    def line(label, detail, amount, kind="ingreso"):
+        lines.append({"label": label, "detail": detail, "amount": r2(amount), "kind": kind})
+
+    # sueldo del mes de pago
+    base = base_for(cfg, person_id, y, m)
+    days = data.month_days(y, m)
+    counted = sum(1 for d in days if data.counted(d))
+    if counted == len(days):
+        sueldo = r2(base)
+        line(f"Sueldo de {MONTHS[m - 1]}", f"mes completo · base {fmt(base)}", sueldo)
+    else:
+        sueldo = r2(base / len(days) * counted)
+        line(f"Sueldo de {MONTHS[m - 1]}", f"{counted} de {len(days)} días · base {fmt(base)}", sueldo)
+        if counted == 0:
+            notes.append(f"{MONTHS[m - 1].capitalize()} no tiene días en el calendario: se toma como fuera de contrato.")
+
+    # nocturnidad y asueto de hace `retraso` meses
+    ey, em = add_months(y, m, -cfg["retraso"])
+    edays = calendar.monthrange(ey, em)[1]
+    hora = base_for(cfg, person_id, ey, em) / edays / 8
+    noches = tardes = 0
+    horas_asueto = 0.0
+    for d, a in data.work(ey, em):
+        g = data.group(a)
+        noches += g == "noche"
+        tardes += g == "tarde"
+        horas_asueto += data.asueto_hours(d, a)
+    noct = r2(hora * (cfg["noche"] * noches + cfg["tarde"] * tardes))
+    line(f"Nocturnidad de {MONTHS[em - 1]}",
+         f"{noches} noche{'s' if noches != 1 else ''} y {tardes} tarde{'s' if tardes != 1 else ''} · hora {hora:.4f}", noct)
+    asueto = r2(hora * cfg["asueto"] * horas_asueto)
+    if horas_asueto:
+        line(f"Asueto de {MONTHS[em - 1]}", f"{num(round(horas_asueto, 2))} h × {num(cfg['asueto'])} · hora {hora:.4f}", asueto)
+
+    # alimentación y transporte del mes anterior
+    py, pm = add_months(y, m, -1)
+    asist = data.attended(py, pm)
+    alim = r2(asist * cfg["alim"])
+    transp = r2(asist * cfg["transp"])
+    if cfg["alim"]:
+        line(f"Alimentación de {MONTHS[pm - 1]}", f"{asist} días × {fmt(cfg['alim'])}", alim)
+    if cfg["transp"]:
+        line(f"Transporte de {MONTHS[pm - 1]}", f"{asist} días × {fmt(cfg['transp'])}", transp)
+
+    # prima de junio
+    prima = 0.0
+    if m == 6 and cfg["prima"]:
+        pdays = 0
+        d0 = date(y - 1, 6, 1)
+        while d0 < date(y, 6, 1):
+            pdays += data.counted(d0.isoformat())
+            d0 += timedelta(days=1)
+        if pdays:
+            prima = r2(base * pdays / 365 * cfg["prima"] / 100)
+            line("Prima", f"{pdays} días de junio a mayo × {num(cfg['prima'])} %", prima)
+
+    gravado = r2(sueldo + noct + asueto)
+    afp = r2(gravado * cfg["afp"] / 100)
+    isss_base = min(gravado, cfg["isss_tope"]) if cfg["isss_tope"] > 0 else gravado
+    isss = r2(isss_base * cfg["isss"] / 100)
+    fondo = r2(sueldo * cfg["fondo"] / 100)
+    if afp:
+        line("AFP", f"{num(cfg['afp'])} % de {fmt(gravado)}", -afp, "descuento")
+    if isss:
+        line("ISSS", f"{num(cfg['isss'])} % de {fmt(isss_base)}", -isss, "descuento")
+    if fondo:
+        line("Fondo de protección", f"{num(cfg['fondo'])} % de {fmt(sueldo)}", -fondo, "descuento")
+
+    ingresos = r2(sum(x["amount"] for x in lines if x["kind"] == "ingreso"))
+    descuentos = r2(-sum(x["amount"] for x in lines if x["kind"] == "descuento"))
+    if m == 12:
+        notes.append("No incluye el aguinaldo de diciembre, si lo pagan.")
+    notes.append(f"Estimado. La nocturnidad y el asueto llegan con {cfg['retraso']} meses de retraso; "
+                 "a veces se juntan dos meses o se atrasan uno más.")
+    pd = pay_date(settings, y, m)
+    return {
+        "year": y,
+        "month": m,
+        "pay_date": pd.isoformat() if pd else None,
+        "label": f"{MONTHS[m - 1].capitalize()} {y}",
+        "base": r2(base),
+        "lines": lines,
+        "ingresos": ingresos,
+        "descuentos": descuentos,
+        "net": r2(ingresos - descuentos),
+        "notes": notes,
+    }
+
+
+def compute_db(conn, person_id, y=None, m=None, today=None):
+    settings = {row["key"]: row["value"] for row in conn.execute("SELECT key, value FROM settings")}
+    shifts = [dict(r) for r in conn.execute("SELECT * FROM shifts")]
+    if y is None or m is None:
+        y, m = next_pay_month(settings, today or date.today())
+    # basta con un año hacia atrás (prima) y el mes de pago
+    lo = date(y - 1, 5, 1).isoformat()
+    hi = date(*add_months(y, m, 1), 1).isoformat()
+    assignments = [dict(r) for r in conn.execute(
+        "SELECT person_id, date, shift_id, custom_start, custom_end FROM assignments WHERE date >= ? AND date < ?", (lo, hi))]
+    return compute(settings, shifts, assignments, person_id, y, m)

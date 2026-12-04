@@ -44,6 +44,7 @@ function savedSection() {
   try {
     const v = localStorage.getItem("shifter_section");
     if (v === "swaps") return "swaps";
+    if (v === "finance") return "finance";
     if (v === "stats_me" || v === "stats_all") return "stats";
     return "calendar";
   } catch (e) { return "calendar"; }
@@ -549,17 +550,22 @@ function applyTheme() {
 function renderUtcClock() {
   const el = $("#utcClock");
   if (!el) return;
-  // desactivado por defecto (Opciones → Reloj UTC); «Mío» = UTC con N minutos de adelanto
-  const on = state.settings.utc_clock === "1";
-  el.classList.toggle("hidden", !on);
-  if (!on) return;
+  // Opciones → Reloj: "0" ninguno, "1" UTC normal (rojo en las horas marcadas), "2" el mío = UTC−6 h + N minutos
+  const mode = state.settings.utc_clock || "0";
+  el.classList.toggle("hidden", mode !== "1" && mode !== "2");
+  if (mode !== "1" && mode !== "2") return;
   const now = new Date();
   const fmt = (d) => `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
   const ahead = Number(state.settings.utc_offset ?? 5) || 0;
   const t = now.getUTCHours() * 60 + now.getUTCMinutes();
-  const red = (t >= 60 && t < 240) || (t >= 360 && t < 600);
-  el.textContent = `UTC ${fmt(now)} · Mío ${fmt(new Date(now.getTime() + ahead * 60000))}`;
-  el.title = `UTC real y tu UTC con ${ahead} min de adelanto (rojo entre 01:00–04:00 y 06:00–10:00 UTC)`;
+  const red = mode === "1" && ((t >= 60 && t < 240) || (t >= 360 && t < 600));
+  if (mode === "1") {
+    el.textContent = `UTC ${fmt(now)}`;
+    el.title = "UTC+0 (rojo entre 01:00–04:00 y 06:00–10:00)";
+  } else {
+    el.textContent = `Mío ${fmt(new Date(now.getTime() + (ahead - 360) * 60000))}`;
+    el.title = `UTC−6 con ${ahead} min de adelanto`;
+  }
   el.classList.toggle("utc-red", red);
 }
 
@@ -577,6 +583,9 @@ function render() {
   } else if (state.section === "stats") {
     renderStats();
     $("#dayPop").classList.add("hidden");
+  } else if (state.section === "finance") {
+    window.renderFinance();
+    $("#dayPop").classList.add("hidden");
   } else {
     renderSwaps();
     $("#dayPop").classList.add("hidden");
@@ -586,6 +595,12 @@ function render() {
 }
 
 function renderTabs() {
+  const fin = window.financeEnabled && window.financeEnabled();
+  // sin la opción vuelve al calendario (solo cuando ya llegaron las opciones de la PC)
+  if (state.section === "finance" && !fin && state.settings && "pay_day" in state.settings) state.section = "calendar";
+  $("#tabFinance").classList.toggle("hidden", !fin);
+  $("#tabFinance").classList.toggle("on", state.section === "finance");
+  $("#viewFinance").classList.toggle("hidden", state.section !== "finance");
   $("#tabCalendar").classList.toggle("on", state.section === "calendar");
   $("#tabStats").classList.toggle("on", state.section === "stats");
   $("#tabSwaps").classList.toggle("on", state.section === "swaps");
@@ -2601,11 +2616,26 @@ function openSettings() {
           <button class="btn" type="button" onclick="openBackups()">Ver copias y restaurar…</button>
         </section>
         <section class="set-section">
-          <h4 class="set-title">Reloj UTC</h4>
+          <h4 class="set-title">Avanzado</h4>
           <div class="set-checks">
-            <label class="check"><input type="checkbox" id="fUtcClock" ${s.utc_clock === "1" ? "checked" : ""}> Mostrar reloj UTC (y el mío adelantado)</label>
+            <label class="check"><input type="checkbox" id="fStatsV2" ${s.stats_v2 === "1" ? "checked" : ""}> Nuevas estadísticas (experimental)</label>
           </div>
-          <label>Minutos que va adelantado mi UTC
+          <p class="muted">Cambia la vista Estadísticas por un resumen nuevo: comparación con el equipo, mapa de días, equidad y cobertura.</p>
+          <div class="set-checks">
+            <label class="check"><input type="checkbox" id="fFinance" ${s.finance_enabled === "1" ? "checked" : ""}> Finanzas (salario aproximado)</label>
+          </div>
+          <p class="muted">Añade la pestaña Finanzas y, en el botón Pago, el neto aproximado del día de pago con su desglose. Calculado con el calendario, las tarifas y los aumentos de cada persona.</p>
+        </section>
+        <section class="set-section">
+          <h4 class="set-title">Reloj</h4>
+          <label>Mostrar
+            <select id="fUtcClock">
+              <option value="0" ${!["1", "2"].includes(s.utc_clock) ? "selected" : ""}>Ninguno</option>
+              <option value="1" ${s.utc_clock === "1" ? "selected" : ""}>UTC (rojo en horas marcadas)</option>
+              <option value="2" ${s.utc_clock === "2" ? "selected" : ""}>El mío (UTC−6 + minutos)</option>
+            </select>
+          </label>
+          <label>Minutos que va adelantado el mío
             <input type="number" id="fUtcOffset" value="${esc(s.utc_offset ?? "5")}" min="-120" max="120">
           </label>
         </section>
@@ -2647,7 +2677,9 @@ async function saveSettings() {
       weekly_hours_target: $("#fTarget").value,
       show_adjacent_days: $("#fAdjacent").checked ? "1" : "0",
       mt_ask: $("#fMtAsk").checked ? "1" : "0",
-      utc_clock: $("#fUtcClock").checked ? "1" : "0",
+      utc_clock: $("#fUtcClock").value,
+      stats_v2: $("#fStatsV2").checked ? "1" : "0",
+      finance_enabled: $("#fFinance").checked ? "1" : "0",
       utc_offset: String(Math.max(-120, Math.min(120, Math.round(Number($("#fUtcOffset").value) || 0)))),
       swap_overlay_letters: $("#fSwapLetters").checked ? "1" : "0",
       swap_highlight_cells: $("#fSwapHighlight").checked ? "1" : "0",
@@ -3274,7 +3306,7 @@ function openBalanceModal(pid, settle) {
         <option value="-1" ${settle < 0 ? "selected" : ""}>Debe horas / se le quitaron o pagaron</option>
       </select></label>
       <label>Horas<input type="number" id="balHours" min="0.5" step="0.5" value="${hours}"></label>
-      <label>Justificación<input type="text" id="balReason" maxlength="300" placeholder="${settle ? "Ej.: se le quitó la mañana del 15 / se pagaron" : "Ej.: Mañana extra del 25 de noviembre, aún no reclamada"}"></label>
+      <label>Justificación (opcional)<input type="text" id="balReason" maxlength="300" placeholder="${settle ? "Ej.: se le quitó la mañana del 15 / se pagaron" : "Ej.: Mañana extra del 25 de noviembre, aún no reclamada"}"></label>
       <p class="muted">Para cambiar turnos en el calendario usa «Crear cambio → Solo yo»: el saldo se anota solo. Esto es para horas sin cambio en el calendario (pagadas, no reclamadas…).</p>
       <div class="confirm-btns"><button class="btn primary" id="balSave">Guardar</button></div>
     </div>`);
@@ -4226,6 +4258,8 @@ function renderTurnoYearTable() {
 }
 
 function renderStats() {
+  // Opciones → Avanzado → Nuevas estadísticas (experimental, en stats_v2.js)
+  if (state.settings.stats_v2 === "1" && window.renderStatsV2) return window.renderStatsV2();
   const el = $("#statsContent");
   const active = personById(state.activePersonId) || state.people[0];
   const dim = daysInMonth();
@@ -4442,7 +4476,9 @@ function openPayPop() {
   const diff = target ? Math.max(0, Math.round((new Date(target.eff) - new Date(tstr)) / 86400000)) : 0;
   const turns = target ? turnsUntilDate(target.eff) : 0;
   const def = state.settings.pay_day || "22";
+  const fin = window.financeEnabled && window.financeEnabled();
   $("#payPopBody").innerHTML = `
+    ${fin ? `<div id="paySalary" class="pay-salary"></div><details class="pay-day-opts"><summary>Día de pago y resaltado</summary>` : ""}
     <div class="form">
       <p class="pay-modal-text">Pago: <strong>${pay ? pay.label : "sin día configurado"}</strong>${pay && pay.shifted ? " (trasladado por caer en domingo)" : ""}${pay && pay.custom ? " (excepción de este mes)" : ""}</p>
       ${target && target.rolled ? `<p class="pay-modal-text" style="color:var(--yellow);font-size:12px">El pago de este mes ya pasó: se cuenta hasta el próximo pago (${target.label}).</p>` : ""}
@@ -4460,9 +4496,12 @@ function openPayPop() {
         ${pay && pay.custom ? `<button class="btn" onclick="clearPayException()">Volver al día por defecto</button>` : ""}
         <button class="btn" onclick="togglePayHighlight()">${state.payHighlight ? "Quitar resaltado" : "Resaltar en calendario"}</button>
       </div>
-    </div>`;
+    </div>${fin ? "</details>" : ""}`;
+  $("#payPop").classList.toggle("pay-fin", !!fin);
+  $("#payPop h3").textContent = fin ? "Pago y salario" : "Día de pago";
   $("#payPop").classList.remove("hidden");
   positionPayPop();
+  if (fin) window.loadPaySalary($("#paySalary"), target ? target.eff.slice(0, 7) : null);
 }
 
 async function savePayDay() {
@@ -5421,6 +5460,7 @@ function bindEvents() {
   $("#tabCalendar").addEventListener("click", () => setSection("calendar"));
   $("#tabStats").addEventListener("click", () => setSection("stats"));
   $("#tabSwaps").addEventListener("click", () => setSection("swaps"));
+  $("#tabFinance").addEventListener("click", () => setSection("finance"));
 
   $("#prevMonth").addEventListener("click", () => {
     let y = state.view.year, m = state.view.month - 1;
