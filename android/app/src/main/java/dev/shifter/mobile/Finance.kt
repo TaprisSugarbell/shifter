@@ -12,7 +12,7 @@ import kotlin.math.floor
  * Salario aproximado del día de pago, sin conexión. Es la misma cuenta que web/finance.py (ahí están las reglas
  * explicadas); FinanceTest compara los dos con los casos de tools/make_finance_cases.py.
  */
-data class FinanceLine(val label: String, val detail: String, val amount: Double, val kind: String) {
+data class FinanceLine(val label: String, val detail: String, val amount: Double, val kind: String, val code: String = "") {
     val minus: Boolean get() = kind == "descuento"
 }
 
@@ -29,6 +29,17 @@ data class FinanceResult(
 )
 
 data class Raise(val from: String, val amount: Double)
+
+/** Vista anual: cada concepto sumado en los doce pagos del año (igual que compute_year de la web). */
+data class FinanceYear(
+    val year: Int,
+    val lines: List<FinanceLine>,
+    val months: List<FinanceResult>,
+    val ingresos: Double,
+    val descuentos: Double,
+    val net: Double,
+    val notes: List<String>,
+)
 
 object Finance {
     val DEFAULTS = linkedMapOf(
@@ -161,13 +172,43 @@ object Finance {
         }
     }
 
+    private val YEAR_LABELS = linkedMapOf(
+        "sueldo" to "Sueldo", "nocturnidad" to "Nocturnidad", "asueto" to "Asueto", "alimentacion" to "Alimentación",
+        "transporte" to "Transporte", "prima" to "Prima", "afp" to "AFP", "isss" to "ISSS", "fondo" to "Fondo de protección",
+    )
+
+    /** Los doce pagos del año sumados por concepto. */
+    fun computeYear(st: ShifterState, personId: Int, year: Int): FinanceYear {
+        val months = (1..12).map { compute(st, personId, YearMonth.of(year, it)) }
+        val sum = LinkedHashMap<String, Pair<FinanceLine, Int>>()
+        for (r in months) for (l in r.lines) {
+            val code = l.code.ifBlank { l.label }
+            val prev = sum[code]
+            val acc = (prev?.first?.amount ?: 0.0) + l.amount
+            val n = (prev?.second ?: 0) + if (l.amount != 0.0) 1 else 0
+            sum[code] = FinanceLine(YEAR_LABELS[code] ?: l.label, "", r2(acc), l.kind, code) to n
+        }
+        val order = YEAR_LABELS.keys.toList()
+        val lines = sum.values
+            .sortedBy { order.indexOf(it.first.code).let { i -> if (i < 0) 99 else i } }
+            .map { (l, n) -> l.copy(detail = "$n mes${if (n != 1) "es" else ""} del año") }
+        val ingresos = r2(lines.filter { !it.minus }.sumOf { it.amount })
+        val descuentos = r2(-lines.filter { it.minus }.sumOf { it.amount })
+        return FinanceYear(
+            year = year, lines = lines, months = months, ingresos = ingresos, descuentos = descuentos,
+            net = r2(ingresos - descuentos),
+            notes = listOf("Suma de los doce pagos del año, con el calendario que hay ahora.",
+                "Los meses que todavía no han pasado son una estimación."),
+        )
+    }
+
     fun compute(st: ShifterState, personId: Int, ym: YearMonth): FinanceResult {
         val settings = st.settings
         val cfg = rates(settings)
         val data = Data(st, personId)
         val lines = mutableListOf<FinanceLine>()
         val notes = mutableListOf<String>()
-        fun line(label: String, detail: String, amount: Double, kind: String = "ingreso") { lines += FinanceLine(label, detail, r2(amount), kind) }
+        fun line(label: String, detail: String, amount: Double, kind: String = "ingreso", code: String = "") { lines += FinanceLine(label, detail, r2(amount), kind, code) }
         fun mName(m: Int) = MONTHS[m - 1]
         fun s(n: Int) = if (n != 1) "s" else ""
 
@@ -177,10 +218,10 @@ object Finance {
         val sueldo: Double
         if (counted == days.size) {
             sueldo = r2(base)
-            line("Sueldo de ${mName(ym.monthValue)}", "mes completo · base ${fmt(base)}", sueldo)
+            line("Sueldo de ${mName(ym.monthValue)}", "mes completo · base ${fmt(base)}", sueldo, code = "sueldo")
         } else {
             sueldo = r2(base / days.size * counted)
-            line("Sueldo de ${mName(ym.monthValue)}", "$counted de ${days.size} días · base ${fmt(base)}", sueldo)
+            line("Sueldo de ${mName(ym.monthValue)}", "$counted de ${days.size} días · base ${fmt(base)}", sueldo, code = "sueldo")
             if (counted == 0) notes += "${mName(ym.monthValue).replaceFirstChar { it.uppercase() }} no tiene días en el calendario: se toma como fuera de contrato."
         }
 
@@ -194,24 +235,24 @@ object Finance {
         }
         val horaTxt = String.format(Locale.US, "%.4f", hora)
         val noct = r2(hora * (cfg.getValue("noche") * noches + cfg.getValue("tarde") * tardes))
-        line("Nocturnidad de ${mName(eym.monthValue)}", "$noches noche${s(noches)} y $tardes tarde${s(tardes)} · hora $horaTxt", noct)
+        line("Nocturnidad de ${mName(eym.monthValue)}", "$noches noche${s(noches)} y $tardes tarde${s(tardes)} · hora $horaTxt", noct, code = "nocturnidad")
         val asueto = r2(hora * cfg.getValue("asueto") * horasAsueto)
         if (horasAsueto != 0.0) line("Asueto de ${mName(eym.monthValue)}",
-            "${num(Math.round(horasAsueto * 100) / 100.0)} h × ${num(cfg.getValue("asueto"))} · hora $horaTxt", asueto)
+            "${num(Math.round(horasAsueto * 100) / 100.0)} h × ${num(cfg.getValue("asueto"))} · hora $horaTxt", asueto, code = "asueto")
 
         val pym = ym.minusMonths(1)
         val asist = data.attended(pym)
         val alim = r2(asist * cfg.getValue("alim"))
         val transp = r2(asist * cfg.getValue("transp"))
-        if (cfg.getValue("alim") != 0.0) line("Alimentación de ${mName(pym.monthValue)}", "$asist días × ${fmt(cfg.getValue("alim"))}", alim)
-        if (cfg.getValue("transp") != 0.0) line("Transporte de ${mName(pym.monthValue)}", "$asist días × ${fmt(cfg.getValue("transp"))}", transp)
+        if (cfg.getValue("alim") != 0.0) line("Alimentación de ${mName(pym.monthValue)}", "$asist días × ${fmt(cfg.getValue("alim"))}", alim, code = "alimentacion")
+        if (cfg.getValue("transp") != 0.0) line("Transporte de ${mName(pym.monthValue)}", "$asist días × ${fmt(cfg.getValue("transp"))}", transp, code = "transporte")
 
         if (ym.monthValue == 6 && cfg.getValue("prima") != 0.0) {
             var d = LocalDate.of(ym.year - 1, 6, 1)
             val end = LocalDate.of(ym.year, 6, 1)
             var pdays = 0
             while (d.isBefore(end)) { if (data.counted(d.toString())) pdays++; d = d.plusDays(1) }
-            if (pdays > 0) line("Prima", "$pdays días de junio a mayo × ${num(cfg.getValue("prima"))} %", r2(base * pdays / 365 * cfg.getValue("prima") / 100))
+            if (pdays > 0) line("Prima", "$pdays días de junio a mayo × ${num(cfg.getValue("prima"))} %", r2(base * pdays / 365 * cfg.getValue("prima") / 100), code = "prima")
         }
 
         val gravado = r2(sueldo + noct + asueto)
@@ -220,9 +261,9 @@ object Finance {
         val isssBase = if (tope > 0) minOf(gravado, tope) else gravado
         val isss = r2(isssBase * cfg.getValue("isss") / 100)
         val fondo = r2(sueldo * cfg.getValue("fondo") / 100)
-        if (afp != 0.0) line("AFP", "${num(cfg.getValue("afp"))} % de ${fmt(gravado)}", -afp, "descuento")
-        if (isss != 0.0) line("ISSS", "${num(cfg.getValue("isss"))} % de ${fmt(isssBase)}", -isss, "descuento")
-        if (fondo != 0.0) line("Fondo de protección", "${num(cfg.getValue("fondo"))} % de ${fmt(sueldo)}", -fondo, "descuento")
+        if (afp != 0.0) line("AFP", "${num(cfg.getValue("afp"))} % de ${fmt(gravado)}", -afp, "descuento", "afp")
+        if (isss != 0.0) line("ISSS", "${num(cfg.getValue("isss"))} % de ${fmt(isssBase)}", -isss, "descuento", "isss")
+        if (fondo != 0.0) line("Fondo de protección", "${num(cfg.getValue("fondo"))} % de ${fmt(sueldo)}", -fondo, "descuento", "fondo")
 
         val ingresos = r2(lines.filter { !it.minus }.sumOf { it.amount })
         val descuentos = r2(-lines.filter { it.minus }.sumOf { it.amount })

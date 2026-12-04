@@ -1206,6 +1206,23 @@ function isMarkerAssignment(a) {
   return (s.shift_group || "") === "asueto" || (s.shift_group || "") === "incapacidad" || (s.shift_group || "") === "permiso";
 }
 
+// Un día con Mañana y Tarde se dibuja como un solo bloque morado «M/T» (los dos turnos siguen guardados aparte)
+const MT_SHIFT = { abbr: "M/T", color: "#7E57C2", name: "Mañana y Tarde" };
+
+function shiftOfBlock(a) {
+  return a._shift || shiftById(a.shift_id);
+}
+
+function mergeMT(list) {
+  const idx = (g) => list.findIndex((a) => (shiftById(a.shift_id)?.shift_group || "") === g);
+  const i = idx("mañana");
+  const j = idx("tarde");
+  if (i < 0 || j < 0) return list;
+  const tasks = [list[i].task, list[j].task].filter((t) => (t || "").trim());
+  const merged = { ...list[i], _shift: MT_SHIFT, task: tasks.join("/") };
+  return list.map((a, k) => (k === i ? merged : a)).filter((a, k) => k !== j);
+}
+
 function cellContent(date, assigns, isPay, franjaFrom) {
   const titleParts = [];
   for (const a of assigns) {
@@ -1231,13 +1248,21 @@ function cellContent(date, assigns, isPay, franjaFrom) {
     const busy = work.filter((a) => !shiftById(a.shift_id)?.is_off);
     if (offs.length && busy.length) blocks = [...offs, ...busy, ...markers];
   }
+  if (franjaFrom == null) {
+    blocks = mergeMT(blocks);
+  } else {
+    const top = mergeMT(blocks.slice(0, franjaFrom));
+    const bottom = mergeMT(blocks.slice(franjaFrom));
+    blocks = [...top, ...bottom];
+    franjaFrom = top.length;
+  }
   const blockInner = (a, fontPx) => {
-    const s = shiftById(a.shift_id);
+    const s = shiftOfBlock(a);
     return `<span class="half-abbr" style="font-size:${fontPx}px">${esc(s.abbr)}</span>${a.task ? `<span class="half-task">${esc(a.task)}</span>` : ""}`;
   };
   if (blocks.length === 1 && franjaFrom == null) {
     const a = blocks[0];
-    const s = shiftById(a.shift_id);
+    const s = shiftOfBlock(a);
     const c = contrastColor(s.color);
     result.style = `background:${esc(s.color)};`;
     result.html = `
@@ -1247,14 +1272,14 @@ function cellContent(date, assigns, isPay, franjaFrom) {
       ${payBadge}`;
     return result;
   }
-  const last = shiftById(blocks[blocks.length - 1].shift_id);
+  const last = shiftOfBlock(blocks[blocks.length - 1]);
   const lastC = contrastColor(last.color);
   let pct = 100 / blocks.length;
   if (franjaFrom != null && blocks.length === 1) pct = 50;
   const fontPx = blocks.length <= 2 ? 15 : 12;
   const rows = blocks
     .map((a, i) => {
-      const s = shiftById(a.shift_id);
+      const s = shiftOfBlock(a);
       const c = contrastColor(s.color);
       const franja = franjaFrom != null && i >= franjaFrom;
       const top = franjaFrom != null && blocks.length === 1 ? 50 : (i * pct);

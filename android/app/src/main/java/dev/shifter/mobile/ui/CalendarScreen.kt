@@ -844,6 +844,29 @@ fun MonthGrid(ui: UiState, data: ShifterState, personId: Int, onSwipe: (Int) -> 
     }
 }
 
+/** Un día con Mañana y Tarde se dibuja como un solo bloque morado «M/T»; los dos turnos siguen guardados aparte. */
+private val MtColor = Color(0xFF7E57C2)
+
+private data class CellBlock(val abbr: String, val task: String, val color: Color)
+
+private fun mergeMT(list: List<Pair<Assignment, Shift>>): List<CellBlock> {
+    val i = list.indexOfFirst { it.second.group == "mañana" }
+    val j = list.indexOfFirst { it.second.group == "tarde" }
+    if (i < 0 || j < 0) return list.map { (a, s) -> CellBlock(s.abbr, a.task, s.color.toColor()) }
+    val task = listOf(list[i].first.task, list[j].first.task).filter { it.isNotBlank() }.joinToString("/")
+    return list.filterIndexed { k, _ -> k != j }
+        .map { (a, s) -> if (s.group == "mañana") CellBlock("M/T", task, MtColor) else CellBlock(s.abbr, a.task, s.color.toColor()) }
+}
+
+private fun mergeMTOld(before: List<dev.shifter.mobile.SwapItem>, data: ShifterState): List<CellBlock> {
+    val groupOf = { abbr: String -> data.shifts.firstOrNull { it.abbr == abbr }?.group.orEmpty() }
+    val i = before.indexOfFirst { groupOf(it.abbr) == "mañana" }
+    val j = before.indexOfFirst { groupOf(it.abbr) == "tarde" }
+    if (i < 0 || j < 0) return before.map { CellBlock(it.abbr, "", it.color.toColor()) }
+    return before.filterIndexed { k, _ -> k != j }
+        .map { if (groupOf(it.abbr) == "mañana") CellBlock("M/T", "", MtColor) else CellBlock(it.abbr, "", it.color.toColor()) }
+}
+
 @Composable
 private fun DayCell(
     date: LocalDate,
@@ -866,8 +889,9 @@ private fun DayCell(
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(10.dp)
     val sorted = list.sortedWith(ShifterState.cellOrder(data))
-    val main = sorted.take(2).mapNotNull { a -> data.shift(a.shiftId)?.let { a to it } }
-    val old = before.take((3 - main.size).coerceAtLeast(1)) // turno de antes de un cambio aplicado, abajo
+    val main = mergeMT(sorted.take(2).mapNotNull { a -> data.shift(a.shiftId)?.let { a to it } })
+    // turno de antes de un cambio aplicado, abajo (Mañana y Tarde juntas van en un solo bloque)
+    val old = mergeMTOld(before, data).take((3 - main.size).coerceAtLeast(1))
     val rows = main.size + old.size
     val weekend = date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
     val border = when {
@@ -883,7 +907,7 @@ private fun DayCell(
             .aspectRatio(0.68f)
             .alpha(if (inMonth) 1f else 0.42f)
             .clip(shape)
-            .background(if (main.isEmpty()) palette.cellEmpty else main.first().second.color.toColor())
+            .background(if (main.isEmpty()) palette.cellEmpty else main.first().color)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
             .clickable(onClick = onClick),
     ) {
@@ -891,17 +915,17 @@ private fun DayCell(
             // franja superior libre para el número del día, con el color del primer turno
             Column(Modifier.fillMaxSize().padding(top = 12.dp)) {
                 old.takeIf { main.isEmpty() }?.let { Spacer(Modifier.weight(1f)) }
-                main.forEach { (a, s) ->
-                    val bg = s.color.toColor()
+                main.forEach { b ->
+                    val bg = b.color
                     val fg = contrastOn(bg)
                     Box(Modifier.weight(1f).fillMaxWidth().background(bg), contentAlignment = Alignment.Center) {
                         if (rows > 1) {
                             // media celda: letra y asignación en una línea (debajo no cabía y se cortaba, p. ej. M CAP del 25/11)
                             Text(
-                                s.abbr + (if (a.task.isNotEmpty()) " ${a.task}" else ""),
+                                b.abbr + (if (b.task.isNotEmpty()) " ${b.task}" else ""),
                                 color = fg,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = if (a.task.length > 2) 9.sp else 11.sp,
+                                fontSize = if (b.task.length > 2) 9.sp else 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Clip,
                             )
@@ -909,15 +933,15 @@ private fun DayCell(
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                s.abbr,
+                                b.abbr,
                                 color = fg,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 17.sp,
+                                fontSize = if (b.abbr.length > 2) 14.sp else 17.sp,
                                 maxLines = 1,
                             )
-                            if (a.task.isNotEmpty()) {
+                            if (b.task.isNotEmpty()) {
                                 Text(
-                                    a.task,
+                                    b.task,
                                     color = fg,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
@@ -933,15 +957,14 @@ private fun DayCell(
                         }
                     }
                 }
-                old.forEach { s ->
-                    val bg = s.color.toColor()
-                    Box(Modifier.weight(1f).fillMaxWidth().background(bg), contentAlignment = Alignment.Center) {
-                        Text(s.abbr, color = contrastOn(bg), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1)
+                old.forEach { b ->
+                    Box(Modifier.weight(1f).fillMaxWidth().background(b.color), contentAlignment = Alignment.Center) {
+                        Text(b.abbr, color = contrastOn(b.color), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1)
                     }
                 }
             }
         }
-        val numColor = if (main.isNotEmpty()) contrastOn(main.first().second.color.toColor()).copy(alpha = 0.85f)
+        val numColor = if (main.isNotEmpty()) contrastOn(main.first().color).copy(alpha = 0.85f)
         else MaterialTheme.colorScheme.onSurfaceVariant
         Text("%02d".format(date.dayOfMonth), Modifier.padding(start = 4.dp, top = 2.dp), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = numColor)
         Row(Modifier.align(Alignment.TopEnd).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {

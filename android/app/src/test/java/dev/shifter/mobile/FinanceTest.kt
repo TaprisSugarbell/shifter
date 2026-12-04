@@ -22,7 +22,7 @@ class FinanceTest {
             val c = cases.getJSONObject(i)
             val r = Finance.compute(st, c.getInt("person_id"), YearMonth.of(c.getInt("year"), c.getInt("month")))
             val exp = c.getJSONArray("lines").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-                .map { FinanceLine(it.getString("label"), it.getString("detail"), it.getDouble("amount"), it.getString("kind")) }
+                .map { FinanceLine(it.getString("label"), it.getString("detail"), it.getDouble("amount"), it.getString("kind"), it.optString("code")) }
             val notes = c.getJSONArray("notes").let { a -> (0 until a.length()).map { a.getString(it) } }
             val tag = "#$i ${c.getString("label")} persona ${c.getInt("person_id")}"
             if (r.lines != exp) failures += "$tag\n  web=$exp\n  app=${r.lines}"

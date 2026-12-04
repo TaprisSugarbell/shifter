@@ -134,8 +134,9 @@ fun buildCalendarBitmap(
             p.style = Paint.Style.FILL; p.color = bg2
             c.drawRect(x, y, x + cw, y + ch, p)
             // turno actual arriba; si hubo un cambio aplicado, el de antes abajo (como la web)
-            val now = assigns.take(3).map { a -> data.shift(a.shiftId)!!.let { s -> Triple(s.abbr, s.color.toInt(), a.task) } }
-            val old = before[key].orEmpty().take((3 - now.size).coerceAtLeast(1)).map { Triple(it.abbr, it.color.toInt(), "") }
+            val now = mtMerge(assigns.take(3).map { a -> data.shift(a.shiftId)!!.let { s -> Triple(s.abbr, s.color.toInt(), a.task) } }, data)
+            val old = mtMerge(before[key].orEmpty().map { Triple(it.abbr, it.color.toInt(), "") }, data)
+                .take((3 - now.size).coerceAtLeast(1))
             val blocks = now + old
             val bh = if (blocks.isEmpty()) ch else ch / blocks.size
             blocks.forEachIndexed { i, (abbr, sc, task) ->
@@ -187,4 +188,15 @@ fun buildCalendarBitmap(
         }
     }
     return bmp
+}
+
+/** Mañana y Tarde del mismo día se dibujan como un solo bloque morado «M/T», igual que en el calendario. */
+private fun mtMerge(blocks: List<Triple<String, Int, String>>, data: ShifterState): List<Triple<String, Int, String>> {
+    val groupOf = { abbr: String -> data.shifts.firstOrNull { it.abbr == abbr }?.group.orEmpty() }
+    val i = blocks.indexOfFirst { groupOf(it.first) == "mañana" }
+    val j = blocks.indexOfFirst { groupOf(it.first) == "tarde" }
+    if (i < 0 || j < 0) return blocks
+    val task = listOf(blocks[i].third, blocks[j].third).filter { it.isNotBlank() }.joinToString("/")
+    return blocks.filterIndexed { k, _ -> k != j }
+        .map { if (groupOf(it.first) == "mañana") Triple("M/T", 0xFF7E57C2.toInt(), task) else it }
 }

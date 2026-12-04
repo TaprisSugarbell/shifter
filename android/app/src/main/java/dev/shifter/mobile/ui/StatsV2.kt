@@ -128,6 +128,10 @@ private fun periodLabel(month: YearMonth, period: Int) = when (period) {
 
 private val WORK = setOf("mañana", "tarde", "noche")
 
+// Días que no cuentan para la equidad: nadie elige estar de vacaciones ese mes, sin contrato,
+// con un imprevisto o enfermo. Se compara a cada quien solo por los días en que estuvo disponible.
+private val AWAY = setOf("vacacion", "notrabajado", "permiso", "incapacidad")
+
 /** 3 → "3"; 3.67 → "3.7" (las medias del equipo con un decimal). */
 private fun num(v: Double): String = if (v % 1.0 == 0.0) "${v.toInt()}" else "%.1f".format(java.util.Locale.US, v)
 
@@ -153,6 +157,17 @@ private class V2Metrics(val data: ShifterState, val start: LocalDate, val end: L
 
     /** Puesto (1 = el que más) entre las personas activas. */
     fun rank(k: Kpi, pid: Int): Int = active.map { k.value(it.id) }.sortedDescending().indexOf(k.value(pid)).let { if (it < 0) 0 else it + 1 }
+
+    private val totalDays = java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt().coerceAtLeast(0)
+
+    /** Días fuera del periodo: vacación, no trabajado, permiso o incapacidad. */
+    fun away(pid: Int): Int = data.assignments
+        .filter { it.personId == pid && it.date >= start.toString() && it.date < end.toString() }
+        .groupBy { it.date }
+        .count { (_, rows) -> rows.any { data.shift(it.shiftId)?.group in AWAY } }
+
+    /** Días en que esa persona estuvo disponible. */
+    fun avail(pid: Int): Int = (totalDays - away(pid)).coerceAtLeast(0)
 
     /** 100 = todos igual; baja cuanto más desigual (coeficiente de variación). */
     fun fairness(v: (Int) -> Double): Int {
@@ -341,7 +356,10 @@ private fun Fairness(m: V2Metrics, pid: Int, onPerson: (Int) -> Unit) {
         2 -> { id -> m.rs.weekendDays(id).toDouble() }
         else -> { id -> m.rs.minutes(id).toDouble() }
     }
-    val score = remember(m, metric) { m.fairness(value) }
+    // el reparto se mide por día disponible: así las vacaciones, los permisos, los días no
+    // trabajados y las incapacidades no hacen parecer desigual al equipo
+    val rate: (Int) -> Double = { id -> m.avail(id).let { if (it > 0) value(id) / it else 0.0 } }
+    val score = remember(m, metric) { m.fairness(rate) }
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         opts.forEachIndexed { i, l -> SegmentedButton(selected = metric == i, onClick = { metric = i }, shape = SegmentedButtonDefaults.itemShape(i, opts.size)) { Text(l) } }
     }
@@ -356,25 +374,31 @@ private fun Fairness(m: V2Metrics, pid: Int, onPerson: (Int) -> Unit) {
                 when { score >= 85 -> "Equilibrado"; score >= 65 -> "Algo desigual"; else -> "Muy desigual" } + " entre ${m.active.size} personas",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val rows = m.active.map { it to value(it.id) }.sortedByDescending { it.second }
+            val rows = m.active.map { Triple(it, rate(it.id), value(it.id)) }.sortedByDescending { it.second }
             val max = rows.maxOfOrNull { it.second }?.takeIf { it > 0 } ?: 1.0
             val avg = if (rows.isEmpty()) 0.0 else rows.sumOf { it.second } / rows.size
             Spacer(Modifier.height(8.dp))
-            rows.forEach { (p, v) ->
+            rows.forEach { (p, r, v) ->
+                val fuera = m.away(p.id)
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { onPerson(p.id) }.padding(vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(p.color.toColor()))
-                    Text(p.display, Modifier.width(92.dp).padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Text(p.display + if (fuera > 0) " ·${fuera}d" else "", Modifier.width(100.dp).padding(start = 6.dp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelMedium, fontWeight = if (p.id == pid) FontWeight.Bold else FontWeight.Normal)
                     Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                        Box(Modifier.fillMaxWidth((v / max).toFloat().coerceIn(0f, 1f)).fillMaxHeight()
+                        Box(Modifier.fillMaxWidth((r / max).toFloat().coerceIn(0f, 1f)).fillMaxHeight()
                             .background(if (p.id == pid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)))
                     }
                     val txt = if (metric == 0) fmtMinutes(v.roundToInt()) else "${v.roundToInt()}"
                     Text(txt, Modifier.width(56.dp).padding(start = 6.dp), style = MaterialTheme.typography.labelMedium,
-                        color = if (avg > 0 && v > avg * 1.15) Color(0xFFE8753A) else MaterialTheme.colorScheme.onSurface)
+                        color = if (avg > 0 && r > avg * 1.15) Color(0xFFE8753A) else MaterialTheme.colorScheme.onSurface)
                 }
             }
+            Text(
+                "Se compara por día disponible: las vacaciones, los permisos, los días no trabajados y las incapacidades no cuentan (·d = días fuera).",
+                Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

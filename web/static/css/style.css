@@ -2316,10 +2316,12 @@ kbd {
 /* --- Finanzas (finance.js) --- */
 .fin-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 6px; }
 .fin-bar h3 { margin: 0; }
-.fin-nav { display: flex; align-items: center; gap: 6px; }
+.fin-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
 .fin-year { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 46px; text-align: center; }
-.fin-months { display: flex; flex-wrap: wrap; gap: 2px; background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 3px; margin-bottom: 8px; }
-.fin-months .seg-btn { padding: 5px 9px; text-transform: capitalize; }
+.fin-year::first-letter { text-transform: uppercase; }
+.fin-h4 { margin: 14px 0 2px; font-size: 13px; color: var(--muted); }
+.fin-mrow { cursor: pointer; }
+.fin-mrow:hover td { background: var(--bg3); }
 .fin-head { margin-bottom: 8px; }
 .fin-net-lbl { color: var(--muted); font-size: 12px; }
 .fin-net { font-size: 30px; font-weight: 800; color: var(--accent); line-height: 1.15; }

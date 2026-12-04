@@ -3,6 +3,10 @@
 (function () {
   const WORK = new Set(["mañana", "tarde", "noche"]);
   const SKIP = new Set(["notrabajado", "permiso", "incapacidad"]);
+  // Días que no cuentan para la equidad: vacación, no trabajado, permiso e incapacidad.
+  // Nadie elige estar de vacaciones ese mes, sin contrato, con un imprevisto o enfermo: se compara
+  // a cada quien solo por los días en que estuvo disponible.
+  const AWAY = new Set(["vacacion", "notrabajado", "permiso", "incapacidad"]);
   const WD = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
   let period = "mes"; // mes | trimestre | año
   let fairMetric = "hours";
@@ -38,7 +42,7 @@
     const per = new Map();
     for (const p of state.people) {
       const days = by.get(p.id) || new Map();
-      const o = { worked: 0, minutes: 0, nights: 0, weekend: 0, run: 0, wd: [0, 0, 0, 0, 0, 0, 0], tasks: {} };
+      const o = { worked: 0, minutes: 0, nights: 0, weekend: 0, run: 0, away: 0, avail: 0, wd: [0, 0, 0, 0, 0, 0, 0], tasks: {} };
       for (const [d, l] of days) {
         if (!works(l)) continue;
         o.worked++;
@@ -49,12 +53,15 @@
         if (wd >= 5) o.weekend++;
         for (const a of l) if ((a.task || "").trim()) { const t = a.task.trim().toUpperCase(); o.tasks[t] = (o.tasks[t] || 0) + 1; }
       }
-      let run = 0;
+      let run = 0, total = 0;
       for (let d = new Date(start); d < end; d = addDays(d, 1)) {
         const l = days.get(iso(d));
+        total++;
+        if (l && l.some((a) => AWAY.has(g(a)))) o.away++;
         run = l && works(l) ? run + 1 : 0;
         o.run = Math.max(o.run, run);
       }
+      o.avail = Math.max(0, total - o.away);
       o.swaps = (state.swaps || []).filter((sw) => (sw.person_a === p.id || sw.person_b === p.id) && sw.status !== "rechazado" &&
         String(sw.created_at || "").slice(0, 10) >= s && String(sw.created_at || "").slice(0, 10) < e).length;
       o.saldo = (state.balance || []).filter((b) => b.person_id === p.id && b.date >= s && b.date < e).reduce((t, b) => t + b.minutes, 0);
@@ -159,14 +166,22 @@
 
     const fm = { hours: ["Horas", "minutes"], nights: ["Noches", "nights"], weekend: ["Findes", "weekend"] };
     const fk = fm[fairMetric][1];
-    const fvals = active.map((q) => per.get(q.id)[fk]);
-    const score = fairness(fvals);
-    const fmax = Math.max(1, ...fvals), favg = fvals.reduce((a, b) => a + b, 0) / Math.max(1, fvals.length);
-    const fairRows = active.map((q) => [q, per.get(q.id)[fk]]).sort((a, b) => b[1] - a[1]).map(([q, v]) => `
-      <div class="v2-fair-row${q.id === p.id ? " me" : ""}" data-pid="${q.id}">
-        <span class="dot" style="background:${q.color}"></span><span class="name">${esc(displayName(q))}</span>
-        <span class="v2-bar"><i style="width:${(v / fmax) * 100}%"></i></span>
-        <span class="v2-bar-val${favg && v > favg * 1.15 ? " hi" : ""}">${fk === "minutes" ? fmtHours(v) : v}</span></div>`).join("");
+    // el reparto se mide por día disponible: las vacaciones, los permisos, los días no trabajados
+    // y las incapacidades no cuentan (nadie los elige), así que no hacen parecer desigual al equipo
+    const rateOf = (q) => { const o = per.get(q.id); return o.avail ? o[fk] / o.avail : 0; };
+    const frates = active.map(rateOf);
+    const score = fairness(frates);
+    const fmax = Math.max(1e-9, ...frates), favg = frates.reduce((a, b) => a + b, 0) / Math.max(1, frates.length);
+    const anyAway = active.some((q) => per.get(q.id).away > 0);
+    const fairRows = active.map((q) => [q, rateOf(q)]).sort((a, b) => b[1] - a[1]).map(([q, r]) => {
+      const o = per.get(q.id);
+      const v = o[fk];
+      return `
+      <div class="v2-fair-row${q.id === p.id ? " me" : ""}" data-pid="${q.id}" title="${o.away ? `${o.away} día${o.away === 1 ? "" : "s"} fuera (vacación, permiso, no trabajado o incapacidad): no cuentan` : "Sin días fuera en el periodo"}">
+        <span class="dot" style="background:${q.color}"></span><span class="name">${esc(displayName(q))}${o.away ? ` <span class="muted">· ${o.away} d fuera</span>` : ""}</span>
+        <span class="v2-bar"><i style="width:${(r / fmax) * 100}%"></i></span>
+        <span class="v2-bar-val${favg && r > favg * 1.15 ? " hi" : ""}">${fk === "minutes" ? fmtHours(v) : v}</span></div>`;
+    }).join("");
     const scoreCls = score >= 85 ? "ok" : score >= 65 ? "mid" : "bad";
 
     const groups = [["mañana", "M"], ["tarde", "T"], ["noche", "N"]].filter(([gk]) => cov.some(([, c]) => c[gk]));
@@ -205,7 +220,8 @@
         ${taskRows.length ? `<section><h4 class="stats-sub">Asignaciones (tú vs media)</h4>${bars(taskRows)}</section>` : ""}
         <section><h4 class="stats-sub">Equidad del equipo</h4>
           <div class="seg small">${Object.entries(fm).map(([k, [l]]) => `<button class="seg-btn ${fairMetric === k ? "on" : ""}" data-v2f="${k}">${l}</button>`).join("")}</div>
-          <div class="v2-card"><div class="v2-score ${scoreCls}">Reparto <b>${score}/100</b> · ${score >= 85 ? "equilibrado" : score >= 65 ? "algo desigual" : "muy desigual"} entre ${active.length} personas</div>${fairRows}</div></section>
+          <div class="v2-card"><div class="v2-score ${scoreCls}">Reparto <b>${score}/100</b> · ${score >= 85 ? "equilibrado" : score >= 65 ? "algo desigual" : "muy desigual"} entre ${active.length} personas</div>${fairRows}
+          <div class="muted v2-note">Se compara por día disponible: las vacaciones, los permisos, los días no trabajados y las incapacidades no cuentan.${anyAway ? "" : " Nadie tuvo días fuera en el periodo."}</div></div></section>
         <section><h4 class="stats-sub">Cobertura por turno</h4>
           <div class="v2-card">${groups.length ? `<table class="stats-table v2-cov"><thead><tr><th></th><th>Mín</th><th>Media</th><th>Máx</th></tr></thead><tbody>${covRows}</tbody></table>
           <h5>Días con menos gente</h5><ul class="v2-thin">${thin}</ul>` : `<span class="muted">Sin turnos en el periodo.</span>`}</div></section>

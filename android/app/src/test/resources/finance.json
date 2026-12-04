@@ -2756,49 +2756,57 @@
      "label": "Sueldo de junio",
      "detail": "mes completo · base 527.72",
      "amount": 527.72,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de marzo",
      "detail": "0 noches y 0 tardes · hora 2.1279",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Alimentación de mayo",
      "detail": "16 días × 1.25",
      "amount": 20.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de mayo",
      "detail": "16 días × 2.00",
      "amount": 32.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     },
     {
      "label": "Prima",
      "detail": "31 días de junio a mayo × 70 %",
      "amount": 31.37,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "prima"
     },
     {
      "label": "AFP",
      "detail": "7.25 % de 527.72",
      "amount": -38.26,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "afp"
     },
     {
      "label": "ISSS",
      "detail": "3 % de 527.72",
      "amount": -15.83,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "isss"
     },
     {
      "label": "Fondo de protección",
      "detail": "1.2 % de 527.72",
      "amount": -6.33,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "fondo"
     }
    ],
    "ingresos": 611.09,
@@ -2820,43 +2828,50 @@
      "label": "Sueldo de septiembre",
      "detail": "mes completo · base 527.72",
      "amount": 527.72,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de junio",
      "detail": "0 noches y 0 tardes · hora 2.1988",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Alimentación de agosto",
      "detail": "14 días × 1.25",
      "amount": 17.5,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de agosto",
      "detail": "14 días × 2.00",
      "amount": 28.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     },
     {
      "label": "AFP",
      "detail": "7.25 % de 527.72",
      "amount": -38.26,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "afp"
     },
     {
      "label": "ISSS",
      "detail": "3 % de 527.72",
      "amount": -15.83,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "isss"
     },
     {
      "label": "Fondo de protección",
      "detail": "1.2 % de 527.72",
      "amount": -6.33,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "fondo"
     }
    ],
    "ingresos": 573.22,
@@ -2878,43 +2893,50 @@
      "label": "Sueldo de octubre",
      "detail": "mes completo · base 527.72",
      "amount": 527.72,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de julio",
      "detail": "5 noches y 2 tardes · hora 2.1279",
      "amount": 54.79,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Alimentación de septiembre",
      "detail": "15 días × 1.25",
      "amount": 18.75,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de septiembre",
      "detail": "15 días × 2.00",
      "amount": 30.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     },
     {
      "label": "AFP",
      "detail": "7.25 % de 582.51",
      "amount": -42.23,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "afp"
     },
     {
      "label": "ISSS",
      "detail": "3 % de 582.51",
      "amount": -17.48,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "isss"
     },
     {
      "label": "Fondo de protección",
      "detail": "1.2 % de 527.72",
      "amount": -6.33,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "fondo"
     }
    ],
    "ingresos": 631.26,
@@ -2936,49 +2958,57 @@
      "label": "Sueldo de noviembre",
      "detail": "29 de 30 días · base 527.72",
      "amount": 510.13,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de agosto",
      "detail": "4 noches y 0 tardes · hora 2.1279",
      "amount": 40.43,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Asueto de agosto",
      "detail": "15 h × 2 · hora 2.1279",
      "amount": 63.84,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "asueto"
     },
     {
      "label": "Alimentación de octubre",
      "detail": "16 días × 1.25",
      "amount": 20.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de octubre",
      "detail": "16 días × 2.00",
      "amount": 32.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     },
     {
      "label": "AFP",
      "detail": "7.25 % de 614.40",
      "amount": -44.54,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "afp"
     },
     {
      "label": "ISSS",
      "detail": "3 % de 614.40",
      "amount": -18.43,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "isss"
     },
     {
      "label": "Fondo de protección",
      "detail": "1.2 % de 510.13",
      "amount": -6.12,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "fondo"
     }
    ],
    "ingresos": 666.4,
@@ -3000,43 +3030,50 @@
      "label": "Sueldo de diciembre",
      "detail": "mes completo · base 527.72",
      "amount": 527.72,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de septiembre",
      "detail": "4 noches y 2 tardes · hora 2.1988",
      "amount": 46.18,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Alimentación de noviembre",
      "detail": "14 días × 1.25",
      "amount": 17.5,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de noviembre",
      "detail": "14 días × 2.00",
      "amount": 28.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     },
     {
      "label": "AFP",
      "detail": "7.25 % de 573.90",
      "amount": -41.61,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "afp"
     },
     {
      "label": "ISSS",
      "detail": "3 % de 573.90",
      "amount": -17.22,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "isss"
     },
     {
      "label": "Fondo de protección",
      "detail": "1.2 % de 527.72",
      "amount": -6.33,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "fondo"
     }
    ],
    "ingresos": 619.4,
@@ -3059,43 +3096,50 @@
      "label": "Sueldo de enero",
      "detail": "20 de 31 días · base 527.72",
      "amount": 340.46,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de octubre",
      "detail": "0 noches y 0 tardes · hora 2.1279",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Alimentación de diciembre",
      "detail": "16 días × 1.25",
      "amount": 20.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de diciembre",
      "detail": "16 días × 2.00",
      "amount": 32.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     },
     {
      "label": "AFP",
      "detail": "7.25 % de 340.46",
      "amount": -24.68,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "afp"
     },
     {
      "label": "ISSS",
      "detail": "3 % de 340.46",
      "amount": -10.21,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "isss"
     },
     {
      "label": "Fondo de protección",
      "detail": "1.2 % de 340.46",
      "amount": -4.09,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "fondo"
     }
    ],
    "ingresos": 392.46,
@@ -3117,37 +3161,43 @@
      "label": "Sueldo de febrero",
      "detail": "0 de 28 días · base 527.72",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de noviembre",
      "detail": "4 noches y 3 tardes · hora 2.1988",
      "amount": 48.37,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Alimentación de enero",
      "detail": "10 días × 1.25",
      "amount": 12.5,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de enero",
      "detail": "10 días × 2.00",
      "amount": 20.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     },
     {
      "label": "AFP",
      "detail": "7.25 % de 48.37",
      "amount": -3.51,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "afp"
     },
     {
      "label": "ISSS",
      "detail": "3 % de 48.37",
      "amount": -1.45,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "isss"
     }
    ],
    "ingresos": 80.87,
@@ -3170,43 +3220,50 @@
      "label": "Sueldo de marzo",
      "detail": "0 de 31 días · base 527.72",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de diciembre",
      "detail": "4 noches y 0 tardes · hora 2.1279",
      "amount": 40.43,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Asueto de diciembre",
      "detail": "16 h × 2 · hora 2.1279",
      "amount": 68.09,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "asueto"
     },
     {
      "label": "Alimentación de febrero",
      "detail": "0 días × 1.25",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de febrero",
      "detail": "0 días × 2.00",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     },
     {
      "label": "AFP",
      "detail": "7.25 % de 108.52",
      "amount": -7.87,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "afp"
     },
     {
      "label": "ISSS",
      "detail": "3 % de 108.52",
      "amount": -3.26,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "isss"
     }
    ],
    "ingresos": 108.52,
@@ -3229,31 +3286,36 @@
      "label": "Sueldo de junio",
      "detail": "0 de 30 días · base 527.72",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de marzo",
      "detail": "0 noches y 0 tardes · hora 2.1279",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Alimentación de mayo",
      "detail": "0 días × 1.25",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de mayo",
      "detail": "0 días × 2.00",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     },
     {
      "label": "Prima",
      "detail": "233 días de junio a mayo × 70 %",
      "amount": 235.81,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "prima"
     }
    ],
    "ingresos": 235.81,
@@ -3276,43 +3338,50 @@
      "label": "Sueldo de diciembre",
      "detail": "mes completo · base 625.50",
      "amount": 625.5,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de septiembre",
      "detail": "0 noches y 0 tardes · hora 2.5000",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Alimentación de noviembre",
      "detail": "15 días × 1.25",
      "amount": 18.75,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de noviembre",
      "detail": "15 días × 2.00",
      "amount": 30.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     },
     {
      "label": "AFP",
      "detail": "7.25 % de 625.50",
      "amount": -45.35,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "afp"
     },
     {
      "label": "ISSS",
      "detail": "3 % de 625.50",
      "amount": -18.77,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "isss"
     },
     {
      "label": "Fondo de protección",
      "detail": "1.2 % de 625.50",
      "amount": -7.51,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "fondo"
     }
    ],
    "ingresos": 674.25,
@@ -3335,25 +3404,29 @@
      "label": "Sueldo de enero",
      "detail": "0 de 31 días · base 625.50",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de octubre",
      "detail": "0 noches y 0 tardes · hora 2.4194",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Alimentación de diciembre",
      "detail": "21 días × 1.25",
      "amount": 26.25,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de diciembre",
      "detail": "21 días × 2.00",
      "amount": 42.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     }
    ],
    "ingresos": 68.25,
@@ -3376,43 +3449,50 @@
      "label": "Sueldo de marzo",
      "detail": "0 de 31 días · base 625.50",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de diciembre",
      "detail": "1 noche y 11 tardes · hora 2.5222",
      "amount": 39.72,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Asueto de diciembre",
      "detail": "24 h × 2 · hora 2.5222",
      "amount": 121.06,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "asueto"
     },
     {
      "label": "Alimentación de febrero",
      "detail": "0 días × 1.25",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de febrero",
      "detail": "0 días × 2.00",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     },
     {
      "label": "AFP",
      "detail": "7.25 % de 160.78",
      "amount": -11.66,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "afp"
     },
     {
      "label": "ISSS",
      "detail": "3 % de 160.78",
      "amount": -4.82,
-     "kind": "descuento"
+     "kind": "descuento",
+     "code": "isss"
     }
    ],
    "ingresos": 160.78,
@@ -3435,25 +3515,29 @@
      "label": "Sueldo de diciembre",
      "detail": "0 de 31 días · base 527.72",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "sueldo"
     },
     {
      "label": "Nocturnidad de septiembre",
      "detail": "0 noches y 0 tardes · hora 2.1988",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "nocturnidad"
     },
     {
      "label": "Alimentación de noviembre",
      "detail": "0 días × 1.25",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "alimentacion"
     },
     {
      "label": "Transporte de noviembre",
      "detail": "0 días × 2.00",
      "amount": 0.0,
-     "kind": "ingreso"
+     "kind": "ingreso",
+     "code": "transporte"
     }
    ],
    "ingresos": 0.0,

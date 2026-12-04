@@ -2339,6 +2339,22 @@ def finance_salary():
         conn.close()
 
 
+@api.get("/api/finance/year")
+def finance_year():
+    """Los doce pagos del año sumados por concepto (vista anual de Finanzas)."""
+    person_id = request.args.get("person_id", type=int)
+    year = request.args.get("year", type=int) or date.today().year
+    if not 1900 <= year <= 2999:
+        return jsonify({"error": "Año inválido"}), 400
+    conn = get_db()
+    try:
+        if not person_id or not conn.execute("SELECT 1 FROM people WHERE id = ?", (person_id,)).fetchone():
+            return jsonify({"error": "Persona no encontrada"}), 404
+        return jsonify(finance.compute_year_db(conn, person_id, year))
+    finally:
+        conn.close()
+
+
 @api.get("/api/export/csv")
 def export_csv():
     conn = get_db()

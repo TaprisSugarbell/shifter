@@ -18,7 +18,7 @@
   ];
   const money = (n) => `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const ymOf = (y, m) => `${y}-${String(m).padStart(2, "0")}`;
-  let view = null; // { personId, y, m } del pago que se ve en la sección
+  let view = null; // { personId, y, m, mode: "mes" | "anio" } de lo que se ve en la sección
 
   window.financeEnabled = () => state.settings.finance_enabled === "1";
 
@@ -38,6 +38,10 @@
 
   async function fetchSalary(personId, ym) {
     return api("GET", `/api/finance/salary?person_id=${personId}${ym ? `&pay=${ym}` : ""}`);
+  }
+
+  async function fetchYear(personId, y) {
+    return api("GET", `/api/finance/year?person_id=${personId}&year=${y}`);
   }
 
   function payLabel(r) {
@@ -70,6 +74,32 @@
       ${r.notes.map((n) => `<p class="fin-note">${esc(n)}</p>`).join("")}`;
   }
 
+  // Vista anual: cada concepto sumado en los doce pagos del año, y el neto de cada mes
+  function yearHtml(r) {
+    const rows = r.lines.map((l) => `
+      <tr class="${l.kind === "descuento" ? "fin-minus" : ""}${l.amount === 0 ? " fin-zero" : ""}">
+        <td><div>${esc(l.label)}</div><div class="fin-detail">${esc(l.detail)}</div></td>
+        <td class="fin-amt">${l.kind === "descuento" ? "−" : ""}${money(Math.abs(l.amount))}</td>
+      </tr>`).join("");
+    const months = r.months.map((m) => `
+      <tr class="fin-mrow" onclick="financeMonth(${m.month})" title="Ver el desglose de ${esc(m.label)}">
+        <td><div>${esc(m.label)}</div><div class="fin-detail">cobras ${money(m.ingresos)} · descuentos ${money(m.descuentos)}</div></td>
+        <td class="fin-amt">${money(m.net)}</td>
+      </tr>`).join("");
+    return `
+      <div class="fin-head">
+        <div class="fin-net-lbl">Los doce pagos de ${esc(String(r.year))}</div>
+        <div class="fin-net">${money(r.net)}</div>
+        <div class="fin-sub">Cobras ${money(r.ingresos)} · descuentos ${money(r.descuentos)}</div>
+      </div>
+      <table class="fin-table"><tbody>${rows}
+        <tr class="fin-total"><td>Neto estimado del año</td><td class="fin-amt">${money(r.net)}</td></tr>
+      </tbody></table>
+      <h4 class="fin-h4">Mes por mes</h4>
+      <table class="fin-table"><tbody>${months}</tbody></table>
+      ${r.notes.map((n) => `<p class="fin-note">${esc(n)}</p>`).join("")}`;
+  }
+
   // Ventana del botón «Pago»: solo el resumen; el desglose se ve en la pestaña Finanzas
   window.loadPaySalary = async function (el, ym) {
     if (!el) return;
@@ -89,29 +119,38 @@
   window.openFinanceFromPay = function (ev, ym) {
     ev.preventDefault();
     closePayPop();
-    view = { personId: state.activePersonId, y: Number(ym.slice(0, 4)), m: Number(ym.slice(5)) };
+    view = { personId: state.activePersonId, y: Number(ym.slice(0, 4)), m: Number(ym.slice(5)), mode: "mes" };
     setSection("finance");
   };
 
+  // Vista mensual: un pago antes o después
   window.financeShift = function (n) {
-    let t = view.y * 12 + (view.m - 1) + n;
+    const t = view.y * 12 + (view.m - 1) + n;
     view = { ...view, y: Math.floor(t / 12), m: (t % 12) + 1 };
     window.renderFinance();
   };
 
-  // Elegir mes y año como en Estadísticas: año con ‹ › y los doce meses en una fila
+  // Vista anual: un año antes o después
   window.financeYear = function (n) {
     view = { ...view, y: view.y + n };
     window.renderFinance();
   };
 
+  // Separador Mes / Año
+  window.financeMode = function (mode) {
+    if (view.mode === mode) return;
+    view = { ...view, mode };
+    window.renderFinance();
+  };
+
+  // Desde la vista anual: ver el desglose de ese mes
   window.financeMonth = function (m) {
-    view = { ...view, m };
+    view = { ...view, m, mode: "mes" };
     window.renderFinance();
   };
 
   window.financeNext = function () {
-    view = { personId: state.activePersonId, y: null, m: null };
+    view = { personId: state.activePersonId, y: null, m: null, mode: "mes" };
     window.renderFinance();
   };
 
@@ -215,32 +254,39 @@
   window.renderFinance = async function () {
     const el = $("#financeContent");
     const pid = state.activePersonId;
-    if (!view || view.personId !== pid) view = { personId: pid, y: null, m: null };
+    if (!view || view.personId !== pid) view = { personId: pid, y: null, m: null, mode: "mes" };
+    const anual = view.mode === "anio";
     const ym = view.y ? ymOf(view.y, view.m) : null;
     el.innerHTML = `<div class="v2-card"><p class="muted">Calculando…</p></div>`;
     let r;
     try {
-      r = await fetchSalary(pid, ym);
+      r = anual ? await fetchYear(pid, view.y || new Date().getFullYear()) : await fetchSalary(pid, ym);
     } catch (e) {
       el.innerHTML = `<div class="v2-card"><p class="muted">${esc(e.message)}</p></div>`;
       return;
     }
     if (state.section !== "finance" || state.activePersonId !== pid) return;
-    view = { personId: pid, y: r.year, m: r.month };
+    view = anual
+      ? { personId: pid, y: r.year, m: view.m || new Date().getMonth() + 1, mode: "anio" }
+      : { personId: pid, y: r.year, m: r.month, mode: "mes" };
+    const nav = anual
+      ? `<button class="btn icon" title="Año anterior" onclick="financeYear(-1)">‹</button>
+         <span class="fin-year">${r.year}</span>
+         <button class="btn icon" title="Año siguiente" onclick="financeYear(1)">›</button>`
+      : `<button class="btn icon" title="Pago anterior" onclick="financeShift(-1)">‹</button>
+         <span class="fin-year">Pago de ${esc(MONTHS_L[r.month - 1])} ${r.year}</span>
+         <button class="btn icon" title="Pago siguiente" onclick="financeShift(1)">›</button>
+         <button class="btn" onclick="financeNext()">Próximo pago</button>`;
     el.innerHTML = `
       <div class="fin-bar">
         <h3>Finanzas · ${esc(personById(pid)?.name || "")}</h3>
-        <div class="fin-nav">
-          <button class="btn icon" title="Año anterior" onclick="financeYear(-1)">‹</button>
-          <span class="fin-year">${r.year}</span>
-          <button class="btn icon" title="Año siguiente" onclick="financeYear(1)">›</button>
-          <button class="btn" onclick="financeNext()">Próximo pago</button>
+        <div class="seg small">
+          <button class="seg-btn ${anual ? "" : "on"}" onclick="financeMode('mes')">Mes</button>
+          <button class="seg-btn ${anual ? "on" : ""}" onclick="financeMode('anio')">Año</button>
         </div>
       </div>
-      <div class="fin-months">${MONTHS_L.map((name, i) => `
-        <button class="seg-btn ${i + 1 === r.month ? "on" : ""}" title="Pago de ${esc(name)} ${r.year}"
-          onclick="financeMonth(${i + 1})">${esc(name.slice(0, 3))}</button>`).join("")}</div>
-      <div class="v2-card">${breakdownHtml(r)}</div>
+      <div class="fin-nav">${nav}</div>
+      <div class="v2-card">${anual ? yearHtml(r) : breakdownHtml(r)}</div>
       ${personBlock(pid)}
       ${ratesBlock()}`;
   };

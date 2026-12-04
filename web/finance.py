@@ -208,8 +208,8 @@ def compute(settings, shifts, assignments, person_id, y, m):
     data = Data(shifts, assignments, person_id)
     lines, notes = [], []
 
-    def line(label, detail, amount, kind="ingreso"):
-        lines.append({"label": label, "detail": detail, "amount": r2(amount), "kind": kind})
+    def line(label, detail, amount, kind="ingreso", code=""):
+        lines.append({"label": label, "detail": detail, "amount": r2(amount), "kind": kind, "code": code})
 
     # sueldo del mes de pago
     base = base_for(cfg, person_id, y, m)
@@ -217,10 +217,10 @@ def compute(settings, shifts, assignments, person_id, y, m):
     counted = sum(1 for d in days if data.counted(d))
     if counted == len(days):
         sueldo = r2(base)
-        line(f"Sueldo de {MONTHS[m - 1]}", f"mes completo · base {fmt(base)}", sueldo)
+        line(f"Sueldo de {MONTHS[m - 1]}", f"mes completo · base {fmt(base)}", sueldo, code="sueldo")
     else:
         sueldo = r2(base / len(days) * counted)
-        line(f"Sueldo de {MONTHS[m - 1]}", f"{counted} de {len(days)} días · base {fmt(base)}", sueldo)
+        line(f"Sueldo de {MONTHS[m - 1]}", f"{counted} de {len(days)} días · base {fmt(base)}", sueldo, code="sueldo")
         if counted == 0:
             notes.append(f"{MONTHS[m - 1].capitalize()} no tiene días en el calendario: se toma como fuera de contrato.")
 
@@ -237,10 +237,10 @@ def compute(settings, shifts, assignments, person_id, y, m):
         horas_asueto += data.asueto_hours(d, a)
     noct = r2(hora * (cfg["noche"] * noches + cfg["tarde"] * tardes))
     line(f"Nocturnidad de {MONTHS[em - 1]}",
-         f"{noches} noche{'s' if noches != 1 else ''} y {tardes} tarde{'s' if tardes != 1 else ''} · hora {hora:.4f}", noct)
+         f"{noches} noche{'s' if noches != 1 else ''} y {tardes} tarde{'s' if tardes != 1 else ''} · hora {hora:.4f}", noct, code="nocturnidad")
     asueto = r2(hora * cfg["asueto"] * horas_asueto)
     if horas_asueto:
-        line(f"Asueto de {MONTHS[em - 1]}", f"{num(round(horas_asueto, 2))} h × {num(cfg['asueto'])} · hora {hora:.4f}", asueto)
+        line(f"Asueto de {MONTHS[em - 1]}", f"{num(round(horas_asueto, 2))} h × {num(cfg['asueto'])} · hora {hora:.4f}", asueto, code="asueto")
 
     # alimentación y transporte del mes anterior
     py, pm = add_months(y, m, -1)
@@ -248,9 +248,9 @@ def compute(settings, shifts, assignments, person_id, y, m):
     alim = r2(asist * cfg["alim"])
     transp = r2(asist * cfg["transp"])
     if cfg["alim"]:
-        line(f"Alimentación de {MONTHS[pm - 1]}", f"{asist} días × {fmt(cfg['alim'])}", alim)
+        line(f"Alimentación de {MONTHS[pm - 1]}", f"{asist} días × {fmt(cfg['alim'])}", alim, code="alimentacion")
     if cfg["transp"]:
-        line(f"Transporte de {MONTHS[pm - 1]}", f"{asist} días × {fmt(cfg['transp'])}", transp)
+        line(f"Transporte de {MONTHS[pm - 1]}", f"{asist} días × {fmt(cfg['transp'])}", transp, code="transporte")
 
     # prima de junio
     prima = 0.0
@@ -262,7 +262,7 @@ def compute(settings, shifts, assignments, person_id, y, m):
             d0 += timedelta(days=1)
         if pdays:
             prima = r2(base * pdays / 365 * cfg["prima"] / 100)
-            line("Prima", f"{pdays} días de junio a mayo × {num(cfg['prima'])} %", prima)
+            line("Prima", f"{pdays} días de junio a mayo × {num(cfg['prima'])} %", prima, code="prima")
 
     gravado = r2(sueldo + noct + asueto)
     afp = r2(gravado * cfg["afp"] / 100)
@@ -270,11 +270,11 @@ def compute(settings, shifts, assignments, person_id, y, m):
     isss = r2(isss_base * cfg["isss"] / 100)
     fondo = r2(sueldo * cfg["fondo"] / 100)
     if afp:
-        line("AFP", f"{num(cfg['afp'])} % de {fmt(gravado)}", -afp, "descuento")
+        line("AFP", f"{num(cfg['afp'])} % de {fmt(gravado)}", -afp, "descuento", code="afp")
     if isss:
-        line("ISSS", f"{num(cfg['isss'])} % de {fmt(isss_base)}", -isss, "descuento")
+        line("ISSS", f"{num(cfg['isss'])} % de {fmt(isss_base)}", -isss, "descuento", code="isss")
     if fondo:
-        line("Fondo de protección", f"{num(cfg['fondo'])} % de {fmt(sueldo)}", -fondo, "descuento")
+        line("Fondo de protección", f"{num(cfg['fondo'])} % de {fmt(sueldo)}", -fondo, "descuento", code="fondo")
 
     ingresos = r2(sum(x["amount"] for x in lines if x["kind"] == "ingreso"))
     descuentos = r2(-sum(x["amount"] for x in lines if x["kind"] == "descuento"))
@@ -308,3 +308,61 @@ def compute_db(conn, person_id, y=None, m=None, today=None):
     assignments = [dict(r) for r in conn.execute(
         "SELECT person_id, date, shift_id, custom_start, custom_end FROM assignments WHERE date >= ? AND date < ?", (lo, hi))]
     return compute(settings, shifts, assignments, person_id, y, m)
+
+
+# --- Vista anual: los doce pagos del año sumados por concepto ---
+# El código de cada línea (sueldo, nocturnidad, afp…) es lo que permite sumarlas sin mirar el texto.
+YEAR_LABELS = {
+    "sueldo": "Sueldo",
+    "nocturnidad": "Nocturnidad",
+    "asueto": "Asueto",
+    "alimentacion": "Alimentación",
+    "transporte": "Transporte",
+    "prima": "Prima",
+    "afp": "AFP",
+    "isss": "ISSS",
+    "fondo": "Fondo de protección",
+}
+
+
+def compute_year(settings, shifts, assignments, person_id, y):
+    """Desglose del año: cada mes de pago y la suma de cada concepto."""
+    months = [compute(settings, shifts, assignments, person_id, y, m) for m in range(1, 13)]
+    totals = {}
+    for r in months:
+        for ln in r["lines"]:
+            code = ln["code"] or ln["label"]
+            t = totals.setdefault(code, {"code": code, "label": YEAR_LABELS.get(code, ln["label"]),
+                                         "kind": ln["kind"], "amount": 0.0, "months": 0})
+            t["amount"] = r2(t["amount"] + ln["amount"])
+            t["months"] += 1 if ln["amount"] else 0
+    order = list(YEAR_LABELS)
+    lines = sorted(totals.values(), key=lambda t: (order.index(t["code"]) if t["code"] in order else 99, t["label"]))
+    for t in lines:
+        t["detail"] = f"{t['months']} mes{'es' if t['months'] != 1 else ''} del año"
+    ingresos = r2(sum(t["amount"] for t in lines if t["kind"] == "ingreso"))
+    descuentos = r2(-sum(t["amount"] for t in lines if t["kind"] == "descuento"))
+    return {
+        "year": y,
+        "label": f"Año {y}",
+        "lines": lines,
+        "months": [{"month": r["month"], "label": r["label"], "net": r["net"], "ingresos": r["ingresos"],
+                    "descuentos": r["descuentos"], "pay_date": r["pay_date"]} for r in months],
+        "ingresos": ingresos,
+        "descuentos": descuentos,
+        "net": r2(ingresos - descuentos),
+        "notes": [
+            "Suma de los doce pagos del año, con el calendario que hay ahora.",
+            "Los meses que todavía no han pasado son una estimación.",
+        ],
+    }
+
+
+def compute_year_db(conn, person_id, y):
+    settings = {row["key"]: row["value"] for row in conn.execute("SELECT key, value FROM settings")}
+    shifts = [dict(r) for r in conn.execute("SELECT * FROM shifts")]
+    lo = date(y - 2, 5, 1).isoformat()
+    hi = date(y + 1, 1, 1).isoformat()
+    assignments = [dict(r) for r in conn.execute(
+        "SELECT person_id, date, shift_id, custom_start, custom_end FROM assignments WHERE date >= ? AND date < ?", (lo, hi))]
+    return compute_year(settings, shifts, assignments, person_id, y)
