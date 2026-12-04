@@ -3080,7 +3080,7 @@
    "descuentos": 65.16,
    "net": 554.24,
    "notes": [
-    "No incluye el aguinaldo de diciembre, si lo pagan.",
+    "El aguinaldo de diciembre no va en este pago: se ve en la vista de Año.",
     "Estimado. La nocturnidad y el asueto llegan con 3 meses de retraso; a veces se juntan dos meses o se atrasan uno más."
    ],
    "person_id": 1
@@ -3388,7 +3388,7 @@
    "descuentos": 71.63,
    "net": 602.62,
    "notes": [
-    "No incluye el aguinaldo de diciembre, si lo pagan.",
+    "El aguinaldo de diciembre no va en este pago: se ve en la vista de Año.",
     "Estimado. La nocturnidad y el asueto llegan con 3 meses de retraso; a veces se juntan dos meses o se atrasan uno más."
    ],
    "person_id": 2
@@ -3545,7 +3545,7 @@
    "net": 0.0,
    "notes": [
     "Diciembre no tiene días en el calendario: se toma como fuera de contrato.",
-    "No incluye el aguinaldo de diciembre, si lo pagan.",
+    "El aguinaldo de diciembre no va en este pago: se ve en la vista de Año.",
     "Estimado. La nocturnidad y el asueto llegan con 3 meses de retraso; a veces se juntan dos meses o se atrasan uno más."
    ],
    "person_id": 3

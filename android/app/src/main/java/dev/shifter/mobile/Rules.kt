@@ -47,7 +47,28 @@ private fun ShifterState.interval(a: Assignment): IntRange? {
     return st..en
 }
 
-/** 3 = coincide, 2 = parcial, 1 = no coincide, null = sin comparación. */
+/**
+ * Horas de la persona ese día, en minutos desde la medianoche: la noche de ayer entra con
+ * números negativos (empieza en −540 = ayer 15:00 y sale hoy en 420 = 07:00).
+ */
+private fun ShifterState.matchIntervals(pid: Int, date: String): List<Pair<Int, Int>> {
+    val out = mutableListOf<Pair<Int, Int>>()
+    fun add(a: Assignment, shiftBack: Boolean) {
+        if (shift(a.shiftId)?.group == "notrabajado") return
+        val iv = interval(a) ?: return
+        if (shiftBack) { if (iv.last > 1440) out += (iv.first - 1440) to (iv.last - 1440) } else out += iv.first to iv.last
+    }
+    of(pid, date).forEach { add(it, false) }
+    val prev = runCatching { LocalDate.parse(date).minusDays(1).toString() }.getOrNull() ?: return out
+    of(pid, prev).forEach { add(it, true) }
+    return out
+}
+
+/**
+ * 3 = coincide, 2 = parcial, 1 = no coincide, null = sin comparación.
+ * Verde: entran a la misma hora. Amarillo: se cruzan, aunque sea solo el relevo (uno sale
+ * cuando el otro entra, contando la noche que termina esta mañana). Rojo: ni se ven.
+ */
 fun ShifterState.matchScore(personId: Int, others: Collection<Int>, date: String, mode: CompareMode): Int? {
     val ids = others.filter { it != personId }
     if (ids.isEmpty()) return null
@@ -66,15 +87,11 @@ fun ShifterState.matchScore(personId: Int, others: Collection<Int>, date: String
                 if (ga.isNotEmpty() && gb.isNotEmpty()) best = if (ga.any { it in gb }) 3 else 2
             }
         } else {
-            for (a in aps) for (b in bps) {
-                val ia = interval(a) ?: continue
-                val ib = interval(b) ?: continue
-                val ga = shift(a.shiftId)?.group
-                val gb = shift(b.shiftId)?.group
+            val mine = matchIntervals(personId, date)
+            for (ia in mine) for (ib in matchIntervals(id, date)) {
                 when {
-                    (ga == "tarde" && gb == "noche") || (ga == "noche" && gb == "tarde") -> best = 3
-                    a.shiftId == b.shiftId && ia == ib -> best = 3
-                    minOf(ia.last, ib.last) >= maxOf(ia.first, ib.first) -> best = maxOf(best, 2)
+                    ia.first == ib.first -> best = 3
+                    minOf(ia.second, ib.second) >= maxOf(ia.first, ib.first) -> best = maxOf(best, 2)
                 }
             }
         }

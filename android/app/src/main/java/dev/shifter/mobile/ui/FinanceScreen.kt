@@ -216,6 +216,23 @@ private fun BaseEditor(ui: UiState, vm: MainViewModel, pid: Int, name: String) {
     }
     Text("Vacío = la base general (${Finance.money(rates.getValue("base"))}).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+    // fecha de entrada a la empresa: con ella se calculan los días de aguinaldo
+    val saved = Finance.since(settings, pid)
+    var sinceText by rememberSaveable(pid, saved) { mutableStateOf(saved) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+        OutlinedTextField(
+            sinceText, { sinceText = it.filter { c -> c.isDigit() || c == '-' }.take(10) }, Modifier.weight(1f), singleLine = true,
+            label = { Text("En la empresa desde") }, placeholder = { Text("AAAA-MM-DD") },
+        )
+        Spacer(Modifier.width(8.dp))
+        OutlinedButton(
+            onClick = { vm.saveSettings(mapOf("finance" to Finance.withSince(settings, pid, sinceText))) },
+            enabled = ui.canEdit && (sinceText.isBlank() || Regex("""^\d{4}-\d{2}-\d{2}$""").matches(sinceText)),
+        ) { Text("Guardar") }
+    }
+    Text("Para el aguinaldo (vista de Año). Vacío = el primer día pintado de esa persona.",
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
     Spacer(Modifier.height(10.dp))
     if (raises.isEmpty()) Text("Sin aumentos: cobra la base.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     var acc = own ?: rates.getValue("base")

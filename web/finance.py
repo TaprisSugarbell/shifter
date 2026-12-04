@@ -279,7 +279,7 @@ def compute(settings, shifts, assignments, person_id, y, m):
     ingresos = r2(sum(x["amount"] for x in lines if x["kind"] == "ingreso"))
     descuentos = r2(-sum(x["amount"] for x in lines if x["kind"] == "descuento"))
     if m == 12:
-        notes.append("No incluye el aguinaldo de diciembre, si lo pagan.")
+        notes.append("El aguinaldo de diciembre no va en este pago: se ve en la vista de Año.")
     notes.append(f"Estimado. La nocturnidad y el asueto llegan con {cfg['retraso']} meses de retraso; "
                  "a veces se juntan dos meses o se atrasan uno más.")
     pd = pay_date(settings, y, m)
@@ -319,13 +319,42 @@ YEAR_LABELS = {
     "alimentacion": "Alimentación",
     "transporte": "Transporte",
     "prima": "Prima",
+    "aguinaldo": "Aguinaldo",
     "afp": "AFP",
     "isss": "ISSS",
     "fondo": "Fondo de protección",
 }
 
 
-def compute_year(settings, shifts, assignments, person_id, y):
+def aguinaldo(cfg, person_id, y, first_day):
+    """Aguinaldo de diciembre (El Salvador, arts. 196-198 del Código de Trabajo): se paga entre el 12 y
+    el 20 de diciembre y son días de sueldo según los años en la empresa al 12 de diciembre: 15 días de
+    1 a 3 años, 19 de 3 a 10 y 21 de 10 en adelante; con menos de un año, la parte proporcional.
+    La fecha de entrada es la que se guarde en Finanzas o, si no hay, el primer día pintado.
+    No le quitan AFP ni ISSS, por eso va aparte de los meses."""
+    since = str(person_cfg(cfg, person_id).get("since") or first_day or "")[:10]
+    try:
+        start = date.fromisoformat(since)
+    except ValueError:
+        return None
+    served = (date(y, 12, 12) - start).days
+    if served < 0:
+        return None
+    years = served / 365.25
+    if years >= 10:
+        days, txt = 21.0, "10 años o más en la empresa"
+    elif years >= 3:
+        days, txt = 19.0, "de 3 a 10 años en la empresa"
+    elif years >= 1:
+        days, txt = 15.0, "de 1 a 3 años en la empresa"
+    else:
+        days, txt = round(15 * served / 365, 2), f"parte proporcional: {served} días en la empresa"
+    daily = base_for(cfg, person_id, y, 12) / 30
+    return {"code": "aguinaldo", "label": "Aguinaldo", "kind": "ingreso", "amount": r2(daily * days),
+            "detail": f"{num(days)} días × {fmt(daily)} · {txt} (desde {since})"}
+
+
+def compute_year(settings, shifts, assignments, person_id, y, first_day=None):
     """Desglose del año: cada mes de pago y la suma de cada concepto."""
     months = [compute(settings, shifts, assignments, person_id, y, m) for m in range(1, 13)]
     totals = {}
@@ -340,6 +369,10 @@ def compute_year(settings, shifts, assignments, person_id, y):
     lines = sorted(totals.values(), key=lambda t: (order.index(t["code"]) if t["code"] in order else 99, t["label"]))
     for t in lines:
         t["detail"] = f"{t['months']} mes{'es' if t['months'] != 1 else ''} del año"
+    ag = aguinaldo(config(settings), person_id, y, first_day)
+    if ag:
+        kinds = [t["kind"] for t in lines]
+        lines.insert(kinds.index("descuento") if "descuento" in kinds else len(lines), ag)
     ingresos = r2(sum(t["amount"] for t in lines if t["kind"] == "ingreso"))
     descuentos = r2(-sum(t["amount"] for t in lines if t["kind"] == "descuento"))
     return {
@@ -354,6 +387,7 @@ def compute_year(settings, shifts, assignments, person_id, y):
         "notes": [
             "Suma de los doce pagos del año, con el calendario que hay ahora.",
             "Los meses que todavía no han pasado son una estimación.",
+            "El aguinaldo se paga entre el 12 y el 20 de diciembre, según los años en la empresa.",
         ],
     }
 
@@ -365,4 +399,5 @@ def compute_year_db(conn, person_id, y):
     hi = date(y + 1, 1, 1).isoformat()
     assignments = [dict(r) for r in conn.execute(
         "SELECT person_id, date, shift_id, custom_start, custom_end FROM assignments WHERE date >= ? AND date < ?", (lo, hi))]
-    return compute_year(settings, shifts, assignments, person_id, y)
+    row = conn.execute("SELECT MIN(date) AS d FROM assignments WHERE person_id = ?", (person_id,)).fetchone()
+    return compute_year(settings, shifts, assignments, person_id, y, row["d"] if row else None)

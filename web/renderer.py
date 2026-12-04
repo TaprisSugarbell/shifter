@@ -219,10 +219,39 @@ def free_match_score(st, pid, date, compare_ids):
     return cell
 
 
+def match_intervals(st, pid, date):
+    """Horas de la persona ese día, en minutos desde la medianoche: la noche de ayer entra con
+    números negativos (empieza en −540 = ayer 15:00 y sale hoy en 420 = 07:00)."""
+    out = []
+    prev = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
+    for day, back in ((date, False), (prev, True)):
+        for a in st.assigns_of(pid, day, effective=True):
+            if is_nt(a, st.shift_by_id):
+                continue
+            sh = st.shift_by_id.get(a["shift_id"])
+            if not sh:
+                continue
+            start = to_min(a.get("custom_start") or sh.get("start_time"))
+            end = to_min(a.get("custom_end") or sh.get("end_time"))
+            if start is None or end is None:
+                continue
+            if end <= start:
+                end += 1440
+            if back:
+                if end > 1440:
+                    out.append((start - 1440, end - 1440))
+            else:
+                out.append((start, end))
+    return out
+
+
 def turno_match_score(st, pid, date, compare_ids):
+    """Verde: entran a la misma hora. Amarillo: se cruzan, aunque sea solo el relevo (uno sale
+    cuando el otro entra, contando la noche que termina esta mañana). Rojo: ni se ven."""
     if not compare_ids:
         return None
     aps = [a for a in st.assigns_of(pid, date, effective=True) if not is_nt(a, st.shift_by_id)]
+    mine = match_intervals(st, pid, date)
     cell = 3
     for oid in compare_ids:
         bps = [a for a in st.assigns_of(oid, date, effective=True) if not is_nt(a, st.shift_by_id)]
@@ -230,27 +259,9 @@ def turno_match_score(st, pid, date, compare_ids):
             cell = min(cell, 1)
             continue
         best = 1
-        for a in aps:
-            for b in bps:
-                ia = st.shift_by_id.get(a["shift_id"])
-                ib = st.shift_by_id.get(b["shift_id"])
-                if not ia or not ib:
-                    continue
-                sa = to_min(a.get("custom_start") or ia.get("start_time"))
-                ea = to_min(a.get("custom_end") or ia.get("end_time"))
-                sb = to_min(b.get("custom_start") or ib.get("start_time"))
-                eb = to_min(b.get("custom_end") or ib.get("end_time"))
-                if sa is None or ea is None or sb is None or eb is None:
-                    continue
-                if ea <= sa:
-                    ea += 1440
-                if eb <= sb:
-                    eb += 1440
-                ga = ia.get("shift_group") or ""
-                gb = ib.get("shift_group") or ""
-                if {ga, gb} == {"tarde", "noche"}:
-                    best = 3
-                elif a["shift_id"] == b["shift_id"] and (sa, ea) == (sb, eb):
+        for sa, ea in mine:
+            for sb, eb in match_intervals(st, oid, date):
+                if sa == sb:
                     best = 3
                 elif min(ea, eb) >= max(sa, sb):
                     best = max(best, 2)

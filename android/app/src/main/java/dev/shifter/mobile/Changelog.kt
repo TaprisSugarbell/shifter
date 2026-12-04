@@ -1,0 +1,53 @@
+package dev.shifter.mobile
+
+/** Novedades de cada versión (las mismas de LEEME.txt). Se ven al tocar la versión en Más. */
+data class Release(val version: String, val notes: List<String>)
+
+val CHANGELOG = listOf(
+    Release("1.17", listOf(
+        "Al tocar la versión, aquí abajo, salen las novedades de cada versión.",
+        "Coincidencias: verde si los dos entran a la misma hora y amarillo si se cruzan en el relevo " +
+            "(uno sale cuando el otro entra), contando también la noche que termina esa mañana.",
+        "Finanzas: la vista de Año incluye el aguinaldo de diciembre.",
+    )),
+    Release("1.16", listOf(
+        "Un día con Mañana y Tarde se dibuja como un solo bloque morado M/T; siguen siendo dos turnos. " +
+            "Pintar Mañana encima deja las 8 horas de Tarde, y al revés.",
+        "Finanzas: vuelve la vista de un mes y se añade un separador Mes / Año con todo el año sumado.",
+        "Equidad del equipo: la vacación, el no trabajado, el permiso y la incapacidad ya no cuentan; " +
+            "el reparto se mide por día disponible.",
+    )),
+    Release("1.15-1", listOf(
+        "Atrás dentro de Asignaciones vuelve de una vez a elegir el turno.",
+    )),
+    Release("1.15", listOf(
+        "Widget: empieza en hoy, con sábado y domingo en rojo.",
+        "Al quitar una Noche se quita también el Descanso del día siguiente.",
+        "Rellenar «No trabajado» o «Permiso» se detiene al encontrar otro igual o un turno.",
+        "Asignaciones: CD despliega CE, H despliega HD y F despliega G y FG. Una asignación de otro " +
+            "turno lo añade (REL en una Mañana deja el día Mañana/Tarde).",
+        "El triángulo de jefe de turno es una insignia en la esquina del día.",
+        "Asuetos nacionales (todos los años) e institucionales (solo ese año).",
+        "Al compartir el plan van también los asuetos y los días de pago y reunión.",
+        "Los cambios que se anulan solos ya no se mandan a la PC.",
+    )),
+    Release("1.14", listOf(
+        "Seguridad: otra página del navegador ya no puede mandar cambios a la web.",
+        "Los textos con comillas ya no pueden ejecutar código en la web.",
+        "El token del bot ya no se envía a la web ni al móvil.",
+        "La app solo abre planes que comparte otra app.",
+    )),
+    Release("1.13", listOf(
+        "Turnos repetidos: ya no se puede guardar el mismo turno dos veces en un día.",
+        "Al tocar el mes, cada mes se pinta como mapa de calor.",
+        "Vista previa antes de compartir y menú Más reorganizado.",
+    )),
+    Release("1.12", listOf(
+        "Finanzas: el neto aproximado del día de pago con su desglose, sin conexión.",
+        "El plan (.shifter) va cifrado y lleva solo lo de su persona.",
+    )),
+    Release("1.11", listOf(
+        "Saldo de horas con el botón Saldar, también sin PC.",
+        "Reloj (UTC o el mío) y las nuevas estadísticas.",
+    )),
+)

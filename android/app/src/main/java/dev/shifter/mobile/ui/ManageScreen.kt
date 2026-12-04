@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import dev.shifter.mobile.CHANGELOG
 import dev.shifter.mobile.MainViewModel
 import dev.shifter.mobile.Person
 import dev.shifter.mobile.Shift
@@ -81,6 +83,7 @@ private fun hex(c: Long) = "#%06x".format(c and 0xFFFFFF)
 fun ManageScreen(ui: UiState, vm: MainViewModel) {
     val data = ui.data
     var section by rememberSaveable { mutableStateOf<String?>(null) }
+    var verNovedades by rememberSaveable { mutableStateOf(false) }
     fun toggle(key: String) { section = if (section == key) null else key }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Text("Más", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 20.dp, top = 16.dp))
@@ -118,11 +121,43 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
         }
 
         Text(
-            "Shifter móvil ${dev.shifter.mobile.BuildConfig.VERSION_NAME}",
-            Modifier.fillMaxWidth().padding(top = 20.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            "Shifter móvil ${dev.shifter.mobile.BuildConfig.VERSION_NAME} · ver novedades",
+            Modifier.fillMaxWidth().clickable { verNovedades = true }.padding(top = 20.dp, bottom = 4.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
         )
     }
+    if (verNovedades) ChangelogDialog { verNovedades = false }
+}
+
+/** Novedades de cada versión: se abre al tocar la versión al final de Más. */
+@Composable
+private fun ChangelogDialog(onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
+        title = { Text("Novedades") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                for (r in CHANGELOG) {
+                    Text(
+                        "Versión ${r.version}" + if (r.version == dev.shifter.mobile.BuildConfig.VERSION_NAME) " · esta" else "",
+                        Modifier.padding(top = 10.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (r.version == dev.shifter.mobile.BuildConfig.VERSION_NAME) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                    )
+                    for (n in r.notes) {
+                        Text("• $n", Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Text(
+                    "De las versiones anteriores a la 1.11 no se guardaron notas.",
+                    Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+    )
 }
 
 @Composable

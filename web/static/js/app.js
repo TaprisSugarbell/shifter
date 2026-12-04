@@ -955,6 +955,31 @@ function freeMatchScore(date, map) {
   return cell;
 }
 
+function prevDateStr(date) {
+  const [y, m, d] = date.split("-").map(Number);
+  const x = new Date(y, m - 1, d - 1);
+  return fmtDate(x.getFullYear(), x.getMonth() + 1, x.getDate());
+}
+
+// Horas de la persona ese día, en minutos desde la medianoche: la noche de ayer entra con
+// números negativos (empieza a las −540 = ayer 15:00 y sale hoy a las 420 = 07:00).
+function matchIntervals(map, pid, date) {
+  const out = [];
+  for (const a of (map.get(pid)?.get(date) || [])) {
+    if (isNtAssignment(a)) continue;
+    const iv = intervalOf(a);
+    if (iv) out.push(iv);
+  }
+  for (const a of (map.get(pid)?.get(prevDateStr(date)) || [])) {
+    if (isNtAssignment(a)) continue;
+    const iv = intervalOf(a);
+    if (iv && iv[1] > 1440) out.push([iv[0] - 1440, iv[1] - 1440]);
+  }
+  return out;
+}
+
+// Verde: entran a la misma hora. Amarillo: se cruzan, aunque sea solo el relevo
+// (uno sale cuando el otro entra, contando la noche que termina esta mañana). Rojo: ni se ven.
 function matchScore(date, map) {
   if (state.selectedSearch.size === 0) return null;
   const pid = state.activePersonId;
@@ -962,19 +987,15 @@ function matchScore(date, map) {
   const aps = (map.get(pid)?.get(date) || []).filter((a) => !isNtAssignment(a));
   const ids = matchCompareIds();
   if (!ids.length) return null;
+  const mine = matchIntervals(map, pid, date);
   let cell = 3;
-  for (const pid of ids) {
-    const bps = (map.get(pid)?.get(date) || []).filter((a) => !isNtAssignment(a));
+  for (const other of ids) {
+    const bps = (map.get(other)?.get(date) || []).filter((a) => !isNtAssignment(a));
     if (!aps.length || !bps.length) { cell = Math.min(cell, 1); continue; }
     let best = 1;
-    for (const a of aps) {
-      for (const b of bps) {
-        const ia = intervalOf(a), ib = intervalOf(b);
-        if (!ia || !ib) continue;
-        const sa = shiftById(a.shift_id), sb = shiftById(b.shift_id);
-        const ga = sa ? (sa.shift_group || "") : "", gb = sb ? (sb.shift_group || "") : "";
-        if ((ga === "tarde" && gb === "noche") || (ga === "noche" && gb === "tarde")) best = 3;
-        else if (a.shift_id === b.shift_id && ia[0] === ib[0] && ia[1] === ib[1]) best = 3;
+    for (const ia of mine) {
+      for (const ib of matchIntervals(map, other, date)) {
+        if (ia[0] === ib[0]) best = 3;
         else if (Math.min(ia[1], ib[1]) >= Math.max(ia[0], ib[0])) best = Math.max(best, 2);
       }
     }

@@ -181,11 +181,18 @@
           ${rows || `<tr><td class="muted">Sin aumentos: cobra la base.</td></tr>`}
         </tbody></table>
         <div class="row fin-row">
+          <label>En la empresa desde (para el aguinaldo)
+            <input type="date" id="finSince" value="${esc(pc.since || "")}">
+          </label>
+          <button class="btn" onclick="financeSaveSince(${pid})">Guardar fecha</button>
+        </div>
+        <div class="row fin-row">
           <label>Aumento desde <input type="month" id="finRaiseFrom" value="${ymOf(now.getFullYear(), now.getMonth() + 1)}"></label>
           <label>Monto <input type="number" step="0.01" id="finRaiseAmt" placeholder="25.00"></label>
           <button class="btn primary" onclick="financeAddRaise(${pid})">Añadir aumento</button>
         </div>
         </div>
+        <p class="fin-note">Si no pones la fecha de entrada, para el aguinaldo se usa el primer día pintado de esa persona.</p>
         <p class="fin-note">Cada aumento se suma a la base desde su mes. Así se calcula su sueldo, la hora de nocturnidad y el asueto.</p>
       </div>`;
   }
@@ -204,6 +211,16 @@
         </div>
       </details>`;
   }
+
+  window.financeSaveSince = function (pid) {
+    const c = cfg();
+    c.people = c.people || {};
+    const pc = c.people[String(pid)] || {};
+    const v = $("#finSince").value.trim();
+    if (v === "") delete pc.since; else pc.since = v;
+    c.people[String(pid)] = pc;
+    saveCfg(c, "Fecha guardada");
+  };
 
   window.financeSaveBase = function (pid) {
     const c = cfg();

@@ -109,6 +109,19 @@ object Finance {
         return o.toString()
     }
 
+    /** Fecha de entrada a la empresa que se guardó para esa persona (para el aguinaldo). */
+    fun since(settings: Map<String, String>, personId: Int): String =
+        raw(settings).optJSONObject("people")?.optJSONObject(personId.toString())?.optString("since").orEmpty()
+
+    fun withSince(settings: Map<String, String>, personId: Int, since: String?): String {
+        val o = raw(settings)
+        val people = o.optJSONObject("people") ?: JSONObject().also { o.put("people", it) }
+        val p = people.optJSONObject(personId.toString()) ?: JSONObject()
+        if (since.isNullOrBlank()) p.remove("since") else p.put("since", since)
+        people.put(personId.toString(), p)
+        return o.toString()
+    }
+
     fun withRates(settings: Map<String, String>, rates: Map<String, Double>?): String {
         val o = raw(settings)
         DEFAULTS.keys.forEach { o.remove(it) }
@@ -174,8 +187,35 @@ object Finance {
 
     private val YEAR_LABELS = linkedMapOf(
         "sueldo" to "Sueldo", "nocturnidad" to "Nocturnidad", "asueto" to "Asueto", "alimentacion" to "Alimentación",
-        "transporte" to "Transporte", "prima" to "Prima", "afp" to "AFP", "isss" to "ISSS", "fondo" to "Fondo de protección",
+        "transporte" to "Transporte", "prima" to "Prima", "aguinaldo" to "Aguinaldo",
+        "afp" to "AFP", "isss" to "ISSS", "fondo" to "Fondo de protección",
     )
+
+    /**
+     * Aguinaldo de diciembre (El Salvador, arts. 196-198 del Código de Trabajo): se paga entre el 12 y
+     * el 20 de diciembre y son días de sueldo según los años en la empresa al 12 de diciembre: 15 días
+     * de 1 a 3 años, 19 de 3 a 10 y 21 de 10 en adelante; con menos de un año, la parte proporcional.
+     * La fecha de entrada es la que se guarde en Finanzas o, si no hay, el primer día pintado.
+     * No le quitan AFP ni ISSS, por eso va aparte de los meses.
+     */
+    fun aguinaldo(st: ShifterState, personId: Int, year: Int): FinanceLine? {
+        val saved = since(st.settings, personId).ifBlank {
+            st.assignments.filter { it.personId == personId }.minOfOrNull { it.date }.orEmpty()
+        }
+        val start = runCatching { LocalDate.parse(saved.take(10)) }.getOrNull() ?: return null
+        val served = java.time.temporal.ChronoUnit.DAYS.between(start, LocalDate.of(year, 12, 12)).toInt()
+        if (served < 0) return null
+        val years = served / 365.25
+        val (days, txt) = when {
+            years >= 10 -> 21.0 to "10 años o más en la empresa"
+            years >= 3 -> 19.0 to "de 3 a 10 años en la empresa"
+            years >= 1 -> 15.0 to "de 1 a 3 años en la empresa"
+            else -> (Math.round(15.0 * served / 365 * 100) / 100.0) to "parte proporcional: $served días en la empresa"
+        }
+        val daily = baseFor(st.settings, rates(st.settings), personId, YearMonth.of(year, 12)) / 30
+        return FinanceLine("Aguinaldo", "${num(days)} días × ${fmt(daily)} · $txt (desde ${saved.take(10)})",
+            r2(daily * days), "ingreso", "aguinaldo")
+    }
 
     /** Los doce pagos del año sumados por concepto. */
     fun computeYear(st: ShifterState, personId: Int, year: Int): FinanceYear {
@@ -192,13 +232,19 @@ object Finance {
         val lines = sum.values
             .sortedBy { order.indexOf(it.first.code).let { i -> if (i < 0) 99 else i } }
             .map { (l, n) -> l.copy(detail = "$n mes${if (n != 1) "es" else ""} del año") }
-        val ingresos = r2(lines.filter { !it.minus }.sumOf { it.amount })
-        val descuentos = r2(-lines.filter { it.minus }.sumOf { it.amount })
+        val ag = aguinaldo(st, personId, year)
+        val all = if (ag == null) lines else {
+            val i = lines.indexOfFirst { it.minus }.let { if (it < 0) lines.size else it }
+            lines.subList(0, i) + ag + lines.subList(i, lines.size)
+        }
+        val ingresos = r2(all.filter { !it.minus }.sumOf { it.amount })
+        val descuentos = r2(-all.filter { it.minus }.sumOf { it.amount })
         return FinanceYear(
-            year = year, lines = lines, months = months, ingresos = ingresos, descuentos = descuentos,
+            year = year, lines = all, months = months, ingresos = ingresos, descuentos = descuentos,
             net = r2(ingresos - descuentos),
             notes = listOf("Suma de los doce pagos del año, con el calendario que hay ahora.",
-                "Los meses que todavía no han pasado son una estimación."),
+                "Los meses que todavía no han pasado son una estimación.",
+                "El aguinaldo se paga entre el 12 y el 20 de diciembre, según los años en la empresa."),
         )
     }
 
@@ -267,7 +313,7 @@ object Finance {
 
         val ingresos = r2(lines.filter { !it.minus }.sumOf { it.amount })
         val descuentos = r2(-lines.filter { it.minus }.sumOf { it.amount })
-        if (ym.monthValue == 12) notes += "No incluye el aguinaldo de diciembre, si lo pagan."
+        if (ym.monthValue == 12) notes += "El aguinaldo de diciembre no va en este pago: se ve en la vista de Año."
         notes += "Estimado. La nocturnidad y el asueto llegan con $retraso meses de retraso; a veces se juntan dos meses o se atrasan uno más."
         return FinanceResult(
             ym = ym, payDate = st.payDay(ym), label = "${mName(ym.monthValue).replaceFirstChar { it.uppercase() }} ${ym.year}",
