@@ -82,11 +82,12 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
             SwapPanel(ui, data, vm)
             return@Surface
         }
-        // Atrás con la barra abierta: primero suelta la herramienta, luego vuelve al turno y al final cierra la barra
+        // Atrás con la barra abierta: en Asignaciones vuelve de una vez a elegir el turno
+        // (no se queda solo soltando la asignación); si no, suelta la herramienta y luego cierra la barra
         BackHandler {
             when {
+                tab == 1 && (taskGroup != null || ui.tool != null) -> { taskGroup = null; vm.pickTool(null) }
                 ui.tool != null -> vm.pickTool(null)
-                taskGroup != null -> taskGroup = null
                 else -> vm.setEditing(false)
             }
         }

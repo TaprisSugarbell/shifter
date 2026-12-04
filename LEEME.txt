@@ -5,13 +5,13 @@ WEB (otra PC con Windows)
 2. Extrae el zip completo y abre web\iniciar.bat. La primera vez descarga las librerias.
 3. Abre http://localhost:5050. Si el Firewall pregunta, permite solo redes privadas.
 
-APP 1.15 (Android 7 o superior)
-1. Instala Shifter-1.15.apk. Widget: manten pulsado el escritorio > Widgets > Shifter Semana (pide el perfil; con el engrane se cambia).
+APP 1.15-1 (Android 7 o superior)
+1. Instala Shifter-1.15-1.apk. Widget: manten pulsado el escritorio > Widgets > Shifter Semana (pide el perfil; con el engrane se cambia).
 2. Escribe la IP de la PC (ipconfig, Direccion IPv4) y el puerto 5050. Misma Wi-Fi.
 3. La primera vez copia toda la base al movil. Despues funciona sin la PC: pintas,
    editas y ves estadisticas en el movil, y cada cierto tiempo (Mas > Conexion con la PC) envia
    tus cambios y trae los de la web. Si los dos tocan el mismo dia, gana el ultimo cambio.
-   La app 1.15 necesita la web de esta carpeta (saldo, reloj, estadisticas nuevas y finanzas); con una web anterior no sincroniza.
+   La app 1.15-1 necesita la web de esta carpeta (saldo, reloj, estadisticas nuevas y finanzas); con una web anterior no sincroniza.
 
 IMPORTANTE
 - web\data\shifter.db contiene tus turnos y web\data\bot_token.txt el TOKEN de tu bot de Telegram.
@@ -33,6 +33,10 @@ PLAN SIN PC (.shifter)
 - El archivo solo lleva el plan de esa persona: sin apodos, emojis, fichas ni planes de los demas.
 - Desde la 1.12 el archivo va cifrado (no se lee con un editor ni en WhatsApp); la app abre los nuevos y los antiguos.
 - La sincronizacion con la PC esta en Mas > Conexion y apariencia > Ajustes avanzados (desactivada en instalaciones nuevas).
+
+NOVEDADES 1.15-1
+- En la app, atras dentro de Asignaciones vuelve de una vez a elegir el turno
+  (Jefe, Manana, Tarde o Noche), sin quedarse soltando la asignacion.
 
 NOVEDADES 1.15
 - Widget: empieza en HOY y muestra los dias siguientes (en Mas > Apariencia se puede volver a la

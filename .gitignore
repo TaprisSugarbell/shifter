@@ -2,6 +2,7 @@
 web/data/*.db
 web/data/*.db-*
 web/data/bot_state.json
+web/data/bot_token.txt
 web/data/backup-*/
 web/data/backups/
 # Python
