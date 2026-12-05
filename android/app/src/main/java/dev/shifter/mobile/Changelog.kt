@@ -4,6 +4,13 @@ package dev.shifter.mobile
 data class Release(val version: String, val notes: List<String>)
 
 val CHANGELOG = listOf(
+    Release("1.20", listOf(
+        "Un año por QR: el año entero de una persona cabe en un QR (se comprime con deflate, unos 180 bytes).",
+        "Archivo del equipo: el año de todas las personas en un archivo de ~1 KB, que se abre con «Abrir un plan». " +
+            "Va sin cifrar, al contrario que el plan .shifter.",
+        "Al recibir un año o un equipo, la app dice a quién, cuántos días cambian y qué turnos no tiene este móvil, " +
+            "y lo escribe todo de una vez en vez de día a día.",
+    )),
     Release("1.19", listOf(
         "Compartir un mes por QR: en Más → Importar / exportar, «Un mes por QR». El otro móvil lo lee " +
             "con su cámara y Shifter le ofrece ponerlo; también se puede pegar el código a mano.",

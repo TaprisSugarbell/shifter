@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
@@ -79,6 +80,7 @@ class MainActivity : ComponentActivity() {
             ShifterTheme(ui.theme) {
                 ui.planOffer?.let { offer -> PlanOfferDialog(offer, ui, vm) }
                 ui.monthOffer?.let { plan -> MonthOfferDialog(plan, vm) }
+                ui.planCodeOffer?.let { plan -> PlanCodeOfferDialog(plan, vm) }
                 dev.shifter.mobile.ui.SharePreviewDialog() // vista previa antes de compartir una imagen
                 if (ui.askAsueto != null) AsuetoKindDialog(vm)
                 if (!ui.ready) return@ShifterTheme
@@ -148,8 +150,9 @@ class MainActivity : ComponentActivity() {
     private fun handlePlanIntent(intent: Intent?) {
         // QR de un mes: shifter://m/SHF1;… (lo abre la cámara del móvil)
         val link = intent?.data
-        if (intent?.action == Intent.ACTION_VIEW && link?.scheme == "shifter" && link.host == "m") {
-            vm.offerMonthCode(Uri.decode(link.toString()))
+        if (intent?.action == Intent.ACTION_VIEW && link?.scheme == "shifter" && link.host in setOf("m", "p")) {
+            val text = Uri.decode(link.toString())
+            if (link.host == "p") vm.offerPlanCode(text) else vm.offerMonthCode(text)
             return
         }
         val uri: Uri = when (intent?.action) {
@@ -195,6 +198,48 @@ private fun MonthOfferDialog(plan: dev.shifter.mobile.MonthCode.Plan, vm: MainVi
         dismissButton = { TextButton(onClick = vm::dismissMonthCode) { Text("Cancelar") } },
     )
 }
+
+/** Año o equipo recibido (QR, archivo o pegado): dice a quién, cuántos días y qué no se puede poner. */
+@Composable
+private fun PlanCodeOfferDialog(plan: dev.shifter.mobile.PlanCode.Plan, vm: MainViewModel) {
+    val preview = remember(plan) { vm.planCodePreview(plan) }
+    fun d(x: java.time.LocalDate) = "${x.dayOfMonth}/${x.monthValue}/${x.year}"
+    AlertDialog(
+        onDismissRequest = vm::dismissPlanCode,
+        title = { Text(if (plan.people.size == 1) "Turnos de ${plan.people[0].name}" else "Turnos de ${plan.people.size} personas") },
+        text = {
+            androidx.compose.foundation.layout.Column(
+                androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            ) {
+                Text("${d(plan.from)} – ${d(plan.to)} · ${plan.days} días")
+                Spacer8()
+                if (preview.total == 0 && preview.missing.isEmpty()) Text("Todo eso ya está igual en este móvil.")
+                else {
+                    Text("Se escribirían:")
+                    preview.byPerson.filter { it.second > 0 }.forEach { (name, n) -> Text("· $name: $n días") }
+                    preview.byPerson.filter { it.second == 0 }.forEach { (name, _) -> Text("· $name: ya está igual") }
+                }
+                if (preview.missing.isNotEmpty()) {
+                    Spacer8()
+                    Text("Se saltan (no están en este móvil): ${preview.missing.joinToString(", ")}")
+                }
+                if (preview.unknownShifts.isNotEmpty()) {
+                    Spacer8()
+                    Text("Turnos que este móvil no tiene: ${preview.unknownShifts.joinToString(", ")}")
+                }
+                Spacer8()
+                Text("Cada día de ese tramo queda como viene en el código; los días sin turno se vacían. Las asignaciones, el saldo y los cambios no se tocan.")
+            }
+        },
+        confirmButton = {
+            if (preview.total > 0) TextButton(onClick = { vm.applyPlanCode() }) { Text("Poner ${preview.total} días") }
+        },
+        dismissButton = { TextButton(onClick = vm::dismissPlanCode) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun Spacer8() = androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(8.dp))
 
 /** Al poner un asueto: nacional (se repite todos los años) o institucional (solo este año). */
 @Composable

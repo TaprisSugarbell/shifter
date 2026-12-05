@@ -90,6 +90,9 @@ data class UiState(
     val planOffer: PlanOffer? = null,
     /** Código de un mes leído de un QR, a la espera de confirmarse. */
     val monthOffer: MonthCode.Plan? = null,
+    /** Código compacto (un año, el equipo) leído de un QR o de un archivo, a la espera de confirmarse. */
+    val planCodeOffer: PlanCode.Plan? = null,
+    val applying: Boolean = false,
 ) {
     /** Sin PC: los datos vienen de un plan compartido o se editan solo en este móvil. */
     val standalone: Boolean get() = serverUrl.isEmpty()
@@ -156,6 +159,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Llega un archivo (abrir con / compartir / elegir archivo): se valida y se pide confirmación. */
     fun offerPlan(text: String?) {
+        // un archivo puede traer el plan cifrado de siempre o un código compacto (año, equipo)
+        if (text != null && PlanCode.looksLike(text)) { offerPlanCode(text); return }
         if (text == null) return toast("No se pudo leer el archivo")
         try {
             val offer = PlanFile.read(text)
@@ -183,6 +188,107 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissMonthCode() = _ui.update { it.copy(monthOffer = null) }
+
+    // --- código compacto: un año, varios meses, el equipo entero ---
+
+    /** Lee un código compacto (QR, archivo o pegado). Devuelve false si el texto no lo es. */
+    fun offerPlanCode(text: String?): Boolean {
+        val plan = text?.let(PlanCode::decode) ?: run { toast("Ese código no se pudo leer"); return false }
+        _ui.update { it.copy(planCodeOffer = plan) }
+        return true
+    }
+
+    fun dismissPlanCode() = _ui.update { it.copy(planCodeOffer = null) }
+
+    /** Lo que haría aplicar el código: a quién, cuántos días cambian y qué no se puede poner. */
+    data class PlanCodePlanned(val byPerson: List<Pair<String, Int>>, val missing: List<String>, val unknownShifts: List<String>, val total: Int)
+
+    fun planCodePreview(plan: PlanCode.Plan): PlanCodePlanned {
+        val st = _ui.value.data ?: return PlanCodePlanned(emptyList(), plan.people.map { it.name }, emptyList(), 0)
+        val missing = mutableListOf<String>()
+        val unknown = sortedSetOf<String>()
+        val rows = mutableListOf<Pair<String, Int>>()
+        for (p in plan.people) {
+            val person = st.people.firstOrNull { it.name.equals(p.name, ignoreCase = true) }
+            if (person == null) { missing += p.name; continue }
+            var n = 0
+            p.days.forEachIndexed { i, abbrs ->
+                val date = plan.from.plusDays(i.toLong()).toString()
+                val want = abbrs.mapNotNull { a -> st.shifts.firstOrNull { it.abbr.equals(a, true) }?.id }
+                if (want.size != abbrs.size) { unknown += abbrs.filter { a -> st.shifts.none { it.abbr.equals(a, true) } }; return@forEachIndexed }
+                if (st.of(person.id, date).map { it.shiftId }.toSet() != want.toSet()) n++
+            }
+            rows += person.display to n
+        }
+        return PlanCodePlanned(rows, missing, unknown.toList(), rows.sumOf { it.second })
+    }
+
+    /**
+     * Escribe el tramo del código. Calcula todos los cambios fuera del hilo de la pantalla y los
+     * guarda de una vez: un año del equipo son miles de días y uno a uno colgaría la app.
+     */
+    fun applyPlanCode() {
+        val plan = _ui.value.planCodeOffer ?: return
+        val st0 = _ui.value.data ?: return toast("Primero sincroniza o abre un plan")
+        _ui.update { it.copy(planCodeOffer = null, applying = true) }
+        viewModelScope.launch {
+            val ts = System.currentTimeMillis() + store.clockOffset
+            val result = withContext(Dispatchers.Default) { buildPlanOps(st0, plan, ts) }
+            val (after, ops, failed) = result
+            if (ops.isEmpty()) {
+                _ui.update { it.copy(applying = false) }
+                return@launch toast(if (failed > 0) "No se pudo poner nada ($failed días)" else "Ya estaba todo igual")
+            }
+            if (_ui.value.standalone) {
+                base = after
+                saveLock.withLock {
+                    withContext(Dispatchers.IO) {
+                        val merged = PlanFile.merge(baseText, after)
+                        baseText = merged
+                        store.saveBase(merged)
+                    }
+                }
+                _ui.update { it.copy(data = after, stats = after, applying = false) }
+            } else {
+                outbox += ops
+                _ui.update { it.copy(data = after, stats = after, pending = outbox.size, applying = false) }
+                saveOutbox()
+                pushSoon?.cancel()
+                pushSoon = viewModelScope.launch { delay(3_000); sync() }
+            }
+            showMonth(java.time.YearMonth.from(plan.from))
+            WeekWidget.refreshAll(getApplication())
+            toast(if (failed == 0) "${ops.size} días puestos" else "${ops.size} días puestos · $failed no se pudieron")
+        }
+    }
+
+    /** Recorre el código día a día sobre una copia del plan y devuelve el resultado y sus operaciones. */
+    private fun buildPlanOps(st0: ShifterState, plan: PlanCode.Plan, ts: Long): Triple<ShifterState, List<Op>, Int> {
+        var st = st0
+        val ops = mutableListOf<Op>()
+        var failed = 0
+        fun run(path: String, body: JSONObject): Boolean {
+            val (after, keys) = try { Engine.run(st, "POST", path, body) } catch (e: Exception) { return false }
+            st = after
+            ops += Op(UUID.randomUUID().toString(), ts + ops.size, "POST", path, body, keys, null)
+            return true
+        }
+        for (p in plan.people) {
+            val person = st.people.firstOrNull { it.name.equals(p.name, ignoreCase = true) } ?: continue
+            p.days.forEachIndexed { i, abbrs ->
+                val date = plan.from.plusDays(i.toLong())
+                val want = abbrs.mapNotNull { a -> st.shifts.firstOrNull { it.abbr.equals(a, true) }?.id }
+                if (want.size != abbrs.size) { failed++; return@forEachIndexed }
+                val have = st.of(person.id, date.toString()).map { it.shiftId }
+                if (have.toSet() == want.toSet()) return@forEachIndexed
+                var ok = true
+                if (have.isNotEmpty()) ok = run("/api/assignments/set", dayBody(person.id, date).put("shift_id", JSONObject.NULL))
+                for (id in want) ok = run("/api/assignments/set", dayBody(person.id, date).put("shift_id", id)) && ok
+                if (!ok) failed++
+            }
+        }
+        return Triple(st, ops, failed)
+    }
 
     /** La persona de este móvil a la que se le aplicaría el código: la del mismo nombre o la elegida. */
     fun monthCodeTarget(plan: MonthCode.Plan): Person? {

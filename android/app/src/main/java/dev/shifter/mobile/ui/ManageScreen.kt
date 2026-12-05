@@ -536,6 +536,7 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
     var pickPlan by rememberSaveable { mutableStateOf(false) }
     var qrMonth by rememberSaveable { mutableStateOf(ui.month) }
     var qrCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var qrYear by rememberSaveable { mutableStateOf(ui.month.year) }
     var pasteCode by rememberSaveable { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) pendingImport = importKind to uri
@@ -578,6 +579,44 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
             }, enabled = who != null, modifier = Modifier.weight(1f)) { Text("Ver el QR") }
             OutlinedButton(onClick = { pasteCode = true }, modifier = Modifier.weight(1f)) { Text("Pegar un código") }
         }
+
+        SectionTitle("Un año por QR")
+        Text(
+            "El año entero de esa persona, comprimido (unos 180 bytes). Sale un QR más denso que el del mes, pero se lee igual de cerca.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        YearPicker(qrYear, { qrYear = it }, Modifier.fillMaxWidth().padding(top = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+            Button(onClick = {
+                val p = who ?: return@Button vm.toast("Elige la persona")
+                qrCode = runCatching {
+                    dev.shifter.mobile.PlanCode.pack(
+                        dev.shifter.mobile.PlanCode.build(data, listOf(p.id), java.time.LocalDate.of(qrYear, 1, 1), java.time.LocalDate.of(qrYear, 12, 31)),
+                    )
+                }.getOrNull() ?: return@Button vm.toast("No se pudo crear el código")
+            }, enabled = who != null, modifier = Modifier.weight(1f)) { Text("Ver el QR del año") }
+            OutlinedButton(onClick = {
+                val ids = data.people.map { it.id }
+                val code = runCatching {
+                    dev.shifter.mobile.PlanCode.pack(
+                        dev.shifter.mobile.PlanCode.build(data, ids, java.time.LocalDate.of(qrYear, 1, 1), java.time.LocalDate.of(qrYear, 12, 31)),
+                    )
+                }.getOrNull() ?: return@OutlinedButton vm.toast("No se pudo crear el archivo")
+                scope.launch {
+                    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                    val f = File(dir, "equipo-$qrYear.shifter").apply { writeText(code) }
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
+                    val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
+                        .putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, "Turnos del equipo $qrYear")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    context.startActivity(Intent.createChooser(send, "Compartir el año del equipo"))
+                }
+            }, modifier = Modifier.weight(1f)) { Text("Archivo del equipo") }
+        }
+        Text(
+            "El archivo del equipo lleva el año de las ${data.people.size} personas (~1 KB) y va SIN cifrar, al contrario que el plan .shifter. Se abre con «Abrir un plan».",
+            Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         SectionTitle("Copias de seguridad")
         if (!ui.standalone) {
@@ -641,7 +680,11 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
         }
     }
     qrCode?.let { code ->
-        MonthQrDialog(vm, code, "${planPerson?.let(data::person)?.name ?: ""} · ${monthName(qrMonth.month)} ${qrMonth.year}") { qrCode = null }
+        val compact = dev.shifter.mobile.PlanCode.looksLike(code)
+        val link = if (compact) dev.shifter.mobile.PlanCode.link(code) else dev.shifter.mobile.MonthCode.link(code)
+        val quien = planPerson?.let(data::person)?.name ?: ""
+        val cuando = if (compact) "$qrYear" else "${monthName(qrMonth.month)} ${qrMonth.year}"
+        MonthQrDialog(vm, code, link, "$quien · $cuando") { qrCode = null }
     }
     if (pasteCode) PasteCodeDialog(vm) { pasteCode = false }
     if (pickPlan) {

@@ -55,17 +55,17 @@ fun qrBitmap(matrix: Array<BooleanArray>, scale: Int = 10, quiet: Int = 4): Bitm
  * Va aparte del plan .shifter: esto es solo «qué turno toca cada día» de un mes.
  */
 @Composable
-fun MonthQrDialog(vm: MainViewModel, code: String, title: String, onDismiss: () -> Unit) {
+fun MonthQrDialog(vm: MainViewModel, code: String, link: String, title: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val bitmap = remember(code) { runCatching { qrBitmap(Qr.encode(MonthCode.link(code))) }.getOrNull() }
+    val bitmap = remember(link) { runCatching { qrBitmap(Qr.encode(link), scale = if (link.length > 300) 6 else 10) }.getOrNull() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (bitmap == null) {
-                    Text("Ese mes no cabe en un QR. Comparte el plan (.shifter) en su lugar.")
+                    Text("Eso no cabe en un QR. Usa el archivo o comparte el plan (.shifter) en su lugar.")
                 } else {
                     Image(bitmap.asImageBitmap(), "QR del mes", Modifier.size(260.dp))
                     Text(
@@ -113,7 +113,7 @@ fun PasteCodeDialog(vm: MainViewModel, onDismiss: () -> Unit) {
         text = {
             Column {
                 Text(
-                    "El texto que acompaña al QR de un mes (empieza por ${MonthCode.PREFIX}).",
+                    "El texto que acompaña a un QR: un mes (${MonthCode.PREFIX}) o un año o equipo (${dev.shifter.mobile.PlanCode.PREFIX}).",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 androidx.compose.material3.OutlinedTextField(
@@ -123,7 +123,10 @@ fun PasteCodeDialog(vm: MainViewModel, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = text.isNotBlank(), onClick = { if (vm.offerMonthCode(text)) onDismiss() }) { Text("Ver") }
+            TextButton(enabled = text.isNotBlank(), onClick = {
+                val ok = if (dev.shifter.mobile.PlanCode.looksLike(text)) vm.offerPlanCode(text) else vm.offerMonthCode(text)
+                if (ok) onDismiss()
+            }) { Text("Ver") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
@@ -138,5 +141,17 @@ fun MonthPicker(month: YearMonth, onChange: (YearMonth) -> Unit, modifier: Modif
         Text("${monthName(month.month)} ${month.year}", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.size(10.dp))
         OutlinedButton(onClick = { onChange(month.plusMonths(1)) }, modifier = Modifier.height(40.dp)) { Text("›") }
+    }
+}
+
+/** Elegir el año: ‹ 2027 ›. */
+@Composable
+fun YearPicker(year: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        OutlinedButton(onClick = { onChange(year - 1) }, modifier = Modifier.height(40.dp)) { Text("‹") }
+        Spacer(Modifier.size(10.dp))
+        Text("$year", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.size(10.dp))
+        OutlinedButton(onClick = { onChange(year + 1) }, modifier = Modifier.height(40.dp)) { Text("›") }
     }
 }

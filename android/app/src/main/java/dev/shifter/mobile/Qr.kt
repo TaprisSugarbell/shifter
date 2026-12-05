@@ -13,42 +13,71 @@ object Qr {
         intArrayOf(10, 1, 16, 0, 0), intArrayOf(16, 1, 28, 0, 0), intArrayOf(26, 1, 44, 0, 0),
         intArrayOf(18, 2, 32, 0, 0), intArrayOf(24, 2, 43, 0, 0), intArrayOf(16, 4, 27, 0, 0),
         intArrayOf(18, 4, 31, 0, 0), intArrayOf(22, 2, 38, 2, 39), intArrayOf(22, 3, 36, 2, 37),
-        intArrayOf(26, 4, 43, 1, 44),
+        intArrayOf(26, 4, 43, 1, 44), intArrayOf(30, 1, 50, 4, 51), intArrayOf(22, 6, 36, 2, 37),
+        intArrayOf(22, 8, 37, 1, 38), intArrayOf(24, 4, 40, 5, 41), intArrayOf(24, 5, 41, 5, 42),
+        intArrayOf(28, 7, 45, 3, 46), intArrayOf(28, 10, 46, 1, 47), intArrayOf(26, 9, 43, 4, 44),
+        intArrayOf(26, 3, 44, 11, 45), intArrayOf(26, 3, 41, 13, 42),
     )
     private val SPEC_L = listOf(
         intArrayOf(7, 1, 19, 0, 0), intArrayOf(10, 1, 34, 0, 0), intArrayOf(15, 1, 55, 0, 0),
         intArrayOf(20, 1, 80, 0, 0), intArrayOf(26, 1, 108, 0, 0), intArrayOf(18, 2, 68, 0, 0),
         intArrayOf(20, 2, 78, 0, 0), intArrayOf(24, 2, 97, 0, 0), intArrayOf(30, 2, 116, 0, 0),
-        intArrayOf(18, 2, 68, 2, 69),
+        intArrayOf(18, 2, 68, 2, 69), intArrayOf(20, 4, 81, 0, 0), intArrayOf(24, 2, 92, 2, 93),
+        intArrayOf(26, 4, 107, 0, 0), intArrayOf(30, 3, 115, 1, 116), intArrayOf(22, 5, 87, 1, 88),
+        intArrayOf(24, 5, 98, 1, 99), intArrayOf(28, 1, 107, 5, 108), intArrayOf(30, 5, 120, 1, 121),
+        intArrayOf(28, 3, 113, 4, 114), intArrayOf(28, 3, 107, 5, 108),
     )
     private val ALIGN = listOf(
         intArrayOf(), intArrayOf(6, 18), intArrayOf(6, 22), intArrayOf(6, 26), intArrayOf(6, 30),
         intArrayOf(6, 34), intArrayOf(6, 22, 38), intArrayOf(6, 24, 42), intArrayOf(6, 26, 46), intArrayOf(6, 28, 50),
+        intArrayOf(6, 30, 54), intArrayOf(6, 32, 58), intArrayOf(6, 34, 62), intArrayOf(6, 26, 46, 66),
+        intArrayOf(6, 26, 48, 70), intArrayOf(6, 26, 50, 74), intArrayOf(6, 30, 54, 78), intArrayOf(6, 30, 56, 82),
+        intArrayOf(6, 30, 58, 86), intArrayOf(6, 34, 62, 90),
     )
-    /** Bits sobrantes al final del área de datos (versiones 2 a 6). */
-    private fun remainder(version: Int) = if (version in 2..6) 7 else 0
+    /** Bits sobrantes al final del área de datos. */
+    private fun remainder(version: Int) = when (version) {
+        in 2..6 -> 7
+        in 14..20 -> 3
+        else -> 0
+    }
 
     private fun spec(version: Int, ecc: String) = (if (ecc == "L") SPEC_L else SPEC_M)[version - 1]
+    fun dataBytesFor(version: Int, ecc: String) = dataBytes(version, ecc)
+
+    internal fun specFor(version: Int, ecc: String) = spec(version, ecc)
+
     private fun dataBytes(version: Int, ecc: String) = spec(version, ecc).let { it[1] * it[2] + it[3] * it[4] }
 
-    /** Matriz de módulos (true = negro) para [text]. Lanza si no cabe en la versión 10. */
+    /** La versión más grande con tablas aquí; da para ~660 bytes con corrección M. */
+    const val MAX_VERSION = 20
+
+    /** Cuántos bytes caben con esa corrección (sin contar la cabecera de 2 o 3 bytes). */
+    fun capacity(ecc: String = "M") = dataBytes(MAX_VERSION, ecc) - 3
+
+    /** Matriz de módulos (true = negro) para [text]. Lanza si no cabe ni en la versión 20. */
     fun encode(text: String, ecc: String = "M", forceMask: Int = -1): Array<BooleanArray> {
         val data = text.toByteArray(Charsets.UTF_8)
-        val version = (1..10).firstOrNull { v ->
+        val version = (1..MAX_VERSION).firstOrNull { v ->
             val header = 4 + (if (v >= 10) 16 else 8)
             header + data.size * 8 <= dataBytes(v, ecc) * 8
         } ?: throw IllegalArgumentException("El texto no cabe en un QR de este tamaño")
+        return encodeSpec(text, version, ecc, spec(version, ecc), forceMask)
+    }
+
+    /** El mismo dibujo con una tabla de bloques dada; así se comprueban las tablas una a una. */
+    internal fun encodeSpec(text: String, version: Int, ecc: String, blockSpec: IntArray, forceMask: Int = -1): Array<BooleanArray> {
+        val data = text.toByteArray(Charsets.UTF_8)
         val bits = BitBuffer()
         bits.put(4, 4) // modo byte
         bits.put(data.size, if (version >= 10) 16 else 8)
         for (b in data) bits.put(b.toInt() and 0xFF, 8)
-        val capacity = dataBytes(version, ecc) * 8
+        val capacity = (blockSpec[1] * blockSpec[2] + blockSpec[3] * blockSpec[4]) * 8
         bits.put(0, minOf(4, capacity - bits.size)) // terminador
         while (bits.size % 8 != 0) bits.put(0, 1)
         var pad = 0xEC
         while (bits.size < capacity) { bits.put(pad, 8); pad = if (pad == 0xEC) 0x11 else 0xEC }
 
-        val all = interleave(bits.bytes(), version, ecc)
+        val all = interleave(bits.bytes(), blockSpec)
         val size = 17 + version * 4
         var best: Array<BooleanArray>? = null
         var bestScore = Int.MAX_VALUE
@@ -63,8 +92,8 @@ object Qr {
 
     // --- datos y corrección de errores ---
 
-    private fun interleave(data: ByteArray, version: Int, ecc: String): IntArray {
-        val (ecLen, g1, d1, g2, d2) = spec(version, ecc).let { Quint(it[0], it[1], it[2], it[3], it[4]) }
+    private fun interleave(data: ByteArray, blockSpec: IntArray): IntArray {
+        val (ecLen, g1, d1, g2, d2) = blockSpec.let { Quint(it[0], it[1], it[2], it[3], it[4]) }
         val blocks = mutableListOf<IntArray>()
         val ecBlocks = mutableListOf<IntArray>()
         var pos = 0

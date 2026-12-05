@@ -46,6 +46,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="shifter" android:host="m" />
+                <data android:scheme="shifter" android:host="p" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

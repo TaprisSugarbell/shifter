@@ -5,13 +5,13 @@ WEB (otra PC con Windows)
 2. Extrae el zip completo y abre web\iniciar.bat. La primera vez descarga las librerias.
 3. Abre http://localhost:5050. Si el Firewall pregunta, permite solo redes privadas.
 
-APP 1.19 (Android 7 o superior)
-1. Instala Shifter-1.19.apk. Widget: manten pulsado el escritorio > Widgets > Shifter Semana (pide el perfil; con el engrane se cambia).
+APP 1.20 (Android 7 o superior)
+1. Instala Shifter-1.20.apk. Widget: manten pulsado el escritorio > Widgets > Shifter Semana (pide el perfil; con el engrane se cambia).
 2. Escribe la IP de la PC (ipconfig, Direccion IPv4) y el puerto 5050. Misma Wi-Fi.
 3. La primera vez copia toda la base al movil. Despues funciona sin la PC: pintas,
    editas y ves estadisticas en el movil, y cada cierto tiempo (Mas > Conexion con la PC) envia
    tus cambios y trae los de la web. Si los dos tocan el mismo dia, gana el ultimo cambio.
-   La app 1.19 necesita la web de esta carpeta (saldo, reloj, estadisticas nuevas y finanzas); con una web anterior no sincroniza.
+   La app 1.20 necesita la web de esta carpeta (saldo, reloj, estadisticas nuevas y finanzas); con una web anterior no sincroniza.
 
 IMPORTANTE
 - web\data\shifter.db contiene tus turnos y web\data\bot_token.txt el TOKEN de tu bot de Telegram.
@@ -33,6 +33,16 @@ PLAN SIN PC (.shifter)
 - El archivo solo lleva el plan de esa persona: sin apodos, emojis, fichas ni planes de los demas.
 - Desde la 1.12 el archivo va cifrado (no se lee con un editor ni en WhatsApp); la app abre los nuevos y los antiguos.
 - La sincronizacion con la PC esta en Mas > Conexion y apariencia > Ajustes avanzados (desactivada en instalaciones nuevas).
+
+NOVEDADES 1.20
+- Un ano por QR (Mas > Importar / exportar). El ano entero de una persona se comprime con deflate
+  (de ~400 a ~180 bytes) y cabe en un QR; sale mas denso que el del mes pero se lee igual.
+- Archivo del equipo: el ano de todas las personas en un archivo de ~1 KB (el plan .shifter de UNA
+  persona ocupa 3 KB). Se comparte como cualquier archivo y se abre con "Abrir un plan". OJO: este
+  archivo y los QR van SIN cifrar; el plan .shifter si va cifrado.
+- Al recibir un ano o un equipo la app avisa antes: a quien se le escribe, cuantos dias cambian,
+  quien no esta en este movil y que turnos faltan. Se aplica todo de una vez (un ano del equipo son
+  miles de dias; uno a uno colgaria la app).
 
 NOVEDADES 1.19
 - Un mes por QR (Mas > Importar / exportar). Lleva solo los turnos de ese mes de esa persona en un

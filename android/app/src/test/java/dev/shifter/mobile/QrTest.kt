@@ -58,3 +58,28 @@ class QrReferenceTest {
         org.junit.Assert.assertEquals(ref, dump)
     }
 }
+
+/**
+ * Cada versión (1 a 20) y corrección (M y L) tiene que dar la misma matriz que un generador
+ * externo. Las referencias se sacaron con qrcode-generator en el navegador: version, corrección,
+ * longitud del texto, máscara y huella FNV-1a de la matriz.
+ */
+class QrVersionTest {
+    @org.junit.Test
+    fun `igual al generador externo en todas las versiones`() {
+        val lines = java.io.File("src/test/resources/qr_ref_versions.txt").readLines().filter { it.isNotBlank() }
+        org.junit.Assert.assertEquals(40, lines.size)
+        for (line in lines) {
+            val (ecc, v, len, mask, ref) = line.split(" ")
+            val m = Qr.encode("A".repeat(len.toInt()), ecc, forceMask = mask.toInt())
+            org.junit.Assert.assertEquals("version $v$ecc", ref, hash(m))
+            org.junit.Assert.assertEquals("tamaño $v", 17 + 4 * v.toInt(), m.size)
+        }
+    }
+
+    private fun hash(m: Array<BooleanArray>): String {
+        var h = 2166136261u
+        for (row in m) for (v in row) { h = h xor (if (v) 1u else 0u); h *= 16777619u }
+        return h.toString(16)
+    }
+}
