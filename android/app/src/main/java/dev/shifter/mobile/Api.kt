@@ -211,6 +211,11 @@ class Store(context: Context) {
         get() = prefs.getBoolean("patterns_beta", false)
         set(v) = prefs.edit().putBoolean("patterns_beta", v).apply()
 
+    /** Los bloques más repetidos de cada persona, para tenerlos también en un mes vacío. */
+    fun patternsOf(personId: Int): String = prefs.getString("patterns_$personId", "").orEmpty()
+
+    fun savePatterns(personId: Int, value: String) = prefs.edit().putString("patterns_$personId", value).apply()
+
     /** Imagen del calendario al compartir: false = diseño de la web, true = como se ve en la app. */
     var shareAppLook: Boolean
         get() = prefs.getBoolean("share_app_look", false)

@@ -38,7 +38,7 @@ object Patterns {
             if (shift.group == "notrabajado") noJob += abbr
             byDate.putIfAbsent(a.date, abbr) // un día con dos turnos cuenta solo con el primero
         }
-        if (byDate.size < 20) return BASE.map { Pattern(it, 0) }
+        if (byDate.size < 20) return emptyList()
         val days = byDate.keys.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.sorted()
         // tramos de días seguidos
         val runs = mutableListOf<MutableList<String>>()
@@ -63,8 +63,19 @@ object Patterns {
             if (out.any { contains(it.codes, codes) }) continue // ya está dentro de otro más largo
             out += Pattern(codes, n)
         }
-        return if (out.isEmpty()) BASE.map { Pattern(it, 0) } else out
+        return out
     }
+
+    /** Los de siempre, para cuando esa persona aún no tiene historial del que sacarlos. */
+    fun base(): List<Pattern> = BASE.map { Pattern(it, 0) }
+
+    /** Para guardarlos entre meses: «N·D·L|M·M·L» (el número de veces no hace falta). */
+    fun encode(list: List<Pattern>): String = list.joinToString("|") { it.codes.joinToString("·") }
+
+    fun decode(text: String?): List<Pattern> = text.orEmpty().split("|")
+        .map { it.split("·").filter(String::isNotBlank) }
+        .filter { it.size >= 2 }
+        .map { Pattern(it, 0) }
 
     private fun contains(big: List<String>, small: List<String>): Boolean {
         if (small.size > big.size) return false

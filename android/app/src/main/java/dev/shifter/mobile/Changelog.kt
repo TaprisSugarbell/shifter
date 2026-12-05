@@ -4,6 +4,16 @@ package dev.shifter.mobile
 data class Release(val version: String, val notes: List<String>)
 
 val CHANGELOG = listOf(
+    Release("1.21", listOf(
+        "La imagen «como se ve en la app» lleva ahora la misma cabecera que la del diseño de la web: " +
+            "el mes a la izquierda, el dueño del plan en el centro y, si estás comparando, «Buscar libres/turno con: …» debajo.",
+        "Lo mismo en Resumen y en las tablas que se comparten: el mes o el año, de quién es y qué resumen es.",
+        "Arreglado: con una vacación larga cerca, «Rellenar mes» dejaba días vacíos (el 3 y el 4 de " +
+            "diciembre de Yami). El límite de 5 libres seguidos ahora mira solo la racha de ese día, " +
+            "no cualquier racha de los 10 días de alrededor. Igual en la PC.",
+        "Pintar con patrones: el móvil solo trae el mes y los de al lado, así que en un mes vacío no " +
+            "salían tus bloques. Ahora se recuerdan los últimos que se sacaron de esa persona.",
+    )),
     Release("1.20", listOf(
         "Un año por QR: el año entero de una persona cabe en un QR (se comprime con deflate, unos 180 bytes).",
         "Archivo del equipo: el año de todas las personas en un archivo de ~1 KB, que se abre con «Abrir un plan». " +

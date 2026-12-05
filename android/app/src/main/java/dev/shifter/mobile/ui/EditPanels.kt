@@ -184,7 +184,7 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                     }
                     3 -> {
                         val patterns = remember(data, person?.id) {
-                            person?.id?.let { dev.shifter.mobile.Patterns.suggest(data, it) }.orEmpty()
+                            person?.id?.let(vm::patternsFor).orEmpty()
                         }
                         patterns.forEach { pat ->
                             val color = data.shifts.firstOrNull { it.abbr.uppercase() == pat.codes.first() }?.color?.toColor()

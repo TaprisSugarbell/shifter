@@ -200,3 +200,71 @@ private fun mtMerge(blocks: List<Triple<String, Int, String>>, data: ShifterStat
     return blocks.filterIndexed { k, _ -> k != j }
         .map { if (groupOf(it.first) == "mañana") Triple("M/T", 0xFF7E57C2.toInt(), task) else it }
 }
+
+/**
+ * Lo que va en la cabecera de la imagen «como se ve en la app»: el mes, el dueño y el modo.
+ * Los colores llegan del tema (la captura no siempre trae fondo opaco de donde sacarlos).
+ */
+data class ShareHeader(val title: String, val owner: String?, val note: String?, val bg: Int, val fg: Int)
+
+/** El rótulo de comparación con las mismas palabras que la web: «Buscar libres/turno con: …». */
+fun compareNote(data: ShifterState, personId: Int, compareIds: Set<Int>, mode: CompareMode): String? {
+    val names = compareIds.filter { it != personId }.mapNotNull { data.person(it)?.display?.takeIf(String::isNotEmpty) }
+    if (names.isEmpty()) return null
+    val what = if (mode == CompareMode.Free) "Buscar libres con" else "Buscar turno con"
+    return "$what: " + names.joinToString(", ") { capName(it) }
+}
+
+/**
+ * Pone encima de la captura la misma cabecera que la imagen con el diseño de la web: el mes a la
+ * izquierda, el dueño del plan centrado y, si hay comparación, una raya y el modo debajo. Los
+ * colores los pone el tema (en [header]), así que la banda vale igual en claro y en oscuro.
+ */
+fun withShareHeader(src: Bitmap, density: Float, header: ShareHeader): Bitmap {
+    val dp = if (density > 0f) density else 1f
+    // la captura viene en memoria de la GPU y un lienzo normal no la sabe dibujar ni leer
+    val base = if (android.os.Build.VERSION.SDK_INT >= 26 && src.config == Bitmap.Config.HARDWARE) src.copy(Bitmap.Config.ARGB_8888, false) ?: return src else src
+    val bg = if (android.graphics.Color.alpha(header.bg) == 0xFF) header.bg else base.getPixel(0, 0) or (0xFF shl 24)
+    val fg = header.fg or (0xFF shl 24)
+    val muted = android.graphics.Color.argb(
+        0xFF,
+        ((android.graphics.Color.red(fg) * 0.65f) + (android.graphics.Color.red(bg) * 0.35f)).toInt(),
+        ((android.graphics.Color.green(fg) * 0.65f) + (android.graphics.Color.green(bg) * 0.35f)).toInt(),
+        ((android.graphics.Color.blue(fg) * 0.65f) + (android.graphics.Color.blue(bg) * 0.35f)).toInt(),
+    )
+    val pad = 12f * dp
+    val bandH = (if (header.note != null) 58f else 38f) * dp
+    val out = Bitmap.createBitmap(base.width, base.height + bandH.toInt(), Bitmap.Config.ARGB_8888)
+    val c = Canvas(out)
+    c.drawColor(bg)
+    c.drawBitmap(base, 0f, bandH, null)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    fun text(s: String, x: Float, y: Float, size: Float, color: Int, weight: Int, align: Paint.Align) {
+        p.color = color
+        p.textSize = size * dp
+        p.typeface = Typeface.create(Typeface.SANS_SERIF, weight)
+        p.textAlign = align
+        p.style = Paint.Style.FILL
+        c.drawText(s, x, y, p)
+    }
+    text(header.title, pad, 20f * dp, 16f, fg, Typeface.BOLD, Paint.Align.LEFT)
+    header.owner?.takeIf(String::isNotEmpty)?.let {
+        text(capName(it), base.width / 2f, 20f * dp, 14f, fg, Typeface.BOLD, Paint.Align.CENTER)
+    }
+    header.note?.let { note ->
+        p.color = muted
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1f * dp
+        c.drawLine(pad * 3, 31f * dp, base.width - pad * 3, 31f * dp, p)
+        // si no cabe de una línea, se recorta con puntos suspensivos
+        p.style = Paint.Style.FILL
+        p.textSize = 11f * dp
+        p.typeface = Typeface.SANS_SERIF
+        val room = base.width - pad * 2
+        var s = note
+        while (p.measureText(s) > room && s.length > 8) s = s.dropLast(2)
+        if (s != note) s = s.dropLast(1) + "…"
+        text(s, base.width / 2f, 47f * dp, 11f, muted, Typeface.NORMAL, Paint.Align.CENTER)
+    }
+    return out
+}

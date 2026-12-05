@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -110,6 +111,8 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
     var pickPerson by rememberSaveable { mutableStateOf(false) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     val capture = rememberGraphicsLayer()
+    val shareBg = MaterialTheme.colorScheme.background.toArgb()
+    val shareFg = MaterialTheme.colorScheme.onBackground.toArgb()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val interval = ui.interval ?: StatsIndex.currentQuarter()
@@ -120,7 +123,23 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (person != null) PersonButton(person, { pickPerson = true }, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
                 IconButton(
-                    onClick = { scope.launch { shareCapture(context, capture, "shifter_resumen_${ui.month}_${if (all) "todos" else person?.display ?: ""}") } },
+                    onClick = {
+                        scope.launch {
+                            shareCapture(
+                                context, capture, "shifter_resumen_${ui.month}_${if (all) "todos" else person?.display ?: ""}",
+                                ShareHeader(
+                                    if (view == 2) "${ui.month.year}" else "${monthName(ui.month.month)} ${ui.month.year}",
+                                    if (all) null else person?.fullLabel,
+                                    when (view) {
+                                        1 -> "Resumen de todo el equipo"
+                                        2 -> "Resumen del año"
+                                        else -> "Resumen del mes"
+                                    },
+                                    shareBg, shareFg,
+                                ),
+                            )
+                        }
+                    },
                     enabled = idx != null,
                 ) { Icon(Icons.Filled.Share, "Exportar imagen") }
             }
@@ -450,6 +469,8 @@ private fun StatTable(
     var sortCol by rememberSaveable(title) { mutableStateOf(initialSort ?: -1) }
     var asc by rememberSaveable(title) { mutableStateOf(false) }
     val capture = rememberGraphicsLayer()
+    val tableBg = MaterialTheme.colorScheme.background.toArgb()
+    val tableFg = MaterialTheme.colorScheme.onBackground.toArgb()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val order = remember(rows, sortCol, asc) {
@@ -463,7 +484,14 @@ private fun StatTable(
     val maxes = highlightMax.associateWith { col -> rows.maxOfOrNull { it[col].sort } ?: 0.0 }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
         Text(title.uppercase(), Modifier.weight(1f).padding(vertical = 8.dp), style = captionStyle, color = MaterialTheme.colorScheme.primary)
-        IconButton(onClick = { scope.launch { shareCapture(context, capture, "shifter_" + title.take(24).replace(Regex("[^A-Za-z0-9]+"), "_")) } }) {
+        IconButton(onClick = {
+            scope.launch {
+                shareCapture(
+                    context, capture, "shifter_" + title.take(24).replace(Regex("[^A-Za-z0-9]+"), "_"),
+                    ShareHeader(title.replaceFirstChar { it.uppercase() }, null, null, tableBg, tableFg),
+                )
+            }
+        }) {
             Icon(Icons.Filled.Share, "Exportar tabla", Modifier.size(18.dp))
         }
     }

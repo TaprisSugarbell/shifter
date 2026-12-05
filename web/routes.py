@@ -1006,16 +1006,14 @@ def drop_descanso_after_night(conn, person_id, date_str):
 
 
 def descanso_after_night(conn, person_id, date_str, shift_group):
-    """Al añadir una Noche, coloca el Descanso del día siguiente sin pisar trabajo ni otras marcas."""
+    """Al añadir una Noche, coloca el Descanso del día siguiente sin pisar trabajo ni otras marcas.
+
+    El Descanso es obligatorio: va aunque haga cinco días libres seguidos. Ese límite es para los
+    libres que se eligen, no para el descanso que impone la Noche (y cuando el día ya tenía un Libre
+    siempre se ha puesto, así que antes era desigual)."""
     if shift_group != "noche":
         return
     nxt = (datetime.strptime(date_str, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
-    has_any = conn.execute(
-        "SELECT 1 FROM assignments WHERE person_id = ? AND date = ? LIMIT 1", (person_id, nxt)
-    ).fetchone()
-    # En un día vacío el Descanso alarga la racha de libres: respeta el límite de 5.
-    if not has_any and check_off_run_set(conn, person_id, nxt, "descanso"):
-        return
     descanso_id = get_or_create_descanso(conn)
     descanso_on_asueto(conn, person_id, nxt, descanso_id)
     ensure_descanso_day(conn, person_id, nxt, descanso_id)
@@ -1035,21 +1033,25 @@ def get_or_create_descanso(conn):
 
 
 def check_off_run_set(conn, person_id, date, placed_group=None):
+    """Poner un libre en date, ¿deja 5 libres seguidos?
+
+    Cuenta solo la racha que toca ese dia: antes se miraba una ventana de +-10 dias y cualquier
+    racha suelta la daba por buena, asi que con una vacacion de tres semanas cerca no se podia
+    poner (ni rellenar) un libre que no pegaba con ella."""
     d = datetime.strptime(date, "%Y-%m-%d")
-    dmin = d - timedelta(days=10)
-    dmax = d + timedelta(days=10)
-    per_date = off_day_entries(conn, person_id, dmin, dmax)
-    per_date[date] = [(None, 1)]
-    run = 0
-    day = dmin
-    while day <= dmax:
+    per_date = off_day_entries(conn, person_id, d - timedelta(days=10), d + timedelta(days=10))
+
+    def is_off(day):
         entries = per_date.get(day.strftime("%Y-%m-%d"), [])
-        off = bool(entries) and all(e[1] for e in entries)
-        run = run + 1 if off else 0
-        if run >= 5:
-            return True
-        day += timedelta(days=1)
-    return False
+        return bool(entries) and all(e[1] for e in entries)
+
+    run = 1
+    for step in (-1, 1):
+        i = 1
+        while i <= 10 and is_off(d + timedelta(days=step * i)):
+            run += 1
+            i += 1
+    return run >= 5
 
 
 @api.post("/api/manual-changes/toggle")
@@ -1992,10 +1994,16 @@ def fill_month():
                 if row_off:
                     conn.execute("UPDATE assignments SET shift_id = ? WHERE id = ?", (span_id, row_off["id"]))
                 else:
-                    has_any = conn.execute(
-                        "SELECT 1 FROM assignments WHERE person_id = ? AND date = ?", (person_id, ds)
-                    ).fetchone()
-                    if not has_any:
+                    # el asueto se conserva y la vacación va encima: si no, el día quedaba sin rellenar
+                    groups = {
+                        r["shift_group"]
+                        for r in conn.execute(
+                            "SELECT s.shift_group FROM assignments a JOIN shifts s ON s.id = a.shift_id "
+                            "WHERE a.person_id = ? AND a.date = ?",
+                            (person_id, ds),
+                        )
+                    }
+                    if groups <= {"asueto"}:
                         conn.execute(
                             "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, '')",
                             (person_id, ds, span_id),

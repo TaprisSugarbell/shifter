@@ -91,20 +91,25 @@ class Engine(state: ShifterState) {
         }
     }
 
-    /** check_off_run_set: ¿poner un libre en date crea 5 libres seguidos (±10 días)? */
+    /**
+     * check_off_run_set: ¿poner un libre en date deja 5 libres seguidos?
+     *
+     * Cuenta solo la racha que toca ese día: antes se miraba una ventana de ±10 días y cualquier
+     * racha suelta la daba por buena, así que con una vacación de tres semanas cerca no se podía
+     * poner (ni rellenar) un libre que no pegaba con ella.
+     */
     private fun offRun(pid: Int, date: String): Boolean {
         val d = LocalDate.parse(date)
-        var run = 0
-        for (i in -10..10) {
-            val day = d.plusDays(i.toLong()).toString()
-            val off = if (day == date) true else {
-                val e = on(pid, day).filter { groupOf(it) !in setOf("notrabajado", "permiso") }
-                e.isNotEmpty() && e.all { offOf(it) }
-            }
-            run = if (off) run + 1 else 0
-            if (run >= 5) return true
+        fun off(day: LocalDate): Boolean {
+            val e = on(pid, day.toString()).filter { groupOf(it) !in setOf("notrabajado", "permiso") }
+            return e.isNotEmpty() && e.all { offOf(it) }
         }
-        return false
+        var run = 1
+        var i = 1L
+        while (i <= 10 && off(d.minusDays(i))) { run++; i++ }
+        i = 1
+        while (i <= 10 && off(d.plusDays(i))) { run++; i++ }
+        return run >= 5
     }
 
     private fun descansoId(): Int = firstShift("descanso")?.id ?: newId().also {
@@ -130,10 +135,14 @@ class Engine(state: ShifterState) {
         if (rows.isNotEmpty() && rows.all { groupOf(it) == "descanso" }) asg.removeAll(rows.toSet())
     }
 
+    /**
+     * El Descanso del día siguiente a una Noche es obligatorio: va aunque haga cinco días libres
+     * seguidos. Ese límite es para los libres que se eligen, no para el descanso que impone la Noche
+     * (y cuando el día ya tenía un Libre siempre se ha puesto, así que antes era desigual).
+     */
     private fun descansoAfterNight(pid: Int, date: String, group: String) {
         if (group != "noche") return
         val n = next(date)
-        if (on(pid, n).isEmpty() && offRun(pid, n)) return
         val did = descansoId()
         descansoOnAsueto(pid, n, did)
         ensureDescanso(pid, n, did)
@@ -817,15 +826,18 @@ class Engine(state: ShifterState) {
         val lastDay = ym.atEndOfMonth().toString()
         if (on(pid, lastDay).any { groupOf(it) == "noche" }) fillDescanso(next(lastDay))
         if (on(pid, prev(ym.atDay(1).toString())).any { groupOf(it) == "noche" }) fillDescanso(ym.atDay(1).toString())
-        // vacaciones: desde la primera del mes, cubren libres y días vacíos (hasta 20 días)
+        // vacaciones: desde la primera del mes, cubren libres, días vacíos y asuetos (hasta 20 días)
         firstShift("vacacion")?.let { vac ->
             val first = asg.filter { it.personId == pid && inMonth(it.date, ym) && it.shiftId == vac.id }.minOfOrNull { it.date } ?: return@let
             var day = LocalDate.parse(first)
             val max = minOf(day.plusDays(20), endEx.minusDays(1))
             while (!day.isAfter(max)) {
                 val ds = day.toString()
-                val off = on(pid, ds).firstOrNull { groupOf(it) == "libre" }
-                if (off != null) asg[asg.indexOf(off)] = off.copy(shiftId = vac.id) else if (on(pid, ds).isEmpty()) insert(pid, ds, vac.id)
+                val rows = on(pid, ds)
+                val off = rows.firstOrNull { groupOf(it) == "libre" }
+                // el asueto se conserva y la vacación va encima: si no, ese día quedaba sin rellenar
+                if (off != null) asg[asg.indexOf(off)] = off.copy(shiftId = vac.id)
+                else if (rows.all { groupOf(it) == "asueto" }) insert(pid, ds, vac.id)
                 day = day.plusDays(1)
             }
         }

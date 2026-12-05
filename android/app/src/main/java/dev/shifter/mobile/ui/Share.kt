@@ -56,9 +56,23 @@ object SharePreview {
     fun show(bitmap: Bitmap, name: String) { pending = bitmap to name }
 }
 
-/** Captura lo que se ve y la ofrece en la vista previa antes de compartir. */
-suspend fun shareCapture(@Suppress("UNUSED_PARAMETER") context: Context, layer: GraphicsLayer, name: String) =
-    SharePreview.show(layer.toImageBitmap().asAndroidBitmap(), name)
+/**
+ * Captura lo que se ve y la ofrece en la vista previa antes de compartir. Con [header] se le pone
+ * arriba la misma cabecera que la imagen con el diseño de la web (el mes, el dueño y el modo), que
+ * en la app vive fuera de lo que se captura.
+ */
+suspend fun shareCapture(
+    context: Context,
+    layer: GraphicsLayer,
+    name: String,
+    header: ShareHeader? = null,
+) {
+    val shot = layer.toImageBitmap().asAndroidBitmap()
+    val bitmap = if (header == null) shot else withContext(Dispatchers.Default) {
+        runCatching { withShareHeader(shot, context.resources.displayMetrics.density, header) }.getOrDefault(shot)
+    }
+    SharePreview.show(bitmap, name)
+}
 
 /** Vista previa antes del menú de compartir: se ve la imagen tal cual y se confirma o se cancela. */
 @Composable

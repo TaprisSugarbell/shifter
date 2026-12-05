@@ -57,10 +57,13 @@ reset(); paint("d01", "M"); check("d02", [])
 reset(); paint("d01", "N"); paint("d01", "N"); check("d01", []); check("d02", [])
 # si el día siguiente tiene algo más (asueto), el Descanso se queda
 reset(d02=["A"]); paint("d01", "N"); check("d02", ["A", "D"]); paint("d01", "N"); check("d02", ["A", "D"])
-# no crea 5 libres seguidos, pero la Noche sí se guarda
+# el Descanso de la Noche es obligatorio: va aunque haga 5 libres seguidos
 reset(d02=[], d03=["L"], d04=["L"], d05=["L"], d06=["L"])
 assert paint("d01", "N").status_code == 200
-check("d01", ["N"]); check("d02", [])
+check("d01", ["N"]); check("d02", ["D"])
+# un Libre a mano en ese mismo hueco sí se rechaza
+reset(d03=["L"], d04=["L"], d05=["L"], d06=["L"])
+assert paint("d02", "L").status_code == 400; check("d02", [])
 # Noche rechazada: no deja Descanso
 reset(d02=["M"]); assert paint("d01", "N").status_code == 400; check("d01", []); check("d02", ["M"])
 
@@ -105,5 +108,11 @@ c.put(f"/api/assignments/{aid}", json={"shift_id": SH["N"], "task": "J"}); check
 reset(d01=["N"], d05=["N"], d06=["A"])
 c.post("/api/assignments/fill", json={"person_id": P, "year": 2026, "month": 12})
 check("d02", ["D"]); check("d06", ["A", "D"]); check("d03", ["L"])
+
+# Rellenar mes: la vacación también cubre el asueto (si no, ese día quedaba sin rellenar)
+reset(d01=["V"], d03=["A"], d05=["M"])
+c.post("/api/assignments/fill", json={"person_id": P, "year": 2026, "month": 12})
+check("d01", ["V"]); check("d02", ["V"]); check("d03", ["A", "V"]); check("d04", ["V"])
+check("d05", ["M"])  # el trabajo se respeta
 
 print("OK: Descanso automático")

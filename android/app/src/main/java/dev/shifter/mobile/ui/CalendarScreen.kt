@@ -70,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -394,6 +395,8 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
     var pickPerson by rememberSaveable { mutableStateOf(false) }
     var pickCompare by rememberSaveable { mutableStateOf(false) }
     val capture = rememberGraphicsLayer()
+    val shareBg = MaterialTheme.colorScheme.background.toArgb()
+    val shareFg = MaterialTheme.colorScheme.onBackground.toArgb()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -420,7 +423,15 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                             val p = person
                             if (d != null && p != null) scope.launch {
                                 val name = calendarFileName(d, ui.month, p.id, ui.compareIds)
-                                if (ui.shareAppLook) shareCapture(context, capture, name)
+                                if (ui.shareAppLook) shareCapture(
+                                    context, capture, name,
+                                    ShareHeader(
+                                        "${monthName(ui.month.month)} ${ui.month.year}",
+                                        p.fullLabel,
+                                        compareNote(d, p.id, ui.compareIds, ui.compareMode),
+                                        shareBg, shareFg,
+                                    ),
+                                )
                                 else SharePreview.show(
                                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                                         buildCalendarBitmap(d, ui.month, p.id, ui.compareIds, ui.compareMode)

@@ -676,6 +676,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(statsV2 = on) }
     }
 
+    /**
+     * Los bloques que ofrece «Pintar con patrones». Se sacan del historial que hay cargado, pero
+     * el móvil solo trae el mes y los de al lado: en un mes vacío no habría ninguno, así que se
+     * guardan los últimos que sí salieron de esa persona y se usan esos.
+     */
+    fun patternsFor(personId: Int): List<Patterns.Pattern> {
+        val data = _ui.value.data ?: return Patterns.decode(store.patternsOf(personId)).ifEmpty { Patterns.base() }
+        val found = Patterns.suggest(data, personId)
+        if (found.isNotEmpty()) {
+            store.savePatterns(personId, Patterns.encode(found))
+            return found
+        }
+        return Patterns.decode(store.patternsOf(personId)).ifEmpty { Patterns.base() }
+    }
+
     fun setShareAppLook(on: Boolean) {
         store.shareAppLook = on
         _ui.update { it.copy(shareAppLook = on) }
