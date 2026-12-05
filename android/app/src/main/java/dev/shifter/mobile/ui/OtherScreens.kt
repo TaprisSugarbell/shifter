@@ -665,6 +665,11 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, 
                 ui.statsV2, true, vm::setStatsV2,
             )
             FeatureSwitch(
+                "Pintar con patrones (beta)",
+                "En la barra de edición añade la pestaña «Patrones»: bloques que ya repites (N·D·L, M·M·L…) sacados de tu propio historial. Eliges uno y tocas el día en que empieza. Solo en este móvil.",
+                ui.patternsBeta, true, vm::setPatternsBeta,
+            )
+            FeatureSwitch(
                 "Finanzas", "Pestaña Finanzas y, en el botón Pago, el neto aproximado del día de pago con su desglose. Funciona sin conexión; se comparte con la PC.",
                 ui.data?.flag("finance_enabled", false) == true, ui.canEdit,
             ) { vm.saveSettings(mapOf("finance_enabled" to if (it) "1" else "0")) }

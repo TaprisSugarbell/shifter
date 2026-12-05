@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
@@ -91,8 +92,10 @@ class WeekWidget : AppWidgetProvider() {
         fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val data = runCatching { WidgetData.load(context) }.getOrNull()
             ids.forEach { id ->
-                val minH = manager.getAppWidgetOptions(id)?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
-                manager.updateAppWidget(id, build(context, data, id, minH))
+                val opts = manager.getAppWidgetOptions(id)
+                val minH = opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+                val maxH = opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
+                manager.updateAppWidget(id, build(context, data, id, if (minH > 0) minH else maxH))
             }
         }
 
@@ -120,10 +123,23 @@ class WeekWidget : AppWidgetProvider() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             v.setOnClickPendingIntent(R.id.w_config, PendingIntent.getActivity(context, widgetId, config, flags))
 
-            // tamaño: muy bajo = sin cabecera; alto (4x2) = días con nombre, asignaciones y turno de antes
-            val tiny = minHeightDp in 1..63
-            val tall = minHeightDp >= 110
+            // El alto que informa el lanzador cambia mucho entre móviles (en HyperOS un 4x1 es más bajo que en
+            // el Pixel), así que todo se mide con ese alto en vez de con dos tamaños fijos: así cabe en los dos.
+            val h = if (minHeightDp > 0) minHeightDp else 72
+            val tiny = h < 52            // tan bajo que la cabecera no cabe
+            val compact = h < 88         // 4x1: letras más pequeñas y menos aire
+            val tall = h >= 110          // 4x2 o más: nombre del día, tarea y turno de antes
+            val dens = context.resources.displayMetrics.density
+            fun px(dp: Float) = (dp * dens + 0.5f).toInt()
             v.setViewVisibility(R.id.w_header, if (tiny) View.GONE else View.VISIBLE)
+            v.setViewPadding(R.id.widget_root, px(8f), px(if (compact) 3f else 6f), px(8f), px(if (compact) 4f else 8f))
+            v.setViewPadding(R.id.w_header, px(4f), 0, px(2f), px(if (compact) 0f else 3f))
+            v.setTextViewTextSize(R.id.w_title, TypedValue.COMPLEX_UNIT_SP, if (compact) 10f else 12f)
+            v.setTextViewTextSize(R.id.w_sub, TypedValue.COMPLEX_UNIT_SP, if (compact) 9f else 11f)
+            v.setTextViewTextSize(R.id.w_config, TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 13f)
+            if (Build.VERSION.SDK_INT >= 31) {
+                for (b in B1 + B2) v.setViewLayoutMargin(b, RemoteViews.MARGIN_TOP, if (compact) 1f else 3f, TypedValue.COMPLEX_UNIT_DIP)
+            }
 
             val person = WidgetPrefs.person(context, widgetId)?.let { data?.person(it) }
             if (data == null || person == null) {
@@ -160,6 +176,8 @@ class WeekWidget : AppWidgetProvider() {
                 val head = if (tall) "${dayName(date.dayOfWeek, short = true).take(3).trimEnd('.').uppercase()} ${date.dayOfMonth}"
                 else "${INITIAL[date.dayOfWeek]} ${date.dayOfMonth}"
                 v.setTextViewText(HEAD_IDS[i], head)
+                v.setTextViewTextSize(HEAD_IDS[i], TypedValue.COMPLEX_UNIT_SP, if (compact) 9f else 11f)
+                v.setViewPadding(HEAD_IDS[i], 0, px(if (compact) 0f else 2f), 0, px(if (compact) 1f else 2f))
                 val weekend = date.dayOfWeek.value >= 6
                 v.setTextColor(HEAD_IDS[i], if (weekend) weekendColor else if (isToday) 0xFFFFFFFF.toInt() else MUTED)
                 v.setInt(HEAD_IDS[i], "setBackgroundResource", if (isToday) R.drawable.widget_today else R.drawable.widget_none)
@@ -168,7 +186,7 @@ class WeekWidget : AppWidgetProvider() {
                     .filter { data.shift(it.shiftId) != null }
                     .sortedWith(ShifterState.cellOrder(data))
                     .take(2)
-                val size = if (tall) 16f else 14f
+                val size = if (tall) 16f else if (compact) 13f else 14f
                 if (list.isEmpty()) {
                     v.block(B1[i], B1BG[i], S1[i], "–", EMPTY, MUTED, size)
                     v.setViewVisibility(B2[i], View.GONE)

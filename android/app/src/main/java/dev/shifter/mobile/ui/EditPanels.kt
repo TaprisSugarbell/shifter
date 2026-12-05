@@ -91,17 +91,20 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                 else -> vm.setEditing(false)
             }
         }
+        if (tab == 3 && !ui.patternsBeta) tab = 0 // se apagó la beta con la pestaña abierta
         Column(Modifier.padding(top = 6.dp, bottom = 10.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.setEditing(false) }) { Icon(Icons.Filled.KeyboardArrowDown, "Cerrar edición") }
+                // con la beta de patrones hay una pestaña más (va la última para no mover las de siempre)
+                val tabs = if (ui.patternsBeta) listOf("Turnos", "Asignac.", "Más", "Patrones") else listOf("Turnos", "Asignac.", "Más")
                 SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                    listOf("Turnos", "Asignac.", "Más").forEachIndexed { i, label ->
+                    tabs.forEachIndexed { i, label ->
                         SegmentedButton(
                             selected = tab == i,
                             onClick = { tab = i; taskGroup = null; vm.pickTool(null) },
-                            shape = SegmentedButtonDefaults.itemShape(i, 3),
+                            shape = SegmentedButtonDefaults.itemShape(i, tabs.size),
                             icon = {},
-                        ) { Text(label, fontSize = 13.sp, maxLines = 1) }
+                        ) { Text(label, fontSize = if (ui.patternsBeta) 11.sp else 13.sp, maxLines = 1) }
                     }
                 }
                 Spacer(Modifier.width(12.dp))
@@ -109,7 +112,8 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
             Text(
                 when (val t = ui.tool) {
                     null -> when {
-                        tab == 2 -> "Acciones para ${person?.display ?: ""} en ${monthName(ui.month.month).lowercase()}"
+                        tab == 3 -> "Elige un bloque y toca el día en que empieza · ${person?.display ?: ""}"
+                    tab == 2 -> "Acciones para ${person?.display ?: ""} en ${monthName(ui.month.month).lowercase()}"
                         tab == 1 && taskGroup != null -> "Elige la asignación de ${if (taskGroup == "noche") "Noche" else "Mañana"} y toca los días"
                         tab == 1 -> "Elige Jefe o el turno para ver sus asignaciones · ${person?.display ?: ""}"
                         else -> "Elige una herramienta y toca los días · ${person?.display ?: ""}"
@@ -120,6 +124,7 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                     Tool.Swap -> ""
                     is Tool.ShiftTool -> "Toca días para poner ${data.shift(t.shiftId)?.name ?: ""} (otra vez = quitar)"
                     is Tool.TaskTool -> "Toca días para poner la asignación ${t.code}"
+                    is Tool.PatternTool -> "Toca el día en que empieza ${t.codes.joinToString("·")} (${t.codes.size} días)"
                 },
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelMedium,
@@ -175,6 +180,15 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                                     ToolChip(code, color, isPicked) { vm.pickTool(Tool.TaskTool(code)) }
                                 }
                             }
+                        }
+                    }
+                    3 -> {
+                        val patterns = remember(data, person?.id) {
+                            person?.id?.let { dev.shifter.mobile.Patterns.suggest(data, it) }.orEmpty()
+                        }
+                        patterns.forEach { pat ->
+                            val color = data.shifts.firstOrNull { it.abbr.uppercase() == pat.codes.first() }?.color?.toColor()
+                            ToolChip(pat.label, color, ui.tool == Tool.PatternTool(pat.codes)) { vm.pickTool(Tool.PatternTool(pat.codes)) }
                         }
                     }
                     else -> {

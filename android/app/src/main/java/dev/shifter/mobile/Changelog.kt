@@ -4,6 +4,18 @@ package dev.shifter.mobile
 data class Release(val version: String, val notes: List<String>)
 
 val CHANGELOG = listOf(
+    Release("1.19", listOf(
+        "Compartir un mes por QR: en Más → Importar / exportar, «Un mes por QR». El otro móvil lo lee " +
+            "con su cámara y Shifter le ofrece ponerlo; también se puede pegar el código a mano.",
+        "Beta «Pintar con patrones» (Más → Funciones): una pestaña nueva en la barra de edición con los " +
+            "bloques que más repites (N·D·L, M·M·L…), sacados de tu propio historial. Eliges uno y tocas el día en que empieza.",
+    )),
+    Release("1.18", listOf(
+        "Arreglado el cuelgue al pintar asignaciones: la limpieza de la cola de cambios se hacía en cada toque " +
+            "y con muchos cambios sin enviar dejaba la app sin responder. Ahora va en segundo plano.",
+        "Lo que pintas se guarda al instante, antes de cualquier otra cosa: si la app se cierra, no se pierde.",
+        "El widget se adapta al alto real que da el móvil, así que el 4x1 se ve bien también en Xiaomi/HyperOS.",
+    )),
     Release("1.17", listOf(
         "Al tocar la versión, aquí abajo, salen las novedades de cada versión.",
         "Coincidencias: verde si los dos entran a la misma hora y amarillo si se cruzan en el relevo " +

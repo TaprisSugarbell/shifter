@@ -5,13 +5,13 @@ WEB (otra PC con Windows)
 2. Extrae el zip completo y abre web\iniciar.bat. La primera vez descarga las librerias.
 3. Abre http://localhost:5050. Si el Firewall pregunta, permite solo redes privadas.
 
-APP 1.17 (Android 7 o superior)
-1. Instala Shifter-1.17.apk. Widget: manten pulsado el escritorio > Widgets > Shifter Semana (pide el perfil; con el engrane se cambia).
+APP 1.19 (Android 7 o superior)
+1. Instala Shifter-1.19.apk. Widget: manten pulsado el escritorio > Widgets > Shifter Semana (pide el perfil; con el engrane se cambia).
 2. Escribe la IP de la PC (ipconfig, Direccion IPv4) y el puerto 5050. Misma Wi-Fi.
 3. La primera vez copia toda la base al movil. Despues funciona sin la PC: pintas,
    editas y ves estadisticas en el movil, y cada cierto tiempo (Mas > Conexion con la PC) envia
    tus cambios y trae los de la web. Si los dos tocan el mismo dia, gana el ultimo cambio.
-   La app 1.17 necesita la web de esta carpeta (saldo, reloj, estadisticas nuevas y finanzas); con una web anterior no sincroniza.
+   La app 1.19 necesita la web de esta carpeta (saldo, reloj, estadisticas nuevas y finanzas); con una web anterior no sincroniza.
 
 IMPORTANTE
 - web\data\shifter.db contiene tus turnos y web\data\bot_token.txt el TOKEN de tu bot de Telegram.
@@ -33,6 +33,22 @@ PLAN SIN PC (.shifter)
 - El archivo solo lleva el plan de esa persona: sin apodos, emojis, fichas ni planes de los demas.
 - Desde la 1.12 el archivo va cifrado (no se lee con un editor ni en WhatsApp); la app abre los nuevos y los antiguos.
 - La sincronizacion con la PC esta en Mas > Conexion y apariencia > Ajustes avanzados (desactivada en instalaciones nuevas).
+
+NOVEDADES 1.19
+- Un mes por QR (Mas > Importar / exportar). Lleva solo los turnos de ese mes de esa persona en un
+  codigo de unos 90 caracteres. El otro movil lo lee con su camara y la app le ofrece ponerlo; si la
+  camara no abre la app, se copia el codigo y se pega en "Pegar un codigo". No lleva asignaciones,
+  saldo ni cambios, y empareja los turnos por su letra (no hace falta que los ids coincidan).
+- Beta "Pintar con patrones" (Mas > Funciones). Anade la pestana Patrones a la barra de edicion con
+  los bloques que mas repite esa persona (N.D.L, M.M.L, M.M.M.M...), sacados de su historial: se
+  elige uno y se toca el dia en que empieza. Las semanas enteras casi nunca se repiten, pero los
+  bloques de 2 a 4 dias si.
+
+NOVEDADES 1.18
+- Arreglado el cuelgue al pintar asignaciones. La app limpiaba la cola de cambios pendientes en cada
+  toque y con muchos cambios sin enviar a la PC se quedaba sin responder; ahora se hace en segundo plano.
+- Lo que pintas se guarda al instante, antes de nada mas: si la app se cierra, no se pierde ningun cambio.
+- El widget se adapta al alto real que informa el movil, asi que el 4x1 tambien se ve bien en Xiaomi/HyperOS.
 
 NOVEDADES 1.17
 - Al tocar la version, al final de Mas, salen las novedades de cada version.

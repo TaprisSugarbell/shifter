@@ -206,6 +206,11 @@ class Store(context: Context) {
         get() = prefs.getBoolean("stats_v2", false)
         set(v) = prefs.edit().putBoolean("stats_v2", v).apply()
 
+    /** Ajustes avanzados → «Pintar con patrones» (beta). */
+    var patternsBeta: Boolean
+        get() = prefs.getBoolean("patterns_beta", false)
+        set(v) = prefs.edit().putBoolean("patterns_beta", v).apply()
+
     /** Imagen del calendario al compartir: false = diseño de la web, true = como se ve en la app. */
     var shareAppLook: Boolean
         get() = prefs.getBoolean("share_app_look", false)

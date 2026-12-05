@@ -26,6 +26,8 @@ sealed interface Tool {
     data object Clear : Tool
     data class ShiftTool(val shiftId: Int) : Tool
     data class TaskTool(val code: String) : Tool
+    /** Beta: un bloque de turnos (N·D·L…) que se pinta desde el día que se toque. */
+    data class PatternTool(val codes: List<String>) : Tool
     data object Lead : Tool
     /** "Marcar día" de la web: solo pone/quita la marca de cambiado a mano (no cambia turnos ni horas). */
     data object Manual : Tool
@@ -64,6 +66,7 @@ data class UiState(
     val message: String? = null,
     val theme: String = "system",
     val statsV2: Boolean = false,
+    val patternsBeta: Boolean = false,
     /** Compartir el calendario como se ve en la app (si no, con el diseño de la web). */
     val shareAppLook: Boolean = false,
     val widgetFromToday: Boolean = true,
@@ -85,6 +88,8 @@ data class UiState(
     val ready: Boolean = false,
     /** Plan .shifter recibido, esperando que se confirme abrirlo. */
     val planOffer: PlanOffer? = null,
+    /** Código de un mes leído de un QR, a la espera de confirmarse. */
+    val monthOffer: MonthCode.Plan? = null,
 ) {
     /** Sin PC: los datos vienen de un plan compartido o se editan solo en este móvil. */
     val standalone: Boolean get() = serverUrl.isEmpty()
@@ -105,6 +110,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             personId = store.personId,
             theme = store.theme,
             statsV2 = store.statsV2,
+            patternsBeta = store.patternsBeta,
             shareAppLook = store.shareAppLook,
             widgetFromToday = store.widgetFromToday,
             compareIds = store.compareIds,
@@ -166,6 +172,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissPlan() = _ui.update { it.copy(planOffer = null) }
+
+    // --- mes por QR ---
+
+    /** Ofrece el mes de un código leído (QR o pegado). Devuelve false si el texto no es un código. */
+    fun offerMonthCode(text: String?): Boolean {
+        val plan = text?.let(MonthCode::decode) ?: run { toast("Ese código no es de un mes de Shifter"); return false }
+        _ui.update { it.copy(monthOffer = plan) }
+        return true
+    }
+
+    fun dismissMonthCode() = _ui.update { it.copy(monthOffer = null) }
+
+    /** La persona de este móvil a la que se le aplicaría el código: la del mismo nombre o la elegida. */
+    fun monthCodeTarget(plan: MonthCode.Plan): Person? {
+        val data = _ui.value.data ?: return null
+        return data.people.firstOrNull { it.name.equals(plan.name, ignoreCase = true) } ?: _ui.value.person
+    }
+
+    /** Escribe el mes del código tal cual: deja cada día con los turnos que trae y vacía el resto. */
+    fun applyMonthCode() {
+        val plan = _ui.value.monthOffer ?: return
+        val pid = monthCodeTarget(plan)?.id ?: return toast("Elige primero a quién")
+        _ui.update { it.copy(monthOffer = null) }
+        var changed = 0
+        var failed = 0
+        for ((date, abbrs) in plan.days) {
+            val st = _ui.value.data ?: return
+            val want = abbrs.mapNotNull { a -> st.shifts.firstOrNull { it.abbr.equals(a, true) }?.id }
+            if (want.size != abbrs.size) { failed++; continue } // un turno que este móvil no tiene
+            val have = st.of(pid, date.toString()).map { it.shiftId }
+            if (have.toSet() == want.toSet()) continue
+            var ok = have.isEmpty() || local("/api/assignments/set", dayBody(pid, date).put("shift_id", JSONObject.NULL), quiet = true)
+            for (id in want) ok = local("/api/assignments/set", dayBody(pid, date).put("shift_id", id), quiet = true) && ok
+            if (ok) changed++ else failed++
+        }
+        showMonth(plan.month)
+        toast(
+            when {
+                changed == 0 && failed == 0 -> "Ese mes ya estaba igual"
+                failed == 0 -> "$changed días puestos en ${plan.name}"
+                else -> "$changed días puestos · $failed no se pudieron"
+            },
+        )
+    }
 
     /**
      * Abre el plan. [replace] = false lo añade a lo que ya hay (o actualiza a la persona con ese nombre);
@@ -363,15 +413,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * no se envía nada; y si unos pocos se anulan entre sí (quitar y volver a poner lo mismo, apagar y
      * encender una opción), se van los que sobran mientras el resultado siga siendo el mismo.
      */
-    private fun trimOutbox(after: ShifterState) {
-        val from = base ?: return
-        if (outbox.isEmpty() || outbox.size > 40) return
-        val target = after.signature()
-        if (from.signature() == target) { outbox.clear(); return }
+    private fun trimOutbox(from: ShifterState, ops: List<Op>, target: String): List<Op> {
+        if (ops.isEmpty() || ops.size > 150) return ops
+        if (from.signature() == target) return emptyList()
 
-        fun replay(ops: List<Op>): String? {
+        fun replay(list: List<Op>): String? {
             var st = from
-            for (op in ops) st = runCatching { Engine.run(st, op.method, op.path, op.body).first }.getOrElse { return null }
+            for (op in list) st = runCatching { Engine.run(st, op.method, op.path, op.body).first }.getOrElse { return null }
             return st.signature()
         }
         // un cambio que crea algo con id provisional no puede irse si otro posterior usa ese id
@@ -381,33 +429,60 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val text = kept.joinToString(" ") { it.toJson().toString() }
             return ids.none { text.contains(it.toString()) }
         }
+        // solo pueden anularse los cambios que tocan lo mismo (misma celda, persona, turno u opción):
+        // así no se rehace la cola entera en cada toque, que con 20 o 30 cambios colgaba la app
+        fun candidates(list: List<Op>): List<List<Int>> {
+            val out = mutableListOf<List<Int>>()
+            val shares = { i: Int, j: Int -> list[i].keys.any { it in list[j].keys } }
+            for (i in list.indices) if (list.indices.any { it != i && shares(i, it) }) out += listOf(i)
+            for (i in list.indices) for (j in i + 1 until list.size) if (shares(i, j)) out += listOf(i, j)
+            return out
+        }
 
+        var cur = ops
         var changed = true
-        while (changed && outbox.isNotEmpty()) {
+        while (changed && cur.isNotEmpty()) {
             changed = false
-            for (size in 1..2) { // sobra uno suelto, o una pareja que se anula
-                for (i in 0..outbox.size - size) {
-                    val dropped = outbox.subList(i, i + size).toList()
-                    val kept = outbox.filterIndexed { k, _ -> k < i || k >= i + size }
-                    if (!safe(kept, dropped) || replay(kept) != target) continue
-                    outbox.clear(); outbox += kept
-                    changed = true
-                    break
-                }
-                if (changed) break
+            val cands = candidates(cur)
+            if (cands.size > 200) return cur // demasiado que comparar: la cola se envía tal cual
+            for (idx in cands) {
+                val dropped = idx.map { cur[it] }
+                val kept = cur.filterIndexed { k, _ -> k !in idx }
+                if (!safe(kept, dropped) || replay(kept) != target) continue
+                cur = kept
+                changed = true
+                break
             }
         }
+        return cur
+    }
+
+    /**
+     * Limpia la cola fuera del hilo de la pantalla, justo antes de enviar: es una cuenta larga
+     * (rehace la cola y compara el plan entero) y en el móvil colgaba la app al pintar.
+     */
+    private suspend fun trimOutboxSoon(after: ShifterState) {
+        val from = base ?: return
+        val snapshot = outbox.toList()
+        if (snapshot.isEmpty()) return
+        val kept = withContext(Dispatchers.Default) { trimOutbox(from, snapshot, after.signature()) }
+        if (kept.size == snapshot.size || outbox.toList() != snapshot) return // llegaron más cambios: se deja igual
+        outbox.clear(); outbox += kept
+        _ui.update { it.copy(pending = outbox.size) }
+        saveOutbox()
     }
 
     /** Cambio hecho en el móvil: se aplica ya en la base local y se envía a la PC unos segundos después. */
-    private fun local(path: String, body: JSONObject? = null, method: String = "POST", ok: String? = null) {
-        val st = _ui.value.data ?: return toast("Primero sincroniza con la PC una vez")
+    private fun local(path: String, body: JSONObject? = null, method: String = "POST", ok: String? = null, quiet: Boolean = false): Boolean {
+        val st = _ui.value.data ?: run { if (!quiet) toast("Primero sincroniza con la PC una vez"); return false }
         val (after, keys) = try {
             Engine.run(st, method, path, body)
         } catch (e: RuleError) {
-            return toast(e.message ?: "No se puede")
+            if (!quiet) toast(e.message ?: "No se puede")
+            return false
         } catch (e: Exception) {
-            return toast("No se pudo aplicar el cambio")
+            if (!quiet) toast("No se pudo aplicar el cambio")
+            return false
         }
         if (_ui.value.standalone) {
             // sin PC no hay a quién enviar: se guarda directamente en la base del móvil
@@ -424,7 +499,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 dailySnapshot()
                 WeekWidget.refreshAll(getApplication())
             }
-            return
+            return true
         }
         val table = path.trim('/').split("/").let { p -> if (method == "POST" && p.size == 2 && p[1] in setOf("people", "shifts", "assignments", "swaps", "balance")) p[1] else null }
         fun ids(s: ShifterState, t: String) = when (t) {
@@ -434,17 +509,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // id provisional de lo creado en el móvil: la PC lo traduce al id real (también cambios y saldo)
         val temp = table?.let { t -> val before = ids(st, t).toSet(); ids(after, t).firstOrNull { it < 0 && it !in before }?.let { t to it } }
         outbox += Op(UUID.randomUUID().toString(), System.currentTimeMillis() + store.clockOffset, method, path, body, keys, temp)
-        trimOutbox(after) // lo que se anula (quitar y volver a poner lo mismo) no viaja a la PC
         _ui.update { it.copy(data = after, stats = after, pending = outbox.size, message = ok ?: it.message) }
         viewModelScope.launch {
-            saveOutbox()
+            saveOutbox() // primero se guarda: si la app se cierra, el cambio no se pierde
             WeekWidget.refreshAll(getApplication()) // el widget lee la base y la cola guardadas
         }
         pushSoon?.cancel()
         pushSoon = viewModelScope.launch {
             delay(3_000) // varios toques seguidos viajan juntos
+            trimOutboxSoon(after) // lo que se anula (quitar y volver a poner lo mismo) no viaja a la PC
             sync()
         }
+        return true
     }
 
     fun goMonth(delta: Int) = showMonth(_ui.value.month.plusMonths(delta.toLong()))
@@ -482,6 +558,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setCompareMode(mode: CompareMode) {
         store.compareFree = mode == CompareMode.Free
         _ui.update { it.copy(compareMode = mode) }
+    }
+
+    fun setPatternsBeta(on: Boolean) {
+        store.patternsBeta = on
+        _ui.update { it.copy(patternsBeta = on, tool = if (it.tool is Tool.PatternTool) null else it.tool) }
     }
 
     fun setStatsV2(on: Boolean) {
@@ -561,6 +642,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (asueto && !yaEs) _ui.update { it.copy(askAsueto = date) } else setShift(pid, date, tool.shiftId)
             }
             is Tool.TaskTool -> setTask(pid, date, tool.code)
+            is Tool.PatternTool -> applySequence(date, tool.codes.joinToString(" "))
             Tool.Lead -> {
                 val data = s.data
                 val group = data?.of(pid, date.toString())?.mapNotNull { data.shift(it.shiftId) }

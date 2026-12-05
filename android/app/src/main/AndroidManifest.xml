@@ -40,6 +40,13 @@
                 <data android:mimeType="application/json" />
                 <data android:mimeType="application/x-shifter" />
             </intent-filter>
+            <!-- QR de un mes: la cámara del móvil abre shifter://m/SHF1;… y la app ofrece ponerlo -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="shifter" android:host="m" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

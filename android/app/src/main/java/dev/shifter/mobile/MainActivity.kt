@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
             val ui by vm.ui.collectAsStateWithLifecycle()
             ShifterTheme(ui.theme) {
                 ui.planOffer?.let { offer -> PlanOfferDialog(offer, ui, vm) }
+                ui.monthOffer?.let { plan -> MonthOfferDialog(plan, vm) }
                 dev.shifter.mobile.ui.SharePreviewDialog() // vista previa antes de compartir una imagen
                 if (ui.askAsueto != null) AsuetoKindDialog(vm)
                 if (!ui.ready) return@ShifterTheme
@@ -145,6 +146,12 @@ class MainActivity : ComponentActivity() {
 
     /** Tocar un archivo .shifter (o compartirlo con la app) lo ofrece para abrir. */
     private fun handlePlanIntent(intent: Intent?) {
+        // QR de un mes: shifter://m/SHF1;… (lo abre la cámara del móvil)
+        val link = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && link?.scheme == "shifter" && link.host == "m") {
+            vm.offerMonthCode(Uri.decode(link.toString()))
+            return
+        }
         val uri: Uri = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -158,6 +165,35 @@ class MainActivity : ComponentActivity() {
             vm.offerPlan(text)
         }
     }
+}
+
+/** Mes recibido por QR: se dice a quién y qué días se ponen antes de tocar nada. */
+@Composable
+private fun MonthOfferDialog(plan: dev.shifter.mobile.MonthCode.Plan, vm: MainViewModel) {
+    val nl2 = "\n\n"
+    val target = vm.monthCodeTarget(plan)
+    val mes = dev.shifter.mobile.ui.monthName(plan.month.month)
+    AlertDialog(
+        onDismissRequest = vm::dismissMonthCode,
+        title = { Text("Mes de ${plan.name}") },
+        text = {
+            Text(
+                buildString {
+                    append("$mes ${plan.month.year} · ${plan.painted} días con turno." + nl2)
+                    if (target == null) append("Abre un plan o sincroniza antes: este móvil todavía no tiene a nadie.")
+                    else {
+                        append("Se escribe en ${target.display}: cada día de ese mes queda como viene en el código y los demás se vacían. ")
+                        append("Las asignaciones, el saldo y los cambios no se tocan.")
+                        if (!target.name.equals(plan.name, ignoreCase = true)) append(nl2 + "⚠ Aquí no hay nadie llamado ${plan.name}: se aplicaría a ${target.display}.")
+                    }
+                },
+            )
+        },
+        confirmButton = {
+            if (target != null) TextButton(onClick = { vm.applyMonthCode() }) { Text("Poner el mes") }
+        },
+        dismissButton = { TextButton(onClick = vm::dismissMonthCode) { Text("Cancelar") } },
+    )
 }
 
 /** Al poner un asueto: nacional (se repite todos los años) o institucional (solo este año). */

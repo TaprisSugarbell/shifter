@@ -20,8 +20,8 @@ android {
         applicationId = "dev.shifter.mobile"
         minSdk = 24 // Android 7: cubre móviles de gama baja antiguos
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.17"
+        versionCode = 21
+        versionName = "1.19"
     }
 
     signingConfigs {

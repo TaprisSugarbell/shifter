@@ -109,6 +109,7 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
         Group("🧪", "Funciones", listOfNotNull(
             "Finanzas".takeIf { data?.flag("finance_enabled", false) == true },
             "Nuevas estadísticas".takeIf { ui.statsV2 },
+            "Patrones (beta)".takeIf { ui.patternsBeta },
         ).joinToString(" · ").ifEmpty { "Finanzas y nuevas estadísticas (apagadas)" }, section == "features") { toggle("features") }
         if (section == "features") SettingsScreen(ui, vm, part = "features")
         Group("🔄", "Conexión con la PC", if (ui.standalone) "Sin PC: los datos viven en este móvil" else ui.serverUrl.removePrefix("http://"), section == "sync") { toggle("sync") }
@@ -533,6 +534,9 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
     var importKind by rememberSaveable { mutableStateOf("json") }
     var planPerson by rememberSaveable { mutableStateOf(ui.person?.id) }
     var pickPlan by rememberSaveable { mutableStateOf(false) }
+    var qrMonth by rememberSaveable { mutableStateOf(ui.month) }
+    var qrCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var pasteCode by rememberSaveable { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) pendingImport = importKind to uri
     }
@@ -559,6 +563,21 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
             }, enabled = who != null) { Text("Compartir") }
         }
         OutlinedButton(onClick = openPlan, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Abrir un plan (.shifter)…") }
+
+        SectionTitle("Un mes por QR")
+        Text(
+            "Solo los turnos de un mes de esa persona, en un código que cabe en un QR. El otro móvil lo lee con su cámara y Shifter le ofrece ponerlo. No lleva asignaciones, saldo ni cambios.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        MonthPicker(qrMonth, { qrMonth = it }, Modifier.fillMaxWidth().padding(top = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+            Button(onClick = {
+                val p = who ?: return@Button vm.toast("Elige la persona")
+                qrCode = runCatching { dev.shifter.mobile.MonthCode.encode(data, p.id, qrMonth) }.getOrNull()
+                    ?: return@Button vm.toast("No se pudo crear el código")
+            }, enabled = who != null, modifier = Modifier.weight(1f)) { Text("Ver el QR") }
+            OutlinedButton(onClick = { pasteCode = true }, modifier = Modifier.weight(1f)) { Text("Pegar un código") }
+        }
 
         SectionTitle("Copias de seguridad")
         if (!ui.standalone) {
@@ -621,6 +640,10 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
             }
         }
     }
+    qrCode?.let { code ->
+        MonthQrDialog(vm, code, "${planPerson?.let(data::person)?.name ?: ""} · ${monthName(qrMonth.month)} ${qrMonth.year}") { qrCode = null }
+    }
+    if (pasteCode) PasteCodeDialog(vm) { pasteCode = false }
     if (pickPlan) {
         PersonSheet(data, null, ui.recents, multi = false, selected = emptySet(),
             onPick = { planPerson = it; pickPlan = false }, onClear = {}, onDismiss = { pickPlan = false }, title = "¿El plan de quién?")
