@@ -9,6 +9,9 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 
 WORK_GROUPS = ("mañana", "tarde", "noche")
+# Días en los que esa persona no está: no se pueden dar ni recibir turnos en ellos
+AWAY_GROUPS = ("permiso", "incapacidad", "notrabajado", "vacacion")
+AWAY_LABELS = {"permiso": "permiso", "incapacidad": "incapacidad", "notrabajado": "no trabajado", "vacacion": "vacación"}
 GROUP_ABBR = {"mañana": "M", "tarde": "T", "noche": "N"}
 GROUP_HOURS = {"mañana": 8 * 60, "tarde": 8 * 60, "noche": 16 * 60}
 
@@ -89,10 +92,14 @@ def person_day_units(conn, person_id, start_d, end_d, mods):
         "JOIN shifts s ON s.id = a.shift_id WHERE a.person_id = ? AND a.date >= ? AND a.date <= ?",
         (person_id, start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")),
     ).fetchall()
+    # un día de permiso o incapacidad no es un turno trabajado: ni él ni lo que cubre cuentan
+    fuera = {row["date"] for row in rows if (row["shift_group"] or "") in AWAY_GROUPS}
     for row in rows:
         if row["is_off"]:
             continue
         if row["shift_group"] == "asueto":
+            continue
+        if row["date"] in fuera:
             continue
         if row["shift_group"] == "noche":
             per_date[row["date"]].append((row["aid"], 1))
@@ -130,7 +137,8 @@ def swap_streak_violation(conn, person_id, anchor_dates, mods):
         ds = day.strftime("%Y-%m-%d")
         units = sum(v for _, v in per_date.get(ds, []))
         run = run + units if units > 0 else 0
-        if run >= 5:
+        # el tope es 6 turnos seguidos (la noche vale 2)
+        if run >= 6:
             return True
         day += timedelta(days=1)
     return False
@@ -251,6 +259,17 @@ def _db_day_state(conn, pid, dmin, dmax):
     return state
 
 
+def away_days(conn, pid, dmin, dmax):
+    """Días del tramo en los que esa persona está de permiso, incapacidad, vacación o no trabajado."""
+    marks = ",".join("?" * len(AWAY_GROUPS))
+    rows = conn.execute(
+        f"SELECT a.date, s.shift_group FROM assignments a JOIN shifts s ON s.id = a.shift_id "
+        f"WHERE a.person_id = ? AND a.date >= ? AND a.date <= ? AND s.shift_group IN ({marks})",
+        (pid, dmin.strftime("%Y-%m-%d"), dmax.strftime("%Y-%m-%d"), *AWAY_GROUPS),
+    ).fetchall()
+    return {row["date"]: row["shift_group"] for row in rows}
+
+
 def _recalc_derived(state):
     for d in list(state):
         state[d].discard("descanso")
@@ -280,11 +299,25 @@ def apply_exchange_in_memory(conn, person_a, person_b, rows_a, rows_b, lenient=F
         prev = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
         return any((r["shift_group"] or "") == "noche" and r["date"] == prev for r in rows)
 
+    away = {
+        person_a: away_days(conn, person_a, dmin, dmax),
+        person_b: away_days(conn, person_b, dmin, dmax),
+    }
+
     def add_shift(pid_dst, dst_day, group, date_str, giver_rows):
+        # ese día no está: un permiso o una incapacidad no se cubren con un cambio
+        if not lenient and date_str in away[pid_dst]:
+            return f"ese día está de {AWAY_LABELS[away[pid_dst][date_str]]} ({date_str})"
         if not lenient and group in WORK_GROUPS and "descanso" in dst_day and not night_freed(giver_rows, date_str):
             return f"No se puede sustituir el Descanso del {date_str} sin cambiar la noche"
         return overlap_error_for_add(dst_day, group, date_str)
 
+    # ni se da ni se recibe un turno de un día de permiso: ese día esa persona no está
+    if not lenient:
+        for pid, rows in ((person_a, rows_a), (person_b, rows_b)):
+            for r in rows:
+                if r["date"] in away[pid]:
+                    return state, f"{pid}: ese día está de {AWAY_LABELS[away[pid][r['date']]]} ({r['date']})"
     for r in rows_a:
         group = r["shift_group"] or ""
         state[person_a][r["date"]].discard(group)
@@ -371,9 +404,9 @@ def candidate_error(conn, person_a, person_b, rows_a, rows_b, people_names, leni
     mods_b = swap_mods(rows_b, rows_a)
     if not lenient:
         if swap_streak_violation(conn, person_a, dates, mods_a):
-            return f"{people_names.get(person_a, 'La persona que propone')} sumaría 5 turnos seguidos (la noche cuenta como 2)"
+            return f"{people_names.get(person_a, 'La persona que propone')} sumaría 6 turnos seguidos (la noche cuenta como 2)"
         if swap_streak_violation(conn, person_b, dates, mods_b):
-            return f"{people_names.get(person_b, 'La otra persona')} sumaría 5 turnos seguidos (la noche cuenta como 2)"
+            return f"{people_names.get(person_b, 'La otra persona')} sumaría 6 turnos seguidos (la noche cuenta como 2)"
         if off_run_violation(conn, person_a, dates, mods_a):
             return f"{people_names.get(person_a, 'La persona que propone')} tendría 5 libres seguidos"
         if off_run_violation(conn, person_b, dates, mods_b):
@@ -385,7 +418,7 @@ def validate_exchange(conn, person_a, person_b, rows_a, rows_b, forced=None, peo
     """Valida un cambio completo (pasos 1-8) y devuelve candidatos válidos.
 
     En modo lenient (registro de cambios pasados) se omiten las reglas de
-    derivados (D tras N), rachas de 5 turnos y 5 libres seguidos.
+    derivados (D tras N), rachas de 6 turnos y 5 libres seguidos.
     """
     people_names = people_names or {person_a: "La persona A", person_b: "La persona B"}
     err = same_month_error(rows_a + rows_b)

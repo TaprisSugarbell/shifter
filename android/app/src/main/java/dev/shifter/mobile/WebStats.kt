@@ -132,7 +132,7 @@ class StatsIndex(val data: ShifterState, val month: YearMonth, val interval: Pai
     fun codesOf(a: Assignment): List<String> {
         val k = a.task.trim()
         if (k.isEmpty()) return emptyList()
-        return k.split("/").flatMap { c -> LETTER_DECOMPOSE[c.trim()] ?: listOf(c.trim()) }.filter { it.isNotEmpty() }
+        return taskParts(k).flatMap { c -> LETTER_DECOMPOSE[c] ?: listOf(c) }
     }
 
     private fun merged(c: String) = if (c == "F" || c == "G") "FG" else c

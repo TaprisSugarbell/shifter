@@ -16,6 +16,7 @@ import finance
 import plan_crypto
 from database import DB_PATH, DEFAULT_SETTINGS, PEOPLE_SQL, get_db, init_db, read_bot_token, save_user, sync_users, write_bot_token
 from exchange import (
+    away_days,
     fetch_swap_rows,
     off_day_entries,
     row_hours,
@@ -1502,10 +1503,15 @@ def swap_suggestions():
                     "s.shift_group, s.is_off, s.start_time, s.end_time, s.name AS shift_name, s.abbr, s.color "
                     "FROM assignments a JOIN shifts s ON s.id = a.shift_id "
                     "WHERE a.person_id = ? AND a.date >= ? AND a.date <= ? AND s.is_off = 0 "
+                    "AND s.shift_group IN ('mañana', 'tarde', 'noche') "
                     "ORDER BY a.date",
                     (person_b["id"], d_from.strftime("%Y-%m-%d"), d_to.strftime("%Y-%m-%d")),
                 ).fetchall()
             rows = [dict(row) for row in rows]
+            # los días en los que esa persona está de permiso o incapacidad no se ofrecen
+            d_away = datetime.strptime(target_date, "%Y-%m-%d") if target_date else None
+            fuera = away_days(conn, person_b["id"], d_away or d_from, d_away or d_to)
+            rows = [row for row in rows if row["date"] not in fuera]
             combos = []
             seen = set()
             for row in rows:
@@ -2046,26 +2052,8 @@ def set_task():
         ).fetchall()
         work = [r for r in rows if not r["is_off"] and r["shift_group"] not in ("asueto", "incapacidad", "permiso")]
         if not work:
-            shift_row = conn.execute(
-                "SELECT id FROM shifts WHERE shift_group = ? AND is_off = 0 LIMIT 1",
-                (group,),
-            ).fetchone()
-            if not shift_row:
-                return jsonify({"error": f"No hay turno de {GROUP_NAMES[group]} configurado"}), 400
-            conflict = night_day_conflict(conn, person_id, date, group)
-            if conflict:
-                return jsonify({"error": conflict}), 400
-            if group in ("mañana", "tarde", "noche"):
-                for r in rows:
-                    if r["is_off"] and r["shift_group"] in ("libre", "descanso"):
-                        conn.execute("DELETE FROM assignments WHERE id = ?", (r["id"],))
-            conn.execute(
-                "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, ?)",
-                (person_id, date, shift_row["id"], task),
-            )
-            descanso_after_night(conn, person_id, date, group)
-            conn.commit()
-            return jsonify(dump_state(conn, year, month))
+            # la asignación dice de qué iba ese día: va sobre el turno que ya hay, no inventa uno
+            return jsonify({"error": "Ese día no tiene turno: pon primero el turno y luego la asignación"}), 400
         match = [r for r in work if r["shift_group"] == group]
         if not match:
             # Asignación de otro turno (p. ej. REL en una Mañana): se añade ese turno y el día queda Mañana/Tarde

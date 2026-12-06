@@ -44,6 +44,7 @@ import dev.shifter.mobile.ShifterState
 import dev.shifter.mobile.UiState
 import dev.shifter.mobile.fmtMinutes
 import dev.shifter.mobile.fmtSaldo
+import dev.shifter.mobile.taskParts
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -183,7 +184,8 @@ private class V2Metrics(val data: ShifterState, val start: LocalDate, val end: L
 
     /** Asignación → (tuyas, media del equipo). */
     fun tasks(pid: Int): List<Triple<String, Double, Double>> {
-        val byTask = inRange.filter { it.task.isNotBlank() }.groupBy { it.task.trim().uppercase() }
+        // un día con dos asignaciones («CD/PR») suma en cada una, no crea una fila propia
+        val byTask = inRange.flatMap { a -> taskParts(a.task).map { it to a } }.groupBy({ it.first }, { it.second })
         val n = active.size.coerceAtLeast(1)
         return byTask.map { (t, l) -> Triple(t, l.count { it.personId == pid }.toDouble(), l.size.toDouble() / n) }
             .sortedByDescending { it.second + it.third }.take(10)

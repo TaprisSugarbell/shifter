@@ -78,6 +78,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -858,15 +859,27 @@ fun MonthGrid(ui: UiState, data: ShifterState, personId: Int, onSwipe: (Int) -> 
 /** Un día con Mañana y Tarde se dibuja como un solo bloque morado «M/T»; los dos turnos siguen guardados aparte. */
 private val MtColor = Color(0xFF7E57C2)
 
-private data class CellBlock(val abbr: String, val task: String, val color: Color)
+/** Mañana + Noche el mismo día son 24 horas seguidas: un solo bloque, con su propio color. */
+private val H24Color = Color(0xFFBE185D)
 
+private data class CellBlock(val abbr: String, val task: String, val color: Color, val struck: Boolean = false)
+
+/**
+ * Un día de Mañana y Tarde se pinta como un bloque M/T y uno de Mañana y Noche como un bloque 24
+ * (la Noche entra a las 15:00, así que con la Mañana son 24 horas seguidas). Siguen siendo dos
+ * turnos: al quitar uno, el otro se queda y vuelve a pintarse solo.
+ */
 private fun mergeMT(list: List<Pair<Assignment, Shift>>): List<CellBlock> {
     val i = list.indexOfFirst { it.second.group == "mañana" }
     val j = list.indexOfFirst { it.second.group == "tarde" }
-    if (i < 0 || j < 0) return list.map { (a, s) -> CellBlock(s.abbr, a.task, s.color.toColor()) }
-    val task = listOf(list[i].first.task, list[j].first.task).filter { it.isNotBlank() }.joinToString("/")
-    return list.filterIndexed { k, _ -> k != j }
-        .map { (a, s) -> if (s.group == "mañana") CellBlock("M/T", task, MtColor) else CellBlock(s.abbr, a.task, s.color.toColor()) }
+    val n = list.indexOfFirst { it.second.group == "noche" }
+    val other = if (j >= 0) j else n
+    if (i < 0 || other < 0) return list.map { (a, s) -> CellBlock(s.abbr, a.task, s.color.toColor()) }
+    val label = if (j >= 0) "M/T" else "24"
+    val color = if (j >= 0) MtColor else H24Color
+    val task = listOf(list[i].first.task, list[other].first.task).filter { it.isNotBlank() }.joinToString("/")
+    return list.filterIndexed { k, _ -> k != other }
+        .map { (a, s) -> if (s.group == "mañana") CellBlock(label, task, color) else CellBlock(s.abbr, a.task, s.color.toColor()) }
 }
 
 private fun mergeMTOld(before: List<dev.shifter.mobile.SwapItem>, data: ShifterState): List<CellBlock> {
@@ -900,9 +913,15 @@ private fun DayCell(
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(10.dp)
     val sorted = list.sortedWith(ShifterState.cellOrder(data))
-    val main = mergeMT(sorted.take(2).mapNotNull { a -> data.shift(a.shiftId)?.let { a to it } })
-    // turno de antes de un cambio aplicado, abajo (Mañana y Tarde juntas van en un solo bloque)
-    val old = mergeMTOld(before, data).take((3 - main.size).coerceAtLeast(1))
+    val pairs = sorted.mapNotNull { a -> data.shift(a.shiftId)?.let { a to it } }
+    // un permiso o una incapacidad mandan ese día: ocupan la celda y el turno que cubren va tachado debajo
+    val cover = pairs.firstOrNull { it.second.group == "permiso" || it.second.group == "incapacidad" }
+    val covered = if (cover == null) emptyList() else pairs.filter { it !== cover }
+        .map { (a, s) -> CellBlock(s.abbr, a.task, s.color.toColor(), struck = !s.isOff) }
+    val main = if (cover != null) listOf(CellBlock(cover.second.abbr, cover.first.task, cover.second.color.toColor()))
+    else mergeMT(pairs.take(2))
+    // debajo: lo que cubre el permiso y el turno de antes de un cambio aplicado
+    val old = (covered + mergeMTOld(before, data)).take((3 - main.size).coerceAtLeast(1))
     val rows = main.size + old.size
     val weekend = date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
     val border = when {
@@ -970,7 +989,11 @@ private fun DayCell(
                 }
                 old.forEach { b ->
                     Box(Modifier.weight(1f).fillMaxWidth().background(b.color), contentAlignment = Alignment.Center) {
-                        Text(b.abbr, color = contrastOn(b.color), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1)
+                        Text(
+                            b.abbr + (if (b.task.isNotEmpty()) " ${b.task}" else ""),
+                            color = contrastOn(b.color), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1,
+                            textDecoration = if (b.struck) TextDecoration.LineThrough else null,
+                        )
                     }
                 }
             }
@@ -991,10 +1014,11 @@ private fun DayCell(
             if ("pay" in special) Badge("$", PayColor, 13)
             if ("meet" in special) Badge("⚑", MeetColor, 13)
         }
-        if (manual || pendingSwap) {
+        if (manual || pendingSwap || before.isNotEmpty()) {
             Row(Modifier.align(Alignment.BottomStart).padding(start = 2.dp, bottom = if (match != null) 6.dp else 2.dp)) {
                 if (manual) Badge("✎", Color(0xFF64748B), 13)
-                if (pendingSwap) Badge("⇄", palette.warn, 13)
+                // naranja si el cambio está pendiente y azul si ya se aplicó, como en la imagen de la web
+                if (pendingSwap) Badge("⇄", palette.warn, 13) else if (before.isNotEmpty()) Badge("⇄", Color(0xFF4DA3FF), 13)
             }
         }
         // jefe de turno: insignia en la esquina, no pegado a la letra del turno

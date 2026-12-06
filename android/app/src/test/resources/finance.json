@@ -3121,6 +3121,13 @@
      "code": "transporte"
     },
     {
+     "label": "Quincena 25",
+     "detail": "50 % de la base 527.72 × 269/365 · parte proporcional (desde 2026-05-01)",
+     "amount": 194.46,
+     "kind": "ingreso",
+     "code": "quincena25"
+    },
+    {
      "label": "AFP",
      "detail": "7.25 % de 340.46",
      "amount": -24.68,
@@ -3142,10 +3149,11 @@
      "code": "fondo"
     }
    ],
-   "ingresos": 392.46,
+   "ingresos": 586.92,
    "descuentos": 38.98,
-   "net": 353.48,
+   "net": 547.94,
    "notes": [
+    "La Quincena 25 se paga entre el 15 y el 25 de enero y no lleva renta, ISSS ni AFP.",
     "Estimado. La nocturnidad y el asueto llegan con 3 meses de retraso; a veces se juntan dos meses o se atrasan uno más."
    ],
    "person_id": 1

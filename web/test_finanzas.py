@@ -43,6 +43,17 @@ assert amount(mar, "Sueldo") == 0 and mar["net"] == 97.39, "sin contrato: solo l
 # enero con contrato hasta el 20: parte proporcional
 ene = case[(1, 2027, 1)]
 assert amount(ene, "Sueldo") == finance.r2(527.72 / 31 * 20)
+# quincena 25: 50 % de la base, proporcional con menos de un año (desde 2026-05-01 son 269 días al 25 de enero)
+assert amount(ene, "Quincena 25") == finance.r2(finance.r2(527.72 * 0.5) * 269 / 365), ene["lines"]
+assert any("Quincena 25" in n for n in ene["notes"])
+assert amount(case[(1, 2027, 6)], "Quincena 25") is None, "solo en enero"
+# quien no trabajó enero no la cobra, y tampoco quien gana más del tope
+assert amount(case[(2, 2027, 1)], "Quincena 25") is None, "sin días en enero"
+cfg_q = finance.config({"finance": json.dumps({"q25_tope": 500})})
+assert finance.quincena25(cfg_q, 1, 2027, "2020-01-01") is None, "527.72 pasa de un tope de 500"
+cfg_q = finance.config({"finance": json.dumps({"q25_tope": 1500})})
+q = finance.quincena25(cfg_q, 1, 2027, "2020-01-01")
+assert q["amount"] == finance.r2(527.72 / 2) and "un año o más" in q["detail"], q
 # prima de junio: días de contrato de junio a mayo × 70 %
 assert amount(case[(1, 2027, 6)], "Prima") == finance.r2(527.72 * 233 / 365 * 0.7), case[(1, 2027, 6)]["lines"]
 # base propia + aumento desde diciembre; en asueto: mañana del 24, tarde con horario propio 13–21 del 24 y tarde del 25

@@ -4,6 +4,27 @@ package dev.shifter.mobile
 data class Release(val version: String, val notes: List<String>)
 
 val CHANGELOG = listOf(
+    Release("1.22", listOf(
+        "Las asignaciones (A, B, K…) ya no inventan turno: van sobre el turno que tenga el día, así que " +
+            "sirven para decir de qué iba esa persona. En un día sin turno la app avisa en vez de poner una Noche.",
+        "Un permiso o una incapacidad mandan en el día: ocupan la celda y debajo, tachado, queda el turno " +
+            "que cubren (el permiso de Liz del 24 al 31 ya se entiende de un vistazo).",
+        "Mañana y Noche el mismo día se pintan como un solo bloque «24», igual que M/T. Siguen siendo dos " +
+            "turnos: al quitar uno, el otro se queda.",
+        "Los días de un cambio ya aplicado llevan el ⇄ azul en el calendario, como los pendientes el naranja.",
+        "Finanzas: la Quincena 25 de enero (50 % del sueldo base para quien gana hasta $1,500, sin renta, " +
+            "ISSS ni AFP, y proporcional con menos de un año). Se puede cambiar el porcentaje y el tope.",
+        "Un día con dos asignaciones («CD/PR», «CD PR») cuenta en cada una en las estadísticas, " +
+            "en vez de salir como una asignación nueva llamada «CD PR». Igual en la PC.",
+        "Arreglado: los avisos de la app (el del código pegado, el de la asignación sin turno…) " +
+            "se borraban antes de verse y no aparecía nada.",
+        "Cambios: los días de permiso, incapacidad, vacación o no trabajado ya no se ofrecen al " +
+            "buscar cambios ni se aceptan: ese día esa persona no está, así que no puede dar ni " +
+            "recibir turnos. Igual en la PC.",
+        "El tope de turnos seguidos en un cambio pasa de 5 a 6 (la noche sigue contando como 2), y " +
+            "los días de permiso o incapacidad ya no cuentan como turnos en esa racha: por eso se " +
+            "caían cambios que no tenían nada que ver con esos días.",
+    )),
     Release("1.21", listOf(
         "La imagen «como se ve en la app» lleva ahora la misma cabecera que la del diseño de la web: " +
             "el mes a la izquierda, el dueño del plan en el centro y, si estás comparando, «Buscar libres/turno con: …» debajo.",

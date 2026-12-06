@@ -86,10 +86,13 @@ class MainActivity : ComponentActivity() {
                 if (!ui.ready) return@ShifterTheme
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 val snack = remember { SnackbarHostState() }
-                LaunchedEffect(ui.message) {
-                    ui.message?.let {
+                // el aviso se borra DESPUÉS de enseñarlo: borrarlo antes cambiaba la clave del efecto,
+                // se cancelaba la corrutina y el mensaje no llegaba a verse
+                val msg = ui.message
+                LaunchedEffect(msg) {
+                    if (msg != null) {
+                        snack.showSnackbar(msg)
                         vm.consumeMessage()
-                        snack.showSnackbar(it)
                     }
                 }
                 // Atrás: primero vuelve a la pestaña Mes y, si ya está en ella, pide confirmación tocando dos veces

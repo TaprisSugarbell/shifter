@@ -15,6 +15,8 @@
     ["fondo", "Fondo de protección %", 1.2, 0.01],
     ["retraso", "Meses de retraso de nocturnidad y asueto", 3, 1],
     ["prima", "Prima de junio %", 70, 1],
+    ["q25", "Quincena 25 de enero %", 50, 1],
+    ["q25_tope", "Quincena 25: salario máximo (0 = sin tope)", 1500, 1],
   ];
   const money = (n) => `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const ymOf = (y, m) => `${y}-${String(m).padStart(2, "0")}`;

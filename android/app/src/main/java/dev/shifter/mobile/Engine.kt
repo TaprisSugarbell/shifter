@@ -357,14 +357,8 @@ class Engine(state: ShifterState) {
         task = weekendFg(task, date, pid)
         val rows = on(pid, date)
         val work = rows.filter { !offOf(it) && groupOf(it) !in setOf("asueto", "incapacidad", "permiso") }
-        if (work.isEmpty()) {
-            val sr = firstShift(group, off = false) ?: throw RuleError("No hay turno de ${groupNames[group]} configurado")
-            nightDayConflict(pid, date, group)?.let { throw RuleError(it) }
-            rows.filter { offOf(it) && groupOf(it) in setOf("libre", "descanso") }.forEach { asg.remove(it) }
-            insert(pid, date, sr.id, task)
-            descansoAfterNight(pid, date, group)
-            return
-        }
+        // la asignación dice de qué iba ese día: va sobre el turno que ya hay, no inventa uno
+        if (work.isEmpty()) throw RuleError("Ese día no tiene turno: pon primero el turno y luego la asignación")
         val match = work.firstOrNull { groupOf(it) == group }
         if (match == null) {
             // Asignación de otro turno (p. ej. REL en una Mañana): se añade ese turno y el día queda Mañana/Tarde

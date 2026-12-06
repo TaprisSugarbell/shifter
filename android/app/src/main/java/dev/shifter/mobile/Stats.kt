@@ -14,6 +14,10 @@ fun durationMinutes(start: String?, end: String?): Int {
     return if (e > s) e - s else e + 24 * 60 - s
 }
 
+/** «CD/PR», «CD PR» o «CD, PR»: las asignaciones de un mismo día, una por una. */
+fun taskParts(task: String): List<String> =
+    task.uppercase().split(Regex("""[\s/,+]+""")).map { it.trim() }.filter { it.isNotEmpty() }
+
 fun ShifterState.hoursOf(a: Assignment): Double {
     val s = shift(a.shiftId) ?: return 0.0
     if (s.isOff || s.group in setOf("asueto", "incapacidad", "permiso")) return 0.0
@@ -41,16 +45,21 @@ fun ShifterState.summary(personId: Int, month: YearMonth): MonthSummary {
 /** Conteo de un valor en el mes, el año y en total (como las tablas de la web). */
 data class Counts(val month: Int, val year: Int, val total: Int)
 
-private fun countBy(list: List<Assignment>, month: YearMonth, key: (Assignment) -> String?): Map<String, Counts> {
+private fun countBy(list: List<Assignment>, month: YearMonth, key: (Assignment) -> String?): Map<String, Counts> =
+    countEach(list, month) { a -> key(a)?.let { listOf(it) } ?: emptyList() }
+
+/** Como countBy, pero un mismo día puede sumar a varias claves (un «CD/PR» cuenta en CD y en PR). */
+private fun countEach(list: List<Assignment>, month: YearMonth, keys: (Assignment) -> List<String>): Map<String, Counts> {
     val m = "%04d-%02d".format(month.year, month.monthValue)
     val y = "%04d".format(month.year)
     val acc = HashMap<String, IntArray>()
     for (a in list) {
-        val k = key(a) ?: continue
-        val c = acc.getOrPut(k) { IntArray(3) }
-        if (a.date.startsWith(m)) c[0]++
-        if (a.date.startsWith(y)) c[1]++
-        c[2]++
+        for (k in keys(a).distinct()) {
+            val c = acc.getOrPut(k) { IntArray(3) }
+            if (a.date.startsWith(m)) c[0]++
+            if (a.date.startsWith(y)) c[1]++
+            c[2]++
+        }
     }
     return acc.mapValues { (_, c) -> Counts(c[0], c[1], c[2]) }
 }
@@ -62,7 +71,7 @@ fun ShifterState.shiftCounts(personId: Int, month: YearMonth): List<Pair<Shift, 
 }
 
 fun ShifterState.taskCounts(personId: Int, month: YearMonth): List<Pair<String, Counts>> =
-    countBy(assignments.filter { it.personId == personId }, month) { it.task.trim().uppercase().ifEmpty { null } }
+    countEach(assignments.filter { it.personId == personId }, month) { taskParts(it.task) }
         .toList().sortedByDescending { it.second.total }
 
 data class TeamRow(val person: Person, val summary: MonthSummary)

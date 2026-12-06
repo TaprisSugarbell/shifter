@@ -73,8 +73,11 @@ def task(key, code):
     return c.post("/api/assignments/settask", json={"person_id": P, "date": day(key), "task": code, "year": 2026, "month": 12})
 
 
-reset(); task("d01", "J"); check("d01", ["N"]); check("d02", ["D"])
-task("d02", "K"); check("d02", ["N"]); check("d03", ["D"])
+# la asignación dice de qué iba ese día: necesita un turno puesto y no lo inventa
+reset(); assert task("d01", "J").status_code == 400; check("d01", [])
+reset(); paint("d01", "N"); check("d01", ["N"]); check("d02", ["D"])
+task("d01", "J"); check("d01", ["N"])
+assert task("d02", "K").status_code == 400, "el Descanso no es turno de trabajo"
 
 
 # secuencia que acaba en Noche, también a fin de mes; y sin duplicar las intermedias

@@ -190,15 +190,22 @@ fun buildCalendarBitmap(
     return bmp
 }
 
-/** Mañana y Tarde del mismo día se dibujan como un solo bloque morado «M/T», igual que en el calendario. */
+/**
+ * Mañana y Tarde del mismo día se dibujan como un solo bloque morado «M/T», y Mañana y Noche como
+ * un bloque «24» (la Noche entra a las 15:00): igual que en el calendario de la app.
+ */
 private fun mtMerge(blocks: List<Triple<String, Int, String>>, data: ShifterState): List<Triple<String, Int, String>> {
     val groupOf = { abbr: String -> data.shifts.firstOrNull { it.abbr == abbr }?.group.orEmpty() }
     val i = blocks.indexOfFirst { groupOf(it.first) == "mañana" }
     val j = blocks.indexOfFirst { groupOf(it.first) == "tarde" }
-    if (i < 0 || j < 0) return blocks
-    val task = listOf(blocks[i].third, blocks[j].third).filter { it.isNotBlank() }.joinToString("/")
-    return blocks.filterIndexed { k, _ -> k != j }
-        .map { if (groupOf(it.first) == "mañana") Triple("M/T", 0xFF7E57C2.toInt(), task) else it }
+    val n = blocks.indexOfFirst { groupOf(it.first) == "noche" }
+    val other = if (j >= 0) j else n
+    if (i < 0 || other < 0) return blocks
+    val label = if (j >= 0) "M/T" else "24"
+    val color = if (j >= 0) 0xFF7E57C2.toInt() else 0xFFBE185D.toInt()
+    val task = listOf(blocks[i].third, blocks[other].third).filter { it.isNotBlank() }.joinToString("/")
+    return blocks.filterIndexed { k, _ -> k != other }
+        .map { if (groupOf(it.first) == "mañana") Triple(label, color, task) else it }
 }
 
 /**

@@ -37,7 +37,7 @@ function taskHolders(date, code, exceptPid) {
   const names = [];
   for (const a of state.assignments) {
     if (a.date !== date || a.person_id === exceptPid) continue;
-    const codes = String(a.task || "").toUpperCase().split("/").map((x) => x.trim())
+    const codes = taskParts(a.task)
       .flatMap((x) => (x === "FG" ? ["F", "G"] : [x]));
     if (codes.includes(c) || (c === "FG" && (codes.includes("F") || codes.includes("G")))) {
       const p = personById(a.person_id);
@@ -3524,7 +3524,12 @@ function taskKeyOf(a) {
 }
 
 function normalizeTask(t) {
-  return String(t || "").split(/[\s/]+/).filter(Boolean).join("/");
+  return taskParts(t).join("/");
+}
+
+// «CD/PR», «CD PR» o «CD, PR»: las asignaciones de un mismo día, una por una
+function taskParts(t) {
+  return String(t || "").toUpperCase().split(/[\s\/,+]+/).map((x) => x.trim()).filter(Boolean);
 }
 
 function mergedCode(c) {
@@ -3536,7 +3541,7 @@ const LETTER_DECOMPOSE = { CD: ["C", "D"], CE: ["C", "E"], HD: ["H", "D"] };
 function taskCodesOf(a) {
   const k = taskKeyOf(a);
   if (k === "Sin tarea") return [];
-  return k.split("/").flatMap((c) => LETTER_DECOMPOSE[c.trim()] || [c.trim()]).filter(Boolean);
+  return taskParts(k).flatMap((c) => LETTER_DECOMPOSE[c] || [c]);
 }
 
 function mergedTaskKeyOf(a) {

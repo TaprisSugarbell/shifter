@@ -13,6 +13,8 @@ Reglas (salario de interinato, cuadradas con boletas reales):
   nocturnidad = hora × (4.75 × noches + 1 × tardes); asueto = hora × 2 × horas trabajadas dentro del asueto.
 - Descuentos (redondeo normal): AFP e ISSS sobre sueldo + extras (ISSS con tope); fondo solo sobre el sueldo.
 - Prima en junio: base × días de contrato de junio a mayo / 365 × 70 %.
+- Quincena 25 en enero: 50 % de la base para quien gana hasta $1,500, proporcional con menos de un
+  año trabajado y sin descuentos (Ley Especial Quincena 25, enero de 2026).
 - Base por persona: base general (o la suya) + los aumentos desde su mes.
 """
 import calendar
@@ -33,6 +35,8 @@ DEFAULTS = {
     "fondo": 1.2,
     "retraso": 3,
     "prima": 70.0,
+    "q25": 50.0,
+    "q25_tope": 1500.0,
 }
 MARKERS = {"asueto", "incapacidad", "permiso"}
 MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
@@ -173,6 +177,10 @@ class Data:
             return False
         return bool(groups - {"asueto"}) or self.in_contract(d[:7])
 
+    def first_day(self):
+        """El primer día que esa persona tiene pintado (sirve de fecha de entrada si no hay otra)."""
+        return min(self.by_date) if self.by_date else ""
+
     def month_days(self, y, m):
         return [f"{y:04d}-{m:02d}-{d:02d}" for d in range(1, calendar.monthrange(y, m)[1] + 1)]
 
@@ -264,6 +272,13 @@ def compute(settings, shifts, assignments, person_id, y, m):
             prima = r2(base * pdays / 365 * cfg["prima"] / 100)
             line("Prima", f"{pdays} días de junio a mayo × {num(cfg['prima'])} %", prima, code="prima")
 
+    # quincena 25 de enero: va con este pago pero sin descuentos (no entra en `gravado`)
+    if m == 1 and counted:
+        q25 = quincena25(cfg, person_id, y, data.first_day())
+        if q25:
+            line(q25["label"], q25["detail"], q25["amount"], code=q25["code"])
+            notes.append("La Quincena 25 se paga entre el 15 y el 25 de enero y no lleva renta, ISSS ni AFP.")
+
     gravado = r2(sueldo + noct + asueto)
     afp = r2(gravado * cfg["afp"] / 100)
     isss_base = min(gravado, cfg["isss_tope"]) if cfg["isss_tope"] > 0 else gravado
@@ -319,6 +334,7 @@ YEAR_LABELS = {
     "alimentacion": "Alimentación",
     "transporte": "Transporte",
     "prima": "Prima",
+    "quincena25": "Quincena 25",
     "aguinaldo": "Aguinaldo",
     "afp": "AFP",
     "isss": "ISSS",
@@ -352,6 +368,35 @@ def aguinaldo(cfg, person_id, y, first_day):
     daily = base_for(cfg, person_id, y, 12) / 30
     return {"code": "aguinaldo", "label": "Aguinaldo", "kind": "ingreso", "amount": r2(daily * days),
             "detail": f"{num(days)} días × {fmt(daily)} · {txt} (desde {since})"}
+
+
+def quincena25(cfg, person_id, y, first_day):
+    """Quincena 25 (El Salvador, Ley Especial Quincena 25, enero de 2026): un pago extra del 50 % del
+    salario básico mensual, entre el 15 y el 25 de enero, para quien gana hasta $1,500. Con menos de
+    un año trabajado va la parte proporcional, como el aguinaldo. No le quitan renta, ISSS ni AFP.
+    La fecha de entrada es la que se guarde en Finanzas o, si no hay, el primer día pintado."""
+    pct = cfg["q25"]
+    if not pct:
+        return None
+    base = base_for(cfg, person_id, y, 1)
+    tope = cfg["q25_tope"]
+    if tope > 0 and base > tope:
+        return None
+    since = str(person_cfg(cfg, person_id).get("since") or first_day or "")[:10]
+    try:
+        start = date.fromisoformat(since)
+    except ValueError:
+        return None
+    served = (date(y, 1, 25) - start).days
+    if served < 0:
+        return None
+    full = r2(base * pct / 100)
+    if served >= 365:
+        return {"code": "quincena25", "label": "Quincena 25", "kind": "ingreso", "amount": full,
+                "detail": f"{num(pct)} % de la base {fmt(base)} · un año o más (desde {since})"}
+    part = r2(full * served / 365)
+    return {"code": "quincena25", "label": "Quincena 25", "kind": "ingreso", "amount": part,
+            "detail": f"{num(pct)} % de la base {fmt(base)} × {served}/365 · parte proporcional (desde {since})"}
 
 
 def compute_year(settings, shifts, assignments, person_id, y, first_day=None):

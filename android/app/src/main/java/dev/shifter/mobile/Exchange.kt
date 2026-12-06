@@ -37,6 +37,11 @@ data class Validation(val error: String?, val candidates: List<Candidate> = empt
 
 class Exchange(private val asg: List<Assignment>, private val shiftOf: (Int) -> Shift?, private val names: Map<Int, String>) {
     private val work = setOf("mañana", "tarde", "noche")
+    /** Días en los que esa persona no está: no se pueden dar ni recibir turnos en ellos. */
+    private val away = mapOf(
+        "permiso" to "permiso", "incapacidad" to "incapacidad",
+        "notrabajado" to "no trabajado", "vacacion" to "vacación",
+    )
     private val groupAbbr = mapOf("mañana" to "M", "tarde" to "T", "noche" to "N")
 
     fun row(a: Assignment): XRow? {
@@ -84,8 +89,10 @@ class Exchange(private val asg: List<Assignment>, private val shiftOf: (Int) -> 
 
     private fun dayUnits(pid: Int, from: LocalDate, to: LocalDate, mods: List<Mod>): Map<String, MutableList<Int?>> {
         val per = HashMap<String, MutableList<Int?>>()
+        // un día de permiso o incapacidad no es un turno trabajado: ni él ni lo que cubre cuentan
+        val fuera = personRows(pid, from, to).filter { (_, s) -> s.group in away }.map { (a, _) -> a.date }.toSet()
         for ((a, s) in personRows(pid, from, to)) {
-            if (s.isOff || s.group == "asueto") continue
+            if (s.isOff || s.group == "asueto" || a.date in fuera) continue
             per.getOrPut(a.date) { mutableListOf() } += a.id
             if (s.group == "noche") per.getOrPut(next(a.date)) { mutableListOf() } += a.id
         }
@@ -107,7 +114,8 @@ class Exchange(private val asg: List<Assignment>, private val shiftOf: (Int) -> 
         while (!day.isAfter(to)) {
             val u = per[day.toString()]?.size ?: 0
             run = if (u > 0) run + u else 0
-            if (run >= 5) violation = true
+            // el tope es 6 turnos seguidos (la noche vale 2)
+            if (run >= 6) violation = true
             best = maxOf(best, run)
             day = day.plusDays(1)
         }
@@ -174,6 +182,10 @@ class Exchange(private val asg: List<Assignment>, private val shiftOf: (Int) -> 
         return st
     }
 
+    /** Días del tramo en los que esa persona está de permiso, incapacidad, vacación o no trabajado. */
+    fun awayDays(pid: Int, from: LocalDate, to: LocalDate): Map<String, String> =
+        personRows(pid, from, to).mapNotNull { (a, s) -> away[s.group]?.let { a.date to it } }.toMap()
+
     private fun recalcDerived(st: HashMap<String, MutableSet<String>>) {
         st.values.forEach { it.remove("descanso") }
         for (dt in st.keys.sorted()) {
@@ -202,20 +214,27 @@ class Exchange(private val asg: List<Assignment>, private val shiftOf: (Int) -> 
             val prev = d(date).minusDays(1).toString()
             return rows.any { it.group == "noche" && it.date == prev }
         }
-        fun add(dst: MutableSet<String>, group: String, date: String, giver: List<XRow>): String? {
+        val fuera = mapOf(pa to awayDays(pa, from, to), pb to awayDays(pb, from, to))
+        fun add(pid: Int, dst: MutableSet<String>, group: String, date: String, giver: List<XRow>): String? {
+            // ese día no está: un permiso o una incapacidad no se cubren con un cambio
+            if (!lenient) fuera[pid]?.get(date)?.let { return "ese día está de $it ($date)" }
             if (!lenient && group in work && "descanso" in dst && !nightFreed(giver, date)) return "No se puede sustituir el Descanso del $date sin cambiar la noche"
             return overlapError(dst, group, date)
+        }
+        // ni se da ni se recibe un turno de un día de permiso: ese día esa persona no está
+        if (!lenient) for ((pid, rows) in listOf(pa to a, pb to b)) for (r in rows) {
+            fuera[pid]?.get(r.date)?.let { return st to "$pid: ese día está de $it (${r.date})" }
         }
         for (r in a) st[pa]!!.getOrPut(r.date) { mutableSetOf() }.remove(r.group)
         for (r in b) st[pb]!!.getOrPut(r.date) { mutableSetOf() }.remove(r.group)
         for (r in a) {
             val day = st[pb]!!.getOrPut(r.date) { mutableSetOf() }
-            add(day, r.group, r.date, b)?.let { return st to "$pb: $it" }
+            add(pb, day, r.group, r.date, b)?.let { return st to "$pb: $it" }
             day += r.group
         }
         for (r in b) {
             val day = st[pa]!!.getOrPut(r.date) { mutableSetOf() }
-            add(day, r.group, r.date, a)?.let { return st to "$pa: $it" }
+            add(pa, day, r.group, r.date, a)?.let { return st to "$pa: $it" }
             day += r.group
         }
         recalcDerived(st[pa]!!); recalcDerived(st[pb]!!)
@@ -256,8 +275,8 @@ class Exchange(private val asg: List<Assignment>, private val shiftOf: (Int) -> 
         val dates = (a + b).map { it.date }
         val modsA = swapMods(a, b); val modsB = swapMods(b, a)
         if (!lenient) {
-            if (runs(pa, dates, modsA).first) return "${name(pa, "La persona que propone")} sumaría 5 turnos seguidos (la noche cuenta como 2)"
-            if (runs(pb, dates, modsB).first) return "${name(pb, "La otra persona")} sumaría 5 turnos seguidos (la noche cuenta como 2)"
+            if (runs(pa, dates, modsA).first) return "${name(pa, "La persona que propone")} sumaría 6 turnos seguidos (la noche cuenta como 2)"
+            if (runs(pb, dates, modsB).first) return "${name(pb, "La otra persona")} sumaría 6 turnos seguidos (la noche cuenta como 2)"
             if (offRunViolation(pa, dates, modsA)) return "${name(pa, "La persona que propone")} tendría 5 libres seguidos"
             if (offRunViolation(pb, dates, modsB)) return "${name(pb, "La otra persona")} tendría 5 libres seguidos"
         }
@@ -340,10 +359,13 @@ fun ShifterState.swapSuggestions(
     }
     val result = mutableListOf<Pair<SwapSuggestion, Int>>()
     for (pb in people.filter { it.id != personA }.sortedBy { it.id }.filter { personB == null || it.id == personB }) {
+        // los días en los que esa persona está de permiso o incapacidad no se ofrecen
+        val fuera = (if (targetDate != null) x.awayDays(pb.id, LocalDate.parse(targetDate), LocalDate.parse(targetDate)) else x.awayDays(pb.id, from, to)).keys
         val rows = assignments.filter { a ->
-            a.personId == pb.id && shift(a.shiftId)?.let { s ->
-                !s.isOff && if (targetDate != null) a.date == targetDate && s.group in setOf("mañana", "tarde", "noche")
-                else a.date >= from.toString() && a.date <= to.toString()
+            a.personId == pb.id && a.date !in fuera && shift(a.shiftId)?.let { s ->
+                !s.isOff && s.group in setOf("mañana", "tarde", "noche") &&
+                    if (targetDate != null) a.date == targetDate
+                    else a.date >= from.toString() && a.date <= to.toString()
             } == true
         }.sortedWith(compareBy({ it.date }, { it.id })).mapNotNull(x::row)
         val combos = rows.map { listOf(it) } + rows.indices.flatMap { i -> (i + 1 until rows.size).map { j -> listOf(rows[i], rows[j]) } }

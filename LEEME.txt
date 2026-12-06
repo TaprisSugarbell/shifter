@@ -5,13 +5,13 @@ WEB (otra PC con Windows)
 2. Extrae el zip completo y abre web\iniciar.bat. La primera vez descarga las librerias.
 3. Abre http://localhost:5050. Si el Firewall pregunta, permite solo redes privadas.
 
-APP 1.21 (Android 7 o superior)
-1. Instala Shifter-1.21.apk. Widget: manten pulsado el escritorio > Widgets > Shifter Semana (pide el perfil; con el engrane se cambia).
+APP 1.22 (Android 7 o superior)
+1. Instala Shifter-1.22.apk. Widget: manten pulsado el escritorio > Widgets > Shifter Semana (pide el perfil; con el engrane se cambia).
 2. Escribe la IP de la PC (ipconfig, Direccion IPv4) y el puerto 5050. Misma Wi-Fi.
 3. La primera vez copia toda la base al movil. Despues funciona sin la PC: pintas,
    editas y ves estadisticas en el movil, y cada cierto tiempo (Mas > Conexion con la PC) envia
    tus cambios y trae los de la web. Si los dos tocan el mismo dia, gana el ultimo cambio.
-   La app 1.21 necesita la web de esta carpeta (saldo, reloj, estadisticas nuevas y finanzas); con una web anterior no sincroniza.
+   La app 1.22 necesita la web de esta carpeta (saldo, reloj, estadisticas nuevas y finanzas); con una web anterior no sincroniza.
 
 IMPORTANTE
 - web\data\shifter.db contiene tus turnos y web\data\bot_token.txt el TOKEN de tu bot de Telegram.
@@ -33,6 +33,24 @@ PLAN SIN PC (.shifter)
 - El archivo solo lleva el plan de esa persona: sin apodos, emojis, fichas ni planes de los demas.
 - Desde la 1.12 el archivo va cifrado (no se lee con un editor ni en WhatsApp); la app abre los nuevos y los antiguos.
 - La sincronizacion con la PC esta en Mas > Conexion y apariencia > Ajustes avanzados (desactivada en instalaciones nuevas).
+
+NOVEDADES 1.22
+- Las asignaciones (A, B, K...) ya no crean turno: van sobre el turno que tenga el dia, para decir de
+  que iba esa persona. En un dia sin turno la app avisa en vez de poner una Noche. Igual en la web.
+- Un permiso o una incapacidad ocupan la celda y debajo queda tachado el turno que cubren.
+- Manana y Noche el mismo dia se pintan como un bloque "24" (son 24 horas seguidas); siguen siendo
+  dos turnos, asi que al quitar uno el otro se queda.
+- Los dias de un cambio ya aplicado llevan el simbolo de cambio en azul; los pendientes, en naranja.
+- Finanzas: Quincena 25 de enero, el 50 % del sueldo base de quien gana hasta $1,500, sin renta, ISSS
+  ni AFP y proporcional con menos de un ano trabajado (Ley Especial Quincena 25). El porcentaje y el
+  tope se cambian en las tarifas de Finanzas, en la web y en la app.
+- Un dia con dos asignaciones ("CD/PR", "CD PR") cuenta en cada una en las estadisticas, en vez de
+  salir como una asignacion nueva llamada "CD PR". Igual en la web.
+- Arreglado: los avisos de la app se borraban antes de verse y no aparecia nada en pantalla.
+- Cambios: los dias de permiso, incapacidad, vacacion o no trabajado ya no se ofrecen al buscar
+  cambios ni se aceptan: ese dia esa persona no esta y no puede dar ni recibir turnos. Igual en la web.
+- El tope de turnos seguidos en un cambio pasa de 5 a 6 (la noche cuenta como 2) y los dias de
+  permiso o incapacidad ya no cuentan como turnos en esa racha.
 
 NOVEDADES 1.21
 - La imagen de "como se ve en la app" (el boton de compartir del calendario) lleva ahora la misma

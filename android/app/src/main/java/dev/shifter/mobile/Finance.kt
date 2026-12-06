@@ -45,12 +45,14 @@ object Finance {
     val DEFAULTS = linkedMapOf(
         "base" to 527.72, "alim" to 1.25, "transp" to 2.0, "noche" to 4.75, "tarde" to 1.0, "asueto" to 2.0,
         "afp" to 7.25, "isss" to 3.0, "isss_tope" to 1000.0, "fondo" to 1.2, "retraso" to 3.0, "prima" to 70.0,
+        "q25" to 50.0, "q25_tope" to 1500.0,
     )
     val LABELS = mapOf(
         "base" to "Sueldo base general", "alim" to "Alimentación por día", "transp" to "Transporte por día",
         "noche" to "Nocturnidad: horas por noche", "tarde" to "Nocturnidad: horas por tarde", "asueto" to "Asueto: veces la hora",
         "afp" to "AFP %", "isss" to "ISSS %", "isss_tope" to "ISSS: tope (0 = sin tope)", "fondo" to "Fondo de protección %",
         "retraso" to "Meses de retraso de extras", "prima" to "Prima de junio %",
+        "q25" to "Quincena 25 de enero %", "q25_tope" to "Quincena 25: salario máximo (0 = sin tope)",
     )
     private val MARKERS = setOf("asueto", "incapacidad", "permiso")
     private val MONTHS = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
@@ -187,7 +189,7 @@ object Finance {
 
     private val YEAR_LABELS = linkedMapOf(
         "sueldo" to "Sueldo", "nocturnidad" to "Nocturnidad", "asueto" to "Asueto", "alimentacion" to "Alimentación",
-        "transporte" to "Transporte", "prima" to "Prima", "aguinaldo" to "Aguinaldo",
+        "transporte" to "Transporte", "prima" to "Prima", "quincena25" to "Quincena 25", "aguinaldo" to "Aguinaldo",
         "afp" to "AFP", "isss" to "ISSS", "fondo" to "Fondo de protección",
     )
 
@@ -215,6 +217,31 @@ object Finance {
         val daily = baseFor(st.settings, rates(st.settings), personId, YearMonth.of(year, 12)) / 30
         return FinanceLine("Aguinaldo", "${num(days)} días × ${fmt(daily)} · $txt (desde ${saved.take(10)})",
             r2(daily * days), "ingreso", "aguinaldo")
+    }
+
+    /**
+     * Quincena 25 (El Salvador, Ley Especial Quincena 25, enero de 2026): un pago extra del 50 % del
+     * salario básico mensual, entre el 15 y el 25 de enero, para quien gana hasta $1,500. Con menos
+     * de un año trabajado va la parte proporcional, como el aguinaldo. No le quitan renta, ISSS ni
+     * AFP. La fecha de entrada es la que se guarde en Finanzas o, si no hay, el primer día pintado.
+     */
+    fun quincena25(st: ShifterState, personId: Int, year: Int): FinanceLine? {
+        val cfg = rates(st.settings)
+        val pct = cfg.getValue("q25")
+        if (pct == 0.0) return null
+        val base = baseFor(st.settings, cfg, personId, YearMonth.of(year, 1))
+        val tope = cfg.getValue("q25_tope")
+        if (tope > 0 && base > tope) return null
+        val saved = since(st.settings, personId).ifBlank {
+            st.assignments.filter { it.personId == personId }.minOfOrNull { it.date }.orEmpty()
+        }
+        val start = runCatching { LocalDate.parse(saved.take(10)) }.getOrNull() ?: return null
+        val served = java.time.temporal.ChronoUnit.DAYS.between(start, LocalDate.of(year, 1, 25)).toInt()
+        if (served < 0) return null
+        val full = r2(base * pct / 100)
+        val detail = if (served >= 365) "${num(pct)} % de la base ${fmt(base)} · un año o más (desde ${saved.take(10)})"
+        else "${num(pct)} % de la base ${fmt(base)} × $served/365 · parte proporcional (desde ${saved.take(10)})"
+        return FinanceLine("Quincena 25", detail, if (served >= 365) full else r2(full * served / 365), "ingreso", "quincena25")
     }
 
     /** Los doce pagos del año sumados por concepto. */
@@ -299,6 +326,14 @@ object Finance {
             var pdays = 0
             while (d.isBefore(end)) { if (data.counted(d.toString())) pdays++; d = d.plusDays(1) }
             if (pdays > 0) line("Prima", "$pdays días de junio a mayo × ${num(cfg.getValue("prima"))} %", r2(base * pdays / 365 * cfg.getValue("prima") / 100), code = "prima")
+        }
+
+        // quincena 25 de enero: va con este pago pero sin descuentos (no entra en `gravado`)
+        if (ym.monthValue == 1 && counted > 0) {
+            quincena25(st, personId, ym.year)?.let {
+                line(it.label, it.detail, it.amount, code = it.code)
+                notes += "La Quincena 25 se paga entre el 15 y el 25 de enero y no lleva renta, ISSS ni AFP."
+            }
         }
 
         val gravado = r2(sueldo + noct + asueto)
