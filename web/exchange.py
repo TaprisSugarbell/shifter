@@ -127,6 +127,10 @@ def person_day_units(conn, person_id, start_d, end_d, mods):
     return per_date
 
 
+#: turnos seguidos como máximo en un cambio (la noche cuenta como 2)
+MAX_RUN = 6
+
+
 def swap_streak_violation(conn, person_id, anchor_dates, mods):
     dmin = min(datetime.strptime(x, "%Y-%m-%d") for x in anchor_dates) - timedelta(days=35)
     dmax = max(datetime.strptime(x, "%Y-%m-%d") for x in anchor_dates) + timedelta(days=35)
@@ -137,8 +141,8 @@ def swap_streak_violation(conn, person_id, anchor_dates, mods):
         ds = day.strftime("%Y-%m-%d")
         units = sum(v for _, v in per_date.get(ds, []))
         run = run + units if units > 0 else 0
-        # el tope es 6 turnos seguidos (la noche vale 2)
-        if run >= 6:
+        # se pueden encadenar hasta MAX_RUN turnos (la noche vale 2); a partir de ahí, no
+        if run > MAX_RUN:
             return True
         day += timedelta(days=1)
     return False
@@ -404,9 +408,9 @@ def candidate_error(conn, person_a, person_b, rows_a, rows_b, people_names, leni
     mods_b = swap_mods(rows_b, rows_a)
     if not lenient:
         if swap_streak_violation(conn, person_a, dates, mods_a):
-            return f"{people_names.get(person_a, 'La persona que propone')} sumaría 6 turnos seguidos (la noche cuenta como 2)"
+            return f"{people_names.get(person_a, 'La persona que propone')} pasaría de {MAX_RUN} turnos seguidos (la noche cuenta como 2)"
         if swap_streak_violation(conn, person_b, dates, mods_b):
-            return f"{people_names.get(person_b, 'La otra persona')} sumaría 6 turnos seguidos (la noche cuenta como 2)"
+            return f"{people_names.get(person_b, 'La otra persona')} pasaría de {MAX_RUN} turnos seguidos (la noche cuenta como 2)"
         if off_run_violation(conn, person_a, dates, mods_a):
             return f"{people_names.get(person_a, 'La persona que propone')} tendría 5 libres seguidos"
         if off_run_violation(conn, person_b, dates, mods_b):

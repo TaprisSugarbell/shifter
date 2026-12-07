@@ -816,7 +816,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val data = s.data ?: return
-        val work = data.of(pid, key).filter { a -> data.shift(a.shiftId)?.let { !it.isOff && it.group != "asueto" } == true }
+        data.awayLabel(pid, key)?.let { return toast("Ese día estás de $it: no se puede cambiar") }
+        val work = data.of(pid, key).filter { a -> data.shift(a.shiftId)?.group in SWAPPABLE }
         if (work.isEmpty()) {
             toast("Ese día no tienes turno que cambiar")
             return

@@ -2881,13 +2881,16 @@ async function handleSwapCellClick(date) {
     renderSwapPanel();
     return;
   }
+  const AWAY = ["incapacidad", "permiso", "notrabajado", "vacacion"];
   const pickWork = (pid, date) => {
     const assigns = (map.get(pid) || new Map()).get(date) || [];
+    // el día entero queda fuera si no está (permiso, incapacidad, vacación), aunque debajo tenga turno
+    if (assigns.some((a) => AWAY.includes((shiftById(a.shift_id) || {}).shift_group || ""))) return [];
     return assigns.filter((a) => {
       const s = shiftById(a.shift_id);
       if (!s || isMarkerAssignment(a)) return false;
       const g = s.shift_group || "";
-      if (["asueto", "incapacidad", "permiso", "notrabajado", "vacacion"].includes(g)) return false;
+      if (g === "asueto") return false;
       if (noRec) return true;
       return !s.is_off && WORK_GROUPS.includes(g);
     });

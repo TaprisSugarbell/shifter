@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.shifter.mobile.awayDates
 import dev.shifter.mobile.MainViewModel
 import dev.shifter.mobile.ShifterState
 import dev.shifter.mobile.SwapItem
@@ -376,7 +377,11 @@ private fun SwapPanel(ui: UiState, data: ShifterState, vm: MainViewModel) {
         // turnos de la otra persona (±15 días) para elegir a mano
         sw.personB?.let { b ->
             val near = sw.mine.flatMap { a -> (-15..15).map { LocalDate.parse(a.date).plusDays(it.toLong()).toString() } }.toSet()
-            val theirs = data.assignments.filter { it.personId == b && it.date in near && data.shift(it.shiftId)?.let { s -> !s.isOff && s.group != "asueto" } == true }
+            // solo turnos de verdad, y nada de los días en los que no está (permiso, incapacidad, vacación)
+            val fuera = data.awayDates(b, near.min(), near.max())
+            val theirs = data.assignments.filter {
+                it.personId == b && it.date in near && it.date !in fuera && data.shift(it.shiftId)?.group in dev.shifter.mobile.SWAPPABLE
+            }
                 .sortedBy { it.date }
             if (theirs.isNotEmpty()) {
                 Text("Sus turnos cercanos (toca para elegir):", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

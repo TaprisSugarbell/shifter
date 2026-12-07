@@ -4,6 +4,10 @@ package dev.shifter.mobile
 data class Release(val version: String, val notes: List<String>)
 
 val CHANGELOG = listOf(
+    Release("1.25", listOf(
+        "El tope de turnos seguidos ahora deja hacer los 6 (antes se quedaba en 5 aunque dijera 6): el 17 de Brenda por el 9 de Liz ya se puede, y vuelve a salir al buscar cambios.",
+        "Al elegir a mano los turnos de la otra persona ya no salen sus días de permiso, incapacidad, vacación ni los no trabajados; tampoco los tuyos, que avisan de por qué no se pueden cambiar.",
+    )),
     Release("1.24", listOf(
         "Un permiso o una incapacidad ya no tachan el turno que cubren: se ve normal, debajo. Y sus horas no cuentan, que no se trabajan: ni en el total del mes ni en la columna de la semana (la incapacidad de Karla en octubre dejaba 48 h de más).",
         "Al añadir a alguien ya viene con un color de la paleta que no tenga nadie, elegido al azar, en vez de salir siempre el mismo azul. En la web igual, y si un cambio no trae color, la PC también le pone uno libre.",

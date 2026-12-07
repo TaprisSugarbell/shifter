@@ -36,12 +36,8 @@ data class Validation(val error: String?, val candidates: List<Candidate> = empt
 }
 
 class Exchange(private val asg: List<Assignment>, private val shiftOf: (Int) -> Shift?, private val names: Map<Int, String>) {
-    private val work = setOf("mañana", "tarde", "noche")
-    /** Días en los que esa persona no está: no se pueden dar ni recibir turnos en ellos. */
-    private val away = mapOf(
-        "permiso" to "permiso", "incapacidad" to "incapacidad",
-        "notrabajado" to "no trabajado", "vacacion" to "vacación",
-    )
+    private val work = SWAPPABLE
+    private val away = AWAY_LABELS
     private val groupAbbr = mapOf("mañana" to "M", "tarde" to "T", "noche" to "N")
 
     fun row(a: Assignment): XRow? {
@@ -114,8 +110,8 @@ class Exchange(private val asg: List<Assignment>, private val shiftOf: (Int) -> 
         while (!day.isAfter(to)) {
             val u = per[day.toString()]?.size ?: 0
             run = if (u > 0) run + u else 0
-            // el tope es 6 turnos seguidos (la noche vale 2)
-            if (run >= 6) violation = true
+            // se pueden encadenar hasta MAX_RUN turnos (la noche vale 2); a partir de ahí, no
+            if (run > MAX_RUN) violation = true
             best = maxOf(best, run)
             day = day.plusDays(1)
         }
@@ -275,8 +271,8 @@ class Exchange(private val asg: List<Assignment>, private val shiftOf: (Int) -> 
         val dates = (a + b).map { it.date }
         val modsA = swapMods(a, b); val modsB = swapMods(b, a)
         if (!lenient) {
-            if (runs(pa, dates, modsA).first) return "${name(pa, "La persona que propone")} sumaría 6 turnos seguidos (la noche cuenta como 2)"
-            if (runs(pb, dates, modsB).first) return "${name(pb, "La otra persona")} sumaría 6 turnos seguidos (la noche cuenta como 2)"
+            if (runs(pa, dates, modsA).first) return "${name(pa, "La persona que propone")} pasaría de $MAX_RUN turnos seguidos (la noche cuenta como 2)"
+            if (runs(pb, dates, modsB).first) return "${name(pb, "La otra persona")} pasaría de $MAX_RUN turnos seguidos (la noche cuenta como 2)"
             if (offRunViolation(pa, dates, modsA)) return "${name(pa, "La persona que propone")} tendría 5 libres seguidos"
             if (offRunViolation(pb, dates, modsB)) return "${name(pb, "La otra persona")} tendría 5 libres seguidos"
         }
@@ -324,6 +320,32 @@ const val SUGGEST_DAYS = 15L
 /** Separación máxima entre los días de un mismo cambio. */
 const val SWAP_SPAN_DAYS = 15L
 
+/** Turnos seguidos como máximo en un cambio (la noche cuenta como 2). */
+const val MAX_RUN = 6
+
+/** Los únicos turnos que se pueden dar o recibir en un cambio: ni libre, ni asueto, ni permiso,
+ *  ni incapacidad, ni vacación (esos días la persona no está, así que no hay turno que mover). */
+val SWAPPABLE = setOf("mañana", "tarde", "noche")
+
+/** Días en los que esa persona no está: no se pueden dar ni recibir turnos en ellos. */
+val AWAY_LABELS = mapOf(
+    "permiso" to "permiso", "incapacidad" to "incapacidad",
+    "notrabajado" to "no trabajado", "vacacion" to "vacación",
+)
+
+/**
+ * Fechas en las que esa persona no está, entre [from] y [to]. El día entero queda fuera aunque debajo
+ * tenga un turno: el permiso de Liz del 24 tapa su Mañana, así que ese turno no se puede cambiar.
+ */
+fun ShifterState.awayDates(pid: Int, from: String, to: String): Set<String> =
+    assignments.filter { it.personId == pid && it.date >= from && it.date <= to && shift(it.shiftId)?.group in AWAY_LABELS }
+        .map { it.date }.toSet()
+
+/** Qué tiene esa persona ese día que le impide cambiar («permiso», «vacación»…), o null. */
+fun ShifterState.awayLabel(pid: Int, date: String): String? =
+    assignments.firstOrNull { it.personId == pid && it.date == date && shift(it.shiftId)?.group in AWAY_LABELS }
+        ?.let { AWAY_LABELS[shift(it.shiftId)?.group] }
+
 fun ShifterState.swapSuggestions(
     personA: Int, idsA: List<Int>, personB: Int? = null, targetDate: String? = null, allowPast: Boolean = false,
     now: java.time.LocalDateTime = java.time.LocalDateTime.now(),
@@ -370,7 +392,7 @@ fun ShifterState.swapSuggestions(
         val fuera = (if (targetDate != null) x.awayDays(pb.id, LocalDate.parse(targetDate), LocalDate.parse(targetDate)) else x.awayDays(pb.id, from, to)).keys
         val rows = assignments.filter { a ->
             a.personId == pb.id && a.date !in fuera && shift(a.shiftId)?.let { s ->
-                !s.isOff && s.group in setOf("mañana", "tarde", "noche") &&
+                s.group in SWAPPABLE &&
                     if (targetDate != null) a.date == targetDate
                     else a.date >= from.toString() && a.date <= to.toString()
             } == true
