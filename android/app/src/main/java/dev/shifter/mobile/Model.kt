@@ -17,9 +17,6 @@ data class Person(
     val profile: Map<String, String> = emptyMap(),
 ) {
     val display: String get() = nick.trim().ifEmpty { name }
-
-    /** Para la cabecera de las imágenes: «Yami · Magdalena» (el apodo con el que se le conoce y su nombre). */
-    val fullLabel: String get() = if (nick.isBlank() || nick.trim().equals(name.trim(), true)) name else "${nick.trim()} · $name"
 }
 
 data class Shift(

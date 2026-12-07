@@ -111,6 +111,37 @@ object Finance {
         return o.toString()
     }
 
+    /** ¿Está marcada como interina? Entonces no se le da por hecho el año de empresa. */
+    fun interino(settings: Map<String, String>, personId: Int): Boolean =
+        raw(settings).optJSONObject("people")?.optJSONObject(personId.toString())?.optBoolean("interino") == true
+
+    fun withInterino(settings: Map<String, String>, personId: Int, interino: Boolean): String {
+        val o = raw(settings)
+        val people = o.optJSONObject("people") ?: JSONObject().also { o.put("people", it) }
+        val p = people.optJSONObject(personId.toString()) ?: JSONObject()
+        if (interino) p.put("interino", true) else p.remove("interino")
+        people.put(personId.toString(), p)
+        return o.toString()
+    }
+
+    /**
+     * Días en la empresa el día [upto], y de dónde sale la cuenta.
+     *
+     * Sin fecha de entrada se da por hecho que lleva más de un año: el calendario empieza cuando se
+     * empezó a usar la app, no cuando entró la persona. A quien esté marcado como interino sí se le
+     * cuenta desde el primer día pintado, que es lo más cerca de su entrada que tenemos.
+     */
+    fun servedDays(st: ShifterState, personId: Int, upto: LocalDate): Pair<Int, String>? {
+        var saved = since(st.settings, personId).take(10)
+        if (saved.isBlank()) {
+            if (!interino(st.settings, personId)) return 2 * 365 to "sin fecha de entrada"
+            saved = st.assignments.filter { it.personId == personId }.minOfOrNull { it.date }.orEmpty().take(10)
+        }
+        val start = runCatching { LocalDate.parse(saved) }.getOrNull() ?: return null
+        val served = java.time.temporal.ChronoUnit.DAYS.between(start, upto).toInt()
+        return if (served < 0) null else served to "desde $saved"
+    }
+
     /** Fecha de entrada a la empresa que se guardó para esa persona (para el aguinaldo). */
     fun since(settings: Map<String, String>, personId: Int): String =
         raw(settings).optJSONObject("people")?.optJSONObject(personId.toString())?.optString("since").orEmpty()
@@ -197,16 +228,11 @@ object Finance {
      * Aguinaldo de diciembre (El Salvador, arts. 196-198 del Código de Trabajo): se paga entre el 12 y
      * el 20 de diciembre y son días de sueldo según los años en la empresa al 12 de diciembre: 15 días
      * de 1 a 3 años, 19 de 3 a 10 y 21 de 10 en adelante; con menos de un año, la parte proporcional.
-     * La fecha de entrada es la que se guarde en Finanzas o, si no hay, el primer día pintado.
+     * La fecha de entrada es la que se guarde en Finanzas (ver servedDays).
      * No le quitan AFP ni ISSS, por eso va aparte de los meses.
      */
     fun aguinaldo(st: ShifterState, personId: Int, year: Int): FinanceLine? {
-        val saved = since(st.settings, personId).ifBlank {
-            st.assignments.filter { it.personId == personId }.minOfOrNull { it.date }.orEmpty()
-        }
-        val start = runCatching { LocalDate.parse(saved.take(10)) }.getOrNull() ?: return null
-        val served = java.time.temporal.ChronoUnit.DAYS.between(start, LocalDate.of(year, 12, 12)).toInt()
-        if (served < 0) return null
+        val (served, desde) = servedDays(st, personId, LocalDate.of(year, 12, 12)) ?: return null
         val years = served / 365.25
         val (days, txt) = when {
             years >= 10 -> 21.0 to "10 años o más en la empresa"
@@ -215,7 +241,7 @@ object Finance {
             else -> (Math.round(15.0 * served / 365 * 100) / 100.0) to "parte proporcional: $served días en la empresa"
         }
         val daily = baseFor(st.settings, rates(st.settings), personId, YearMonth.of(year, 12)) / 30
-        return FinanceLine("Aguinaldo", "${num(days)} días × ${fmt(daily)} · $txt (desde ${saved.take(10)})",
+        return FinanceLine("Aguinaldo", "${num(days)} días × ${fmt(daily)} · $txt ($desde)",
             r2(daily * days), "ingreso", "aguinaldo")
     }
 
@@ -223,7 +249,7 @@ object Finance {
      * Quincena 25 (El Salvador, Ley Especial Quincena 25, enero de 2026): un pago extra del 50 % del
      * salario básico mensual, entre el 15 y el 25 de enero, para quien gana hasta $1,500. Con menos
      * de un año trabajado va la parte proporcional, como el aguinaldo. No le quitan renta, ISSS ni
-     * AFP. La fecha de entrada es la que se guarde en Finanzas o, si no hay, el primer día pintado.
+     * AFP. La fecha de entrada es la que se guarde en Finanzas (ver servedDays).
      */
     fun quincena25(st: ShifterState, personId: Int, year: Int): FinanceLine? {
         val cfg = rates(st.settings)
@@ -232,15 +258,10 @@ object Finance {
         val base = baseFor(st.settings, cfg, personId, YearMonth.of(year, 1))
         val tope = cfg.getValue("q25_tope")
         if (tope > 0 && base > tope) return null
-        val saved = since(st.settings, personId).ifBlank {
-            st.assignments.filter { it.personId == personId }.minOfOrNull { it.date }.orEmpty()
-        }
-        val start = runCatching { LocalDate.parse(saved.take(10)) }.getOrNull() ?: return null
-        val served = java.time.temporal.ChronoUnit.DAYS.between(start, LocalDate.of(year, 1, 25)).toInt()
-        if (served < 0) return null
+        val (served, desde) = servedDays(st, personId, LocalDate.of(year, 1, 25)) ?: return null
         val full = r2(base * pct / 100)
-        val detail = if (served >= 365) "${num(pct)} % de la base ${fmt(base)} · un año o más (desde ${saved.take(10)})"
-        else "${num(pct)} % de la base ${fmt(base)} × $served/365 · parte proporcional (desde ${saved.take(10)})"
+        val detail = if (served >= 365) "${num(pct)} % de la base ${fmt(base)} · un año o más ($desde)"
+        else "${num(pct)} % de la base ${fmt(base)} × $served/365 · parte proporcional ($desde)"
         return FinanceLine("Quincena 25", detail, if (served >= 365) full else r2(full * served / 365), "ingreso", "quincena25")
     }
 

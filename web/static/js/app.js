@@ -5,6 +5,8 @@ const DAYS_MON = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const DAYS_SUN = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 const WEEK_SHORT = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const WORK_GROUPS = ["mañana", "tarde", "noche"];
+// separación máxima entre los días de un mismo cambio (igual que SWAP_SPAN_DAYS del servidor)
+const SWAP_SPAN_DAYS = 15;
 const PERSON_COLORS = ["#4da3ff", "#f472b6", "#34d399", "#fbbf24", "#a78bfa", "#f87171", "#2dd4bf", "#fb923c", "#eab308", "#22d3ee"];
 const TASKS = [
   { code: "A", group: "mañana" }, { code: "B", group: "mañana" }, { code: "E", group: "mañana" },
@@ -2886,8 +2888,8 @@ async function handleSwapCellClick(date) {
     }
     if (anchorDate) {
       const diff = Math.abs((new Date(entry.date) - new Date(anchorDate)) / 86400000);
-      if (diff > 7) {
-        showMessage("Los turnos del cambio deben estar dentro de 7 días");
+      if (diff > SWAP_SPAN_DAYS) {
+        showMessage(`Los turnos del cambio deben estar dentro de ${SWAP_SPAN_DAYS} días`);
         return;
       }
     }
@@ -2961,8 +2963,8 @@ async function handleSwapCellClick(date) {
     return;
   }
   const diff = Math.abs((new Date(date) - new Date(anchor)) / 86400000);
-  if (diff > 7) {
-    showMessage("Los turnos del cambio deben estar dentro de 7 días");
+  if (diff > SWAP_SPAN_DAYS) {
+    showMessage(`Los turnos del cambio deben estar dentro de ${SWAP_SPAN_DAYS} días`);
     return;
   }
   await loadSuggestions({ target_date: date });
@@ -2994,7 +2996,7 @@ async function loadSuggestions(opts = {}) {
     if (total > 0) {
       pushTray(`${total} opción${total !== 1 ? "es" : ""} de cambio encontrada${total !== 1 ? "s" : ""} (${state.suggestions.length} persona${state.suggestions.length !== 1 ? "s" : ""})`, "ok");
     } else {
-      pushTray("Sin cambios viables según las reglas (ventana 7 días, rachas, 16h)", "warn");
+      pushTray("Sin cambios viables según las reglas (ventana 15 días, rachas, 16h)", "warn");
     }
   } catch (e) {
     pushTray(`Error al buscar cambios: ${e.message}`, "warn");
@@ -3115,8 +3117,8 @@ function renderSwapPanel() {
   }
   $("#swapHint").textContent = sw.mine.length
     ? (sw.noReceiver ? "Click en tus días para marcarlos o desmarcarlos" : "Haz click en un día que no sea tuyo para buscar quién te lo cambia")
-    : (sw.noReceiver ? "Haz click en un día tuyo (turno, libre o descanso)" : "Haz click en un día tuyo con turno para cambiarlo (máx 16h, dentro de 7 días)");
-  const rangeHint = state.pastMode ? "máx 16h, dentro de 7 días, incluye pasados" : "máx 16h, futuros, dentro de 7 días";
+    : (sw.noReceiver ? "Haz click en un día tuyo (turno, libre o descanso)" : "Haz click en un día tuyo con turno para cambiarlo (máx 16h, dentro de 15 días)");
+  const rangeHint = state.pastMode ? "máx 16h, dentro de 15 días, incluye pasados" : "máx 16h, futuros, dentro de 15 días";
   $("#swapMineList").innerHTML = sw.mine.map((x) => `<span class="swap-tag" style="background:${esc(x.color)};color:${contrastColor(x.color)}" onclick="removeSwapPick('mine', ${jsArg(String(x.id))})">${shortDateLabel(x.date)} ${esc(x.abbr)} ×</span>`).join("");
   $("#swapTheirsList").innerHTML = sw.theirs.map((x) => `<span class="swap-tag" style="background:${esc(x.color)};color:${contrastColor(x.color)}" onclick="removeSwapPick('theirs', ${jsArg(String(x.id))})">${shortDateLabel(x.date)} ${esc(x.abbr)} ×</span>`).join("");
   const hMine = sw.mine.reduce((s, x) => s + x.hours, 0);
@@ -6069,8 +6071,8 @@ window.chooseSwapPick = async (entryId) => {
     }
     if (swapTooLate(x)) { showMessage("Este turno de hoy inicia en menos de 1h: ya no se puede cambiar"); return false; }
     if (x.date < todayStr() && !state.pastMode) { showMessage("Solo se pueden cambiar días futuros (activa «Modo pasado» para registros)"); return false; }
-    if (anchorDate && Math.abs((new Date(x.date) - new Date(anchorDate)) / 86400000) > 7) {
-      showMessage("Los turnos del cambio deben estar dentro de 7 días");
+    if (anchorDate && Math.abs((new Date(x.date) - new Date(anchorDate)) / 86400000) > SWAP_SPAN_DAYS) {
+      showMessage(`Los turnos del cambio deben estar dentro de ${SWAP_SPAN_DAYS} días`);
       return false;
     }
     if (list.reduce((s, y) => s + y.hours, 0) + x.hours > 16 * 60) {

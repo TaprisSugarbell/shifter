@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.util.UUID
 import java.time.LocalDate
@@ -505,12 +506,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             rebuild()
             store.lastSync = System.currentTimeMillis()
+            lastSyncError = null
             _ui.update { it.copy(conn = Conn.Online, syncedAt = store.lastSync, syncing = false) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // salir de la app corta la sincronización a medias: eso no es un error, se reanuda al volver
+            throw e
         } catch (e: ApiException) {
-            _ui.update { it.copy(conn = Conn.Offline, syncing = false, message = if (e.offline) it.message else e.message) }
+            // sin conexión no se dice nada: ya se ve en la píldora de estado
+            syncFailed(if (e.offline) null else e.message)
+        } catch (e: JSONException) {
+            android.util.Log.w("Shifter", "sync: la respuesta no es JSON de Shifter", e)
+            syncFailed("La PC respondió algo que no es de Shifter: revisa la dirección en Más → Conexión con la PC")
         } catch (e: Exception) {
-            _ui.update { it.copy(conn = Conn.Offline, syncing = false, message = "Datos de la PC no válidos") }
+            android.util.Log.w("Shifter", "sync", e)
+            syncFailed("No se pudo terminar la sincronización (${e.javaClass.simpleName}); se reintenta sola")
         }
+    }
+
+    /** Último fallo avisado: el mismo problema no vuelve a saltar cada minuto, solo cuando cambia. */
+    private var lastSyncError: String? = null
+
+    private fun syncFailed(msg: String?) {
+        val nuevo = msg != null && msg != lastSyncError
+        lastSyncError = msg
+        _ui.update { it.copy(conn = Conn.Offline, syncing = false, message = if (nuevo) msg else it.message) }
     }
 
 
@@ -719,6 +738,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun testServer(input: String): String? = try {
         Api(Api.normalize(input)).snapshot(null)
         null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: ApiException) {
         e.message
     } catch (e: Exception) {
@@ -830,7 +851,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             updateSwap { it.copy(searching = false, suggestions = result ?: emptyList()) }
-            if (result != null && result.isEmpty()) toast("Sin cambios viables según las reglas (ventana 7 días, rachas, 16 h)")
+            if (result != null && result.isEmpty()) toast("Sin cambios viables según las reglas (ventana 15 días, rachas, 16 h)")
         }
     }
 

@@ -129,7 +129,7 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
                                 context, capture, "shifter_resumen_${ui.month}_${if (all) "todos" else person?.display ?: ""}",
                                 ShareHeader(
                                     if (view == 2) "${ui.month.year}" else "${monthName(ui.month.month)} ${ui.month.year}",
-                                    if (all) null else person?.fullLabel,
+                                    if (all) null else person?.name,
                                     when (view) {
                                         1 -> "Resumen de todo el equipo"
                                         2 -> "Resumen del año"

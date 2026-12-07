@@ -4,6 +4,17 @@ package dev.shifter.mobile
 data class Release(val version: String, val notes: List<String>)
 
 val CHANGELOG = listOf(
+    Release("1.23", listOf(
+        "Las letras vuelven a pintar el día cuando está vacío (un mes recién empezado se llena igual " +
+            "que antes). En los días de un cambio siguen siendo solo una nota: ahí no devuelven el " +
+            "turno que se dio.",
+        "La lista de Cambios sale con los últimos arriba, también los hechos sin PC (antes caían al final).",
+        "Las imágenes que se comparten llevan el nombre de verdad: sin apodo y sin emojis.",
+        "Finanzas: sin fecha de entrada se da por hecho que la persona lleva más de un año (aguinaldo de 15 días y Quincena 25 entera). Hay una casilla «Interina o interino» para quien no la lleva: a esa se le cuenta desde su primer día pintado y le toca la parte proporcional.",
+        "Se acabó el aviso «Datos de la PC no válidos» que saltaba de vez en cuando: salía al dejar la app mientras sincronizaba, que no es ningún fallo. Si de verdad algo va mal, ahora el aviso dice qué pasó y no se repite cada minuto.",
+        "El botón Atrás ya no cierra la app cuando se está creando un cambio: va deshaciendo el último paso y al final vuelve a la barra de edición. Igual en Más, donde cierra la sección abierta.",
+        "Al buscar cambios se miran 15 días a cada lado del día elegido, en vez de 7, y un cambio puede juntar dos días separados hasta 15 días (el 17 de Brenda con el 9 de Liz ya se ofrece).",
+    )),
     Release("1.22", listOf(
         "Las asignaciones (A, B, K…) ya no inventan turno: van sobre el turno que tenga el día, así que " +
             "sirven para decir de qué iba esa persona. En un día sin turno la app avisa en vez de poner una Noche.",

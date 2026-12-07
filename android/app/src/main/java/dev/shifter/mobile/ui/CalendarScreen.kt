@@ -428,7 +428,7 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                                     context, capture, name,
                                     ShareHeader(
                                         "${monthName(ui.month.month)} ${ui.month.year}",
-                                        p.fullLabel,
+                                        p.name,
                                         compareNote(d, p.id, ui.compareIds, ui.compareMode),
                                         shareBg, shareFg,
                                     ),

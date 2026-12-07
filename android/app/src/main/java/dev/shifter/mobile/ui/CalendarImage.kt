@@ -24,7 +24,9 @@ private fun contrast(color: Int): Int {
     return if ((0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6) col("#1a1a1a") else col("#ffffff")
 }
 
-private fun capName(name: String) = name.trim().replaceFirstChar { it.uppercase() }
+/** En las imágenes va el nombre de verdad: sin apodo y sin emojis. */
+private val emojis = Regex("[\\p{So}\\p{Cs}\\uFE0F\\u200D]")
+private fun capName(name: String) = emojis.replace(name, "").trim().replaceFirstChar { it.uppercase() }
 
 /** Nombre del archivo como exportName()/exportSuffix() de la web: dueño + personas comparadas. */
 fun calendarFileName(data: ShifterState, month: YearMonth, personId: Int, compareIds: Set<Int>): String {
@@ -216,7 +218,7 @@ data class ShareHeader(val title: String, val owner: String?, val note: String?,
 
 /** El rótulo de comparación con las mismas palabras que la web: «Buscar libres/turno con: …». */
 fun compareNote(data: ShifterState, personId: Int, compareIds: Set<Int>, mode: CompareMode): String? {
-    val names = compareIds.filter { it != personId }.mapNotNull { data.person(it)?.display?.takeIf(String::isNotEmpty) }
+    val names = compareIds.filter { it != personId }.mapNotNull { data.person(it)?.name?.takeIf(String::isNotEmpty) }
     if (names.isEmpty()) return null
     val what = if (mode == CompareMode.Free) "Buscar libres con" else "Buscar turno con"
     return "$what: " + names.joinToString(", ") { capName(it) }

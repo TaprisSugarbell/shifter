@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -230,8 +231,22 @@ private fun BaseEditor(ui: UiState, vm: MainViewModel, pid: Int, name: String) {
             enabled = ui.canEdit && (sinceText.isBlank() || Regex("""^\d{4}-\d{2}-\d{2}$""").matches(sinceText)),
         ) { Text("Guardar") }
     }
-    Text("Para el aguinaldo (vista de Año). Vacío = el primer día pintado de esa persona.",
+    Text("Para el aguinaldo y la Quincena 25. Sin fecha se da por hecho que lleva más de un año.",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    // interino: sin fecha de entrada no se le da por hecho el año, se cuenta desde su primer día pintado
+    val interino = Finance.interino(settings, pid)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+        Checkbox(
+            interino, { vm.saveSettings(mapOf("finance" to Finance.withInterino(settings, pid, it))) },
+            enabled = ui.canEdit,
+        )
+        Column {
+            Text("Interina o interino", style = MaterialTheme.typography.bodyMedium)
+            Text("Sin fecha de entrada, se le cuenta desde su primer día pintado (parte proporcional).",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 
     Spacer(Modifier.height(10.dp))
     if (raises.isEmpty()) Text("Sin aumentos: cobra la base.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

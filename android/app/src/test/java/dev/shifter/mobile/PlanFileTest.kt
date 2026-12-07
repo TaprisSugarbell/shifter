@@ -29,9 +29,13 @@ class PlanFileTest {
     @Test fun exportOnlyCarriesThatPerson() {
         val st = ShifterState.parse(base)
         val text = PlanFile.export(base, st, 2)
+        // se mira el contenido ya descifrado: en el texto cifrado un trozo corto como «555»
+        // podía aparecer por casualidad y el test fallaba de vez en cuando
+        val inside = PlanFile.plain(text)
         listOf("TOKEN_SECRETO", "Angelita", "🌸", "🦄", "Yo\"", "555", "\"nick\"", "\"extra\"", "2026-12-02\",\"shift_id\":4").forEach {
-            assertFalse("no debe llevar $it", text.contains(it))
+            assertFalse("no debe llevar $it", inside.contains(it))
         }
+        listOf("TOKEN_SECRETO", "Angelita").forEach { assertFalse("ni en el archivo: $it", text.contains(it)) }
         val offer = PlanFile.read(text)
         assertEquals(2, offer.personId)
         assertEquals("Angela", offer.name)

@@ -2356,6 +2356,8 @@ kbd {
 .sp-foot { justify-content: flex-end; }
 .fin-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .fin-row label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); flex: 1 1 160px; }
+.fin-row label.fin-check { flex-direction: row; align-items: center; gap: 6px; flex: 1 1 100%; }
+.fin-row label.fin-check input { width: auto; }
 .mp-month.mp-empty { opacity: .55; }
 
 /* Opciones > Avanzado: plegado para que no estorbe lo del día a día */

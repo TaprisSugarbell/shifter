@@ -177,7 +177,11 @@ private fun PendingCard(data: dev.shifter.mobile.ShifterState, month: YearMonth,
 @Composable
 fun SwapsScreen(ui: UiState, vm: MainViewModel) {
     val data = ui.data
-    val swaps = data?.swaps.orEmpty().sortedWith(compareBy({ !it.pending }, { -it.id }))
+    // los últimos arriba: por cuándo se hicieron (los hechos sin PC llevan id provisional negativo)
+    val swaps = data?.swaps.orEmpty().sortedWith(
+        compareByDescending<dev.shifter.mobile.Swap> { it.createdAt }
+            .thenByDescending { if (it.id < 0) Int.MAX_VALUE else it.id },
+    )
     RefreshBox(vm) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -188,7 +192,7 @@ fun SwapsScreen(ui: UiState, vm: MainViewModel) {
                 Column(Modifier.padding(start = 4.dp, top = 12.dp)) {
                     Text("Cambios de turno", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "${monthName(ui.month.month)} ${ui.month.year} · pendientes primero",
+                        "${monthName(ui.month.month)} ${ui.month.year} · los últimos primero",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

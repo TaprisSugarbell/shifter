@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -85,6 +86,8 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
     var section by rememberSaveable { mutableStateOf<String?>(null) }
     var verNovedades by rememberSaveable { mutableStateOf(false) }
     fun toggle(key: String) { section = if (section == key) null else key }
+    // Atás cierra la sección abierta antes de volver al mes
+    BackHandler(enabled = section != null) { section = null }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Text("Más", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 20.dp, top = 16.dp))
         SyncPill(ui, Modifier.padding(start = 20.dp, top = 4.dp, bottom = 4.dp))

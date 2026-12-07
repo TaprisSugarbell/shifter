@@ -59,6 +59,25 @@ TASK_GROUPS = {
 GROUP_NAMES = {"mañana": "Día (Mañana)", "tarde": "Tarde", "noche": "Noche"}
 
 
+def in_swap(conn, person_id, date):
+    """¿Ese día de esa persona entra en algún cambio (pendiente o aplicado)?"""
+    for sw in conn.execute(
+        "SELECT ids_a, ids_b, targets, prev FROM swaps WHERE person_a = ? OR person_b = ?", (person_id, person_id)
+    ):
+        for key in ("targets", "prev"):
+            if any(t.get("date") == date for t in json.loads(sw[key] or "[]")):
+                return True
+        ids = json.loads(sw["ids_a"] or "[]") + json.loads(sw["ids_b"] or "[]")
+        if ids:
+            marks = ",".join("?" * len(ids))
+            row = conn.execute(
+                f"SELECT 1 FROM assignments WHERE id IN ({marks}) AND date = ? AND person_id = ?", (*ids, date, person_id)
+            ).fetchone()
+            if row:
+                return True
+    return False
+
+
 def task_group(task):
     for group, codes in TASK_GROUPS.items():
         if task.upper() in codes:
@@ -1192,8 +1211,8 @@ def create_swap():
             return jsonify({"error": "No se pueden usar días pasados"}), 400
         dates = [row["date"] for row in all_rows]
         span = (datetime.strptime(max(dates), "%Y-%m-%d") - datetime.strptime(min(dates), "%Y-%m-%d")).days
-        if span > 7:
-            return jsonify({"error": "Los turnos del cambio deben estar dentro de 7 días"}), 400
+        if span > SWAP_SPAN_DAYS:
+            return jsonify({"error": f"Los turnos del cambio deben estar dentro de {SWAP_SPAN_DAYS} días"}), 400
         hours_a = sum(row_hours(r) for r in rows_a)
         hours_b = sum(row_hours(r) for r in rows_b)
         if not no_receiver and (hours_a > 16 * 60 or hours_b > 16 * 60) and not force:
@@ -1422,6 +1441,12 @@ def exchange_preview():
         conn.close()
 
 
+#: cuántos días a cada lado del día elegido se miran al buscar cambios
+SUGGEST_DAYS = 15
+#: separación máxima entre los días de un mismo cambio
+SWAP_SPAN_DAYS = 15
+
+
 @api.post("/api/swaps/suggestions")
 def swap_suggestions():
     data = request.get_json(silent=True) or {}
@@ -1442,11 +1467,12 @@ def swap_suggestions():
         anchor = min(row["date"] for row in rows_a)
         d_anchor = datetime.strptime(anchor, "%Y-%m-%d")
         today = datetime.today()
+        # se buscan candidatos hasta SUGGEST_DAYS días antes y después del día elegido
         if allow_past:
-            d_from = d_anchor - timedelta(days=7)
+            d_from = d_anchor - timedelta(days=SUGGEST_DAYS)
         else:
-            d_from = max(d_anchor - timedelta(days=7), today)
-        d_to = d_anchor + timedelta(days=7)
+            d_from = max(d_anchor - timedelta(days=SUGGEST_DAYS), today)
+        d_to = d_anchor + timedelta(days=SUGGEST_DAYS)
         people = conn.execute("SELECT * FROM people WHERE id != ?", (person_a,)).fetchall()
         if person_b_filter:
             people = [p for p in people if p["id"] == person_b_filter]
@@ -2052,8 +2078,36 @@ def set_task():
         ).fetchall()
         work = [r for r in rows if not r["is_off"] and r["shift_group"] not in ("asueto", "incapacidad", "permiso")]
         if not work:
-            # la asignación dice de qué iba ese día: va sobre el turno que ya hay, no inventa uno
-            return jsonify({"error": "Ese día no tiene turno: pon primero el turno y luego la asignación"}), 400
+            # en un día de un cambio la asignación solo dice de qué iba: no devuelve el turno que se dio
+            if in_swap(conn, person_id, date):
+                if not rows:
+                    return jsonify({"error": "Ese día no tiene turno: pon primero el turno y luego la asignación"}), 400
+                host = rows[0]
+                nuevo = "" if (host["task"] or "").strip().upper() == task else task
+                conn.execute("UPDATE assignments SET task = ? WHERE id = ?", (nuevo, host["id"]))
+                conn.commit()
+                return jsonify(dump_state(conn, year, month))
+            # día vacío normal: la letra pinta el turno de su grupo, como siempre
+            shift_row = conn.execute(
+                "SELECT id FROM shifts WHERE shift_group = ? AND is_off = 0 LIMIT 1",
+                (group,),
+            ).fetchone()
+            if not shift_row:
+                return jsonify({"error": f"No hay turno de {GROUP_NAMES[group]} configurado"}), 400
+            conflict = night_day_conflict(conn, person_id, date, group)
+            if conflict:
+                return jsonify({"error": conflict}), 400
+            if group in ("mañana", "tarde", "noche"):
+                for r in rows:
+                    if r["is_off"] and r["shift_group"] in ("libre", "descanso"):
+                        conn.execute("DELETE FROM assignments WHERE id = ?", (r["id"],))
+            conn.execute(
+                "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, ?)",
+                (person_id, date, shift_row["id"], task),
+            )
+            descanso_after_night(conn, person_id, date, group)
+            conn.commit()
+            return jsonify(dump_state(conn, year, month))
         match = [r for r in work if r["shift_group"] == group]
         if not match:
             # Asignación de otro turno (p. ej. REL en una Mañana): se añade ese turno y el día queda Mañana/Tarde

@@ -21,7 +21,21 @@ class Api(private val baseUrl: String) {
 
     /** Base completa de la PC (ETag: 304 sin cuerpo si nada cambió). Reintenta una vez si llega cortada. */
     suspend fun snapshot(etag: String?): SyncResult =
-        try { snapshotOnce(etag) } catch (e: ApiException) { if (e.offline) snapshotOnce(etag) else throw e }
+        try { checkBody(snapshotOnce(etag)) } catch (e: ApiException) { if (e.offline) checkBody(snapshotOnce(etag)) else throw e }
+
+    /**
+     * La base tiene que llegar entera y ser de Shifter. Si viene cortada (Wi-Fi flojo, la PC se durmió
+     * a medias) se marca como «ofline» para que se reintente sola, sin avisos raros; si lo que contesta
+     * esa dirección no es Shifter, eso sí se dice, que es cosa de la dirección guardada.
+     */
+    private fun checkBody(r: SyncResult): SyncResult {
+        if (r is SyncResult.Changed) {
+            val t = r.body.trim()
+            if (!t.startsWith("{")) throw ApiException("En esa dirección no responde Shifter: revísala en Más → Conexión con la PC")
+            if (!t.endsWith("}")) throw ApiException("La PC mandó la base cortada", offline = true)
+        }
+        return r
+    }
 
     private suspend fun snapshotOnce(etag: String?): SyncResult = withContext(Dispatchers.IO) {
         val conn = open("/api/sync", "GET")

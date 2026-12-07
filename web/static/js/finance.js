@@ -183,10 +183,14 @@
           ${rows || `<tr><td class="muted">Sin aumentos: cobra la base.</td></tr>`}
         </tbody></table>
         <div class="row fin-row">
-          <label>En la empresa desde (para el aguinaldo)
+          <label>En la empresa desde (para el aguinaldo y la Quincena 25)
             <input type="date" id="finSince" value="${esc(pc.since || "")}">
           </label>
           <button class="btn" onclick="financeSaveSince(${pid})">Guardar fecha</button>
+        </div>
+        <div class="row fin-row">
+          <label class="fin-check"><input type="checkbox" id="finInterino" ${pc.interino ? "checked" : ""}
+            onchange="financeSaveInterino(${pid})"> Interina o interino</label>
         </div>
         <div class="row fin-row">
           <label>Aumento desde <input type="month" id="finRaiseFrom" value="${ymOf(now.getFullYear(), now.getMonth() + 1)}"></label>
@@ -194,7 +198,7 @@
           <button class="btn primary" onclick="financeAddRaise(${pid})">Añadir aumento</button>
         </div>
         </div>
-        <p class="fin-note">Si no pones la fecha de entrada, para el aguinaldo se usa el primer día pintado de esa persona.</p>
+        <p class="fin-note">Sin fecha de entrada se da por hecho que lleva más de un año (aguinaldo de 15 días y Quincena 25 entera). A quien marques como interino se le cuenta desde su primer día pintado, así que le toca la parte proporcional.</p>
         <p class="fin-note">Cada aumento se suma a la base desde su mes. Así se calcula su sueldo, la hora de nocturnidad y el asueto.</p>
       </div>`;
   }
@@ -222,6 +226,15 @@
     if (v === "") delete pc.since; else pc.since = v;
     c.people[String(pid)] = pc;
     saveCfg(c, "Fecha guardada");
+  };
+
+  window.financeSaveInterino = function (pid) {
+    const c = cfg();
+    c.people = c.people || {};
+    const pc = c.people[String(pid)] || {};
+    if ($("#finInterino").checked) pc.interino = true; else delete pc.interino;
+    c.people[String(pid)] = pc;
+    saveCfg(c, "Guardado");
   };
 
   window.financeSaveBase = function (pid) {

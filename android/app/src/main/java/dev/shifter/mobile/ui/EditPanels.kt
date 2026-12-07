@@ -301,6 +301,20 @@ private fun SwapPanel(ui: UiState, data: ShifterState, vm: MainViewModel) {
     val sw = ui.swap ?: return
     var pickB by rememberSaveable { mutableStateOf(false) }
     val person = ui.person ?: return
+    // Atás en «Cambio de turno»: deshace el último paso y al final suelta el modo cambio
+    // (este panel no lo atrapaba nadie, así que el botón cerraba la app)
+    BackHandler {
+        when {
+            pickB -> pickB = false
+            sw.suggestions != null -> vm.swapSet { it.copy(suggestions = null) }
+            sw.theirs.isNotEmpty() -> vm.swapSet { it.copy(theirs = emptyList()) }
+            sw.personB != null -> vm.swapSet { it.copy(personB = null, theirs = emptyList(), suggestions = null) }
+            sw.dayShifts.isNotEmpty() -> vm.swapSet { it.copy(dayShifts = emptyMap()) }
+            sw.newShiftId != null -> vm.swapSet { it.copy(newShiftId = null) }
+            sw.mine.isNotEmpty() -> vm.swapSet { it.copy(mine = emptyList(), suggestions = null) }
+            else -> vm.pickTool(null)
+        }
+    }
     Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Cambio de turno", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -359,9 +373,9 @@ private fun SwapPanel(ui: UiState, data: ShifterState, vm: MainViewModel) {
             Spacer(Modifier.weight(1f))
             Button(onClick = vm::swapSearch, enabled = sw.mine.isNotEmpty() && !sw.searching) { Text("Buscar cambios") }
         }
-        // turnos de la otra persona (±7 días) para elegir a mano
+        // turnos de la otra persona (±15 días) para elegir a mano
         sw.personB?.let { b ->
-            val near = sw.mine.flatMap { a -> (-7..7).map { LocalDate.parse(a.date).plusDays(it.toLong()).toString() } }.toSet()
+            val near = sw.mine.flatMap { a -> (-15..15).map { LocalDate.parse(a.date).plusDays(it.toLong()).toString() } }.toSet()
             val theirs = data.assignments.filter { it.personId == b && it.date in near && data.shift(it.shiftId)?.let { s -> !s.isOff && s.group != "asueto" } == true }
                 .sortedBy { it.date }
             if (theirs.isNotEmpty()) {

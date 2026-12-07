@@ -95,10 +95,12 @@ class MainActivity : ComponentActivity() {
                         vm.consumeMessage()
                     }
                 }
-                // Atrás: primero vuelve a la pestaña Mes y, si ya está en ella, pide confirmación tocando dos veces
+                // Atrás: primero vuelve a la pestaña Mes y, si ya está en ella, pide confirmación tocando dos veces.
+                // Con la barra de edición abierta la atrapa ella, pero solo se ve en Mes: en otra pestaña
+                // hay que atraparla aquí o el botón cierra la app.
                 var backAt by remember { mutableLongStateOf(0L) }
                 val ctx = androidx.compose.ui.platform.LocalContext.current
-                BackHandler(enabled = !ui.editing) {
+                BackHandler(enabled = !ui.editing || tab != 0) {
                     if (tab != 0) { tab = 0; return@BackHandler }
                     val now = System.currentTimeMillis()
                     if (now - backAt < 2_000) (ctx as? android.app.Activity)?.finish()

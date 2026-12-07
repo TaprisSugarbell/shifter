@@ -316,8 +316,14 @@ class Exchange(private val asg: List<Assignment>, private val shiftOf: (Int) -> 
 
 /**
  * Sugerencias de cambio (swap_suggestions de la PC) calculadas en el móvil: quién puede darte turnos que
- * compensen los tuyos en ±7 días, con las mismas reglas. Sin PC funciona igual.
+ * compensen los tuyos en ±SUGGEST_DAYS días, con las mismas reglas. Sin PC funciona igual.
  */
+/** Cuántos días a cada lado del día elegido se miran al buscar cambios. */
+const val SUGGEST_DAYS = 15L
+
+/** Separación máxima entre los días de un mismo cambio. */
+const val SWAP_SPAN_DAYS = 15L
+
 fun ShifterState.swapSuggestions(
     personA: Int, idsA: List<Int>, personB: Int? = null, targetDate: String? = null, allowPast: Boolean = false,
     now: java.time.LocalDateTime = java.time.LocalDateTime.now(),
@@ -329,8 +335,9 @@ fun ShifterState.swapSuggestions(
     val myGroups = mine.map { it.group }.sorted()
     val anchor = LocalDate.parse(mine.minOf { it.date })
     val today = now.toLocalDate()
-    val from = if (allowPast) anchor.minusDays(7) else maxOf(anchor.minusDays(7), today)
-    val to = anchor.plusDays(7)
+    // se buscan candidatos hasta SUGGEST_DAYS días antes y después del día elegido
+    val from = if (allowPast) anchor.minusDays(SUGGEST_DAYS) else maxOf(anchor.minusDays(SUGGEST_DAYS), today)
+    val to = anchor.plusDays(SUGGEST_DAYS)
     // días que ya están en un cambio (no se vuelven a ofrecer)
     val busy = HashMap<Int, MutableSet<String>>()
     for (sw in swaps) {

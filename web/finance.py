@@ -15,6 +15,8 @@ Reglas (salario de interinato, cuadradas con boletas reales):
 - Prima en junio: base × días de contrato de junio a mayo / 365 × 70 %.
 - Quincena 25 en enero: 50 % de la base para quien gana hasta $1,500, proporcional con menos de un
   año trabajado y sin descuentos (Ley Especial Quincena 25, enero de 2026).
+- Sin fecha de entrada se da por hecho que lleva más de un año; al marcado como interino se le
+  cuenta desde el primer día pintado.
 - Base por persona: base general (o la suya) + los aumentos desde su mes.
 """
 import calendar
@@ -342,20 +344,39 @@ YEAR_LABELS = {
 }
 
 
-def aguinaldo(cfg, person_id, y, first_day):
-    """Aguinaldo de diciembre (El Salvador, arts. 196-198 del Código de Trabajo): se paga entre el 12 y
-    el 20 de diciembre y son días de sueldo según los años en la empresa al 12 de diciembre: 15 días de
-    1 a 3 años, 19 de 3 a 10 y 21 de 10 en adelante; con menos de un año, la parte proporcional.
-    La fecha de entrada es la que se guarde en Finanzas o, si no hay, el primer día pintado.
-    No le quitan AFP ni ISSS, por eso va aparte de los meses."""
-    since = str(person_cfg(cfg, person_id).get("since") or first_day or "")[:10]
+def served_days(cfg, person_id, first_day, upto):
+    """Días en la empresa el día `upto`, y de dónde sale la cuenta.
+
+    Sin fecha de entrada se da por hecho que lleva más de un año: el calendario empieza cuando se
+    empezó a usar la app, no cuando entró la persona. A quien esté marcado como interino sí se le
+    cuenta desde el primer día pintado, que es lo más cerca de su entrada que tenemos.
+    """
+    p = person_cfg(cfg, person_id)
+    since = str(p.get("since") or "")[:10]
+    if not since:
+        if not p.get("interino"):
+            return 2 * 365, "sin fecha de entrada"
+        since = str(first_day or "")[:10]
     try:
         start = date.fromisoformat(since)
     except ValueError:
         return None
-    served = (date(y, 12, 12) - start).days
+    served = (upto - start).days
     if served < 0:
         return None
+    return served, f"desde {since}"
+
+
+def aguinaldo(cfg, person_id, y, first_day):
+    """Aguinaldo de diciembre (El Salvador, arts. 196-198 del Código de Trabajo): se paga entre el 12 y
+    el 20 de diciembre y son días de sueldo según los años en la empresa al 12 de diciembre: 15 días de
+    1 a 3 años, 19 de 3 a 10 y 21 de 10 en adelante; con menos de un año, la parte proporcional.
+    La fecha de entrada es la que se guarde en Finanzas (ver served_days).
+    No le quitan AFP ni ISSS, por eso va aparte de los meses."""
+    got = served_days(cfg, person_id, first_day, date(y, 12, 12))
+    if not got:
+        return None
+    served, desde = got
     years = served / 365.25
     if years >= 10:
         days, txt = 21.0, "10 años o más en la empresa"
@@ -367,14 +388,14 @@ def aguinaldo(cfg, person_id, y, first_day):
         days, txt = round(15 * served / 365, 2), f"parte proporcional: {served} días en la empresa"
     daily = base_for(cfg, person_id, y, 12) / 30
     return {"code": "aguinaldo", "label": "Aguinaldo", "kind": "ingreso", "amount": r2(daily * days),
-            "detail": f"{num(days)} días × {fmt(daily)} · {txt} (desde {since})"}
+            "detail": f"{num(days)} días × {fmt(daily)} · {txt} ({desde})"}
 
 
 def quincena25(cfg, person_id, y, first_day):
     """Quincena 25 (El Salvador, Ley Especial Quincena 25, enero de 2026): un pago extra del 50 % del
     salario básico mensual, entre el 15 y el 25 de enero, para quien gana hasta $1,500. Con menos de
     un año trabajado va la parte proporcional, como el aguinaldo. No le quitan renta, ISSS ni AFP.
-    La fecha de entrada es la que se guarde en Finanzas o, si no hay, el primer día pintado."""
+    La fecha de entrada es la que se guarde en Finanzas (ver served_days)."""
     pct = cfg["q25"]
     if not pct:
         return None
@@ -382,21 +403,17 @@ def quincena25(cfg, person_id, y, first_day):
     tope = cfg["q25_tope"]
     if tope > 0 and base > tope:
         return None
-    since = str(person_cfg(cfg, person_id).get("since") or first_day or "")[:10]
-    try:
-        start = date.fromisoformat(since)
-    except ValueError:
+    got = served_days(cfg, person_id, first_day, date(y, 1, 25))
+    if not got:
         return None
-    served = (date(y, 1, 25) - start).days
-    if served < 0:
-        return None
+    served, desde = got
     full = r2(base * pct / 100)
     if served >= 365:
         return {"code": "quincena25", "label": "Quincena 25", "kind": "ingreso", "amount": full,
-                "detail": f"{num(pct)} % de la base {fmt(base)} · un año o más (desde {since})"}
+                "detail": f"{num(pct)} % de la base {fmt(base)} · un año o más ({desde})"}
     part = r2(full * served / 365)
     return {"code": "quincena25", "label": "Quincena 25", "kind": "ingreso", "amount": part,
-            "detail": f"{num(pct)} % de la base {fmt(base)} × {served}/365 · parte proporcional (desde {since})"}
+            "detail": f"{num(pct)} % de la base {fmt(base)} × {served}/365 · parte proporcional ({desde})"}
 
 
 def compute_year(settings, shifts, assignments, person_id, y, first_day=None):

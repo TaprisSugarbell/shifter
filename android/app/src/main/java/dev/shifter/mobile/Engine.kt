@@ -351,14 +351,41 @@ class Engine(state: ShifterState) {
         descansoAfterNight(pid, date, s.group)
     }
 
+    /** ¿Ese día de esa persona entra en algún cambio (pendiente o aplicado)? */
+    private fun inSwap(pid: Int, date: String): Boolean = swaps.any { sw ->
+        if (sw.optInt("person_a") != pid && sw.optInt("person_b") != pid) return@any false
+        fun hasDate(key: String): Boolean {
+            val arr = sw.optJSONArray(key) ?: return false
+            return (0 until arr.length()).any { arr.optJSONObject(it)?.optString("date") == date }
+        }
+        fun hasId(key: String): Boolean {
+            val arr = sw.optJSONArray(key) ?: return false
+            return (0 until arr.length()).any { i -> asg.any { it.id == arr.optInt(i) && it.date == date && it.personId == pid } }
+        }
+        hasDate("targets") || hasDate("prev") || hasId("ids_a") || hasId("ids_b")
+    }
+
     private fun setTask(pid: Int, date: String, raw: String) {
         var task = raw.trim().uppercase()
         val group = taskGroup(task) ?: throw RuleError("Asignación desconocida")
         task = weekendFg(task, date, pid)
         val rows = on(pid, date)
         val work = rows.filter { !offOf(it) && groupOf(it) !in setOf("asueto", "incapacidad", "permiso") }
-        // la asignación dice de qué iba ese día: va sobre el turno que ya hay, no inventa uno
-        if (work.isEmpty()) throw RuleError("Ese día no tiene turno: pon primero el turno y luego la asignación")
+        if (work.isEmpty()) {
+            // en un día de un cambio la asignación solo dice de qué iba: no devuelve el turno que se dio
+            if (inSwap(pid, date)) {
+                val host = rows.firstOrNull() ?: throw RuleError("Ese día no tiene turno: pon primero el turno y luego la asignación")
+                asg[asg.indexOf(host)] = host.copy(task = if (host.task.trim().uppercase() == task) "" else task)
+                return
+            }
+            // día vacío normal: la letra pinta el turno de su grupo, como siempre
+            val sr = firstShift(group, off = false) ?: throw RuleError("No hay turno de ${groupNames[group]} configurado")
+            nightDayConflict(pid, date, group)?.let { throw RuleError(it) }
+            rows.filter { offOf(it) && groupOf(it) in setOf("libre", "descanso") }.forEach { asg.remove(it) }
+            insert(pid, date, sr.id, task)
+            descansoAfterNight(pid, date, group)
+            return
+        }
         val match = work.firstOrNull { groupOf(it) == group }
         if (match == null) {
             // Asignación de otro turno (p. ej. REL en una Mañana): se añade ese turno y el día queda Mañana/Tarde
@@ -518,8 +545,8 @@ class Engine(state: ShifterState) {
         val dates = rows.map { it.first }
         val isPast = dates.any { it < LocalDate.now().toString() }
         if (isPast && !b.optBoolean("allow_past")) throw RuleError("No se pueden usar días pasados")
-        if (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(dates.min()), LocalDate.parse(dates.max())) > 7) {
-            throw RuleError("Los turnos del cambio deben estar dentro de 7 días")
+        if (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(dates.min()), LocalDate.parse(dates.max())) > SWAP_SPAN_DAYS) {
+            throw RuleError("Los turnos del cambio deben estar dentro de $SWAP_SPAN_DAYS días")
         }
 
         val prev = mutableListOf<JSONObject>()
@@ -620,8 +647,8 @@ class Engine(state: ShifterState) {
         val all = rowsA!! + rowsB!!
         val isPast = all.any { it.date < LocalDate.now().toString() }
         if (isPast && !allowPast) throw RuleError("No se pueden usar días pasados")
-        if (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(all.minOf { it.date }), LocalDate.parse(all.maxOf { it.date })) > 7) {
-            throw RuleError("Los turnos del cambio deben estar dentro de 7 días")
+        if (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(all.minOf { it.date }), LocalDate.parse(all.maxOf { it.date })) > SWAP_SPAN_DAYS) {
+            throw RuleError("Los turnos del cambio deben estar dentro de $SWAP_SPAN_DAYS días")
         }
         if ((rowsA.sumOf { it.minutes } > 16 * 60 || rowsB.sumOf { it.minutes } > 16 * 60) && !force) throw RuleError("Máximo 16h de turnos por lado")
         val v = x.validate(pa, pb, rowsA, rowsB, option, lenient = allowPast || force)

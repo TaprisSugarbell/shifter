@@ -43,8 +43,14 @@ assert amount(mar, "Sueldo") == 0 and mar["net"] == 97.39, "sin contrato: solo l
 # enero con contrato hasta el 20: parte proporcional
 ene = case[(1, 2027, 1)]
 assert amount(ene, "Sueldo") == finance.r2(527.72 / 31 * 20)
-# quincena 25: 50 % de la base, proporcional con menos de un año (desde 2026-05-01 son 269 días al 25 de enero)
-assert amount(ene, "Quincena 25") == finance.r2(finance.r2(527.72 * 0.5) * 269 / 365), ene["lines"]
+# quincena 25: 50 % de la base; sin fecha de entrada se da por hecho que lleva más de un año
+assert amount(ene, "Quincena 25") == finance.r2(527.72 * 0.5), ene["lines"]
+# marcada como interina sí se cuenta desde su primer día pintado (2026-05-01 son 269 días al 25 de enero)
+cfg_i = finance.config({"finance": json.dumps({"people": {"1": {"interino": True}}})})
+q_i = finance.quincena25(cfg_i, 1, 2027, "2026-05-01")
+assert q_i["amount"] == finance.r2(finance.r2(527.72 * 0.5) * 269 / 365), q_i
+assert finance.aguinaldo(cfg_i, 1, 2026, "2026-05-01")["detail"].count("proporcional"), "interina: aguinaldo proporcional"
+assert "15 días" in finance.aguinaldo(finance.config({}), 1, 2026, "2026-05-01")["detail"], "sin fecha: un año o más"
 assert any("Quincena 25" in n for n in ene["notes"])
 assert amount(case[(1, 2027, 6)], "Quincena 25") is None, "solo en enero"
 # quien no trabajó enero no la cobra, y tampoco quien gana más del tope
