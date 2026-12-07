@@ -75,7 +75,9 @@ import dev.shifter.mobile.StatsIndex
 import dev.shifter.mobile.UiState
 import dev.shifter.mobile.fmtMinutes
 import dev.shifter.mobile.shiftCounts
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -346,79 +348,122 @@ private fun KindChip(text: String, color: Color) {
 @Composable
 private fun AllStats(idx: StatsIndex, ui: UiState, vm: MainViewModel, onPanel: (Panel) -> Unit, onPerson: (Int) -> Unit) {
     val people = idx.data.people
-    val rows = remember(idx) {
-        people.map { p ->
-            val m = idx.monthCounts(p.id)
-            val asu = idx.asueto(p.id)
-            listOf(
-                Cell(p.display, 0.0), c(m.worked), Cell(fmtMinutes(m.minutes), m.minutes.toDouble()),
-                c(m.kinds["mañana"] ?: 0), c(m.kinds["noche"] ?: 0), c(m.kinds["tarde"] ?: 0), c(m.kinds["completo"] ?: 0),
-                c(m.kinds["24h"] ?: 0), c(m.kinds["libre"] ?: 0),
-                Cell(if (asu.days > 0) "${fmtMinutes(asu.minutes)} (${asu.days}d)" else "0", asu.minutes.toDouble()), c(m.total),
-            )
+    // las tablas se calculan fuera del hilo de la pantalla y en orden: la primera (la que se ve al
+    // entrar) sale enseguida y las demás van apareciendo, en vez de esperar a que estén todas
+    var equipo by remember(idx) { mutableStateOf<List<List<Cell>>?>(null) }
+    var tops by remember(idx) { mutableStateOf<List<List<Cell>>?>(null) }
+    var turnos by remember(idx) { mutableStateOf<List<List<Cell>>?>(null) }
+    var combos by remember(idx) { mutableStateOf<List<List<Cell>>?>(null) }
+    var extra by remember(idx) { mutableStateOf<List<List<Cell>>?>(null) }
+    var wdRows by remember(idx) { mutableStateOf<List<List<Cell>>?>(null) }
+    LaunchedEffect(idx) {
+        equipo = withContext(Dispatchers.Default) {
+            people.map { p ->
+                val m = idx.monthCounts(p.id)
+                val asu = idx.asueto(p.id)
+                listOf(
+                    Cell(p.display, 0.0), c(m.worked), Cell(fmtMinutes(m.minutes), m.minutes.toDouble()),
+                    c(m.kinds["mañana"] ?: 0), c(m.kinds["noche"] ?: 0), c(m.kinds["tarde"] ?: 0), c(m.kinds["completo"] ?: 0),
+                    c(m.kinds["24h"] ?: 0), c(m.kinds["libre"] ?: 0),
+                    Cell(if (asu.days > 0) "${fmtMinutes(asu.minutes)} (${asu.days}d)" else "0", asu.minutes.toDouble()), c(m.total),
+                )
+            }
+        }
+        tops = withContext(Dispatchers.Default) {
+            idx.taskKeys.map { k ->
+                listOf(Cell(k, 0.0)) + listOf(Period.Month, Period.Interval, Period.Year, Period.Total).map { p ->
+                    Cell(idx.top { idx.taskCount(it, k, p) }, people.sumOf { idx.taskCount(it.id, k, p) }.toDouble())
+                }
+            }
+        }
+        turnos = withContext(Dispatchers.Default) {
+            people.map { p ->
+                val iv = idx.dayKinds(p.id, Period.Interval)
+                val yr = idx.dayKinds(p.id, Period.Year)
+                val tt = idx.dayKinds(p.id, Period.Total)
+                listOf(Cell(p.display, 0.0)) + listOf("mañana", "noche", "tarde", "completo", "24h", "asueto").map { k ->
+                    Cell("${iv[k]} / ${yr[k]} / ${tt[k]}", (tt[k] ?: 0).toDouble())
+                }
+            }
+        }
+        combos = withContext(Dispatchers.Default) {
+            COMBOS.map { (name, members) ->
+                listOf(Cell(name, 0.0)) + listOf(Period.Month, Period.Interval, Period.Year, Period.Total).map { p ->
+                    Cell(idx.top { idx.comboCount(it, members, p) }, people.sumOf { idx.comboCount(it.id, members, p) }.toDouble())
+                }
+            }
+        }
+        val rs = withContext(Dispatchers.Default) { RangeStats.month(idx.data, ui.month) }
+        extra = withContext(Dispatchers.Default) {
+            people.map { p ->
+                val sal = rs.saldo(p.id)
+                listOf(Cell(p.display, 0.0), c(rs.weekendDays(p.id)), c(rs.nights(p.id)), c(rs.asuetosWorked(p.id)),
+                    c(rs.longestRun(p.id, true)), c(rs.longestRun(p.id, false)), c(rs.swaps(p.id)), c(rs.notWorked(p.id)),
+                    Cell(if (sal == 0) "0" else fmtSaldo(sal), sal.toDouble()))
+            }
+        }
+        wdRows = withContext(Dispatchers.Default) {
+            people.map { p -> val w = rs.weekdays(p.id); listOf(Cell(p.display, 0.0)) + (0 until 7).map { c(w[it]) } }
         }
     }
-    StatTable(
-        "Equipo en ${monthName(ui.month.month).lowercase()}",
-        listOf("Persona", "Días", "Horas", "M", "N", "T", "M/T", "24h", "Libre", "Asueto h", "Asig."),
-        listOf(110.dp, 48.dp, 56.dp, 40.dp, 40.dp, 40.dp, 46.dp, 44.dp, 48.dp, 84.dp, 50.dp),
-        rows, highlightMax = setOf(4, 9), onRow = { onPerson(people[it].id) }, initialSort = 1,
-    )
+
+    val tEquipo = "Equipo en ${monthName(ui.month.month).lowercase()}"
+    equipo.orLoading(tEquipo) { rows ->
+        StatTable(
+            tEquipo,
+            listOf("Persona", "Días", "Horas", "M", "N", "T", "M/T", "24h", "Libre", "Asueto h", "Asig."),
+            listOf(110.dp, 48.dp, 56.dp, 40.dp, 40.dp, 40.dp, 46.dp, 44.dp, 48.dp, 84.dp, 50.dp),
+            rows, highlightMax = setOf(4, 9), onRow = { onPerson(people[it].id) }, initialSort = 1,
+        )
+    }
 
     IntervalPicker(ui, vm)
 
-    val tops = remember(idx) {
-        idx.taskKeys.map { k ->
-            listOf(Cell(k, 0.0)) + listOf(Period.Month, Period.Interval, Period.Year, Period.Total).map { p ->
-                Cell(idx.top { idx.taskCount(it, k, p) }, people.sumOf { idx.taskCount(it.id, k, p) }.toDouble())
-            }
-        }
+    tops.orLoading("Personas por asignación") { rows ->
+        StatTable("Personas por asignación", listOf("Asignación", "Mes", "Intervalo", "Año", "Total"),
+            listOf(84.dp, 120.dp, 120.dp, 120.dp, 120.dp), rows,
+            onRow = { onPanel(Panel.Task(rows[it][0].text)) })
     }
-    StatTable("Personas por asignación", listOf("Asignación", "Mes", "Intervalo", "Año", "Total"), listOf(84.dp, 120.dp, 120.dp, 120.dp, 120.dp), tops,
-        onRow = { onPanel(Panel.Task(tops[it][0].text)) })
 
-    val turnos = remember(idx) {
-        people.map { p ->
-            val iv = idx.dayKinds(p.id, Period.Interval)
-            val yr = idx.dayKinds(p.id, Period.Year)
-            val tt = idx.dayKinds(p.id, Period.Total)
-            listOf(Cell(p.display, 0.0)) + listOf("mañana", "noche", "tarde", "completo", "24h", "asueto").map { k ->
-                Cell("${iv[k]} / ${yr[k]} / ${tt[k]}", (tt[k] ?: 0).toDouble())
-            }
-        }
+    turnos.orLoading("Turnos por persona (intervalo / año / total)") { rows ->
+        StatTable("Turnos por persona (intervalo / año / total)", listOf("Persona", "Mañana", "Noche", "Tarde", "M/T", "24h", "Asueto d"),
+            listOf(110.dp, 96.dp, 96.dp, 96.dp, 96.dp, 96.dp, 96.dp), rows, onRow = { onPerson(people[it].id) })
     }
-    StatTable("Turnos por persona (intervalo / año / total)", listOf("Persona", "Mañana", "Noche", "Tarde", "M/T", "24h", "Asueto d"),
-        listOf(110.dp, 96.dp, 96.dp, 96.dp, 96.dp, 96.dp, 96.dp), turnos, onRow = { onPerson(people[it].id) })
 
-    val combos = remember(idx) {
-        COMBOS.map { (name, members) ->
-            listOf(Cell(name, 0.0)) + listOf(Period.Month, Period.Interval, Period.Year, Period.Total).map { p ->
-                Cell(idx.top { idx.comboCount(it, members, p) }, people.sumOf { idx.comboCount(it.id, members, p) }.toDouble())
-            }
-        }
+    combos.orLoading("Personas por combinación") { rows ->
+        StatTable("Personas por combinación", listOf("Combinación", "Mes", "Intervalo", "Año", "Total"),
+            listOf(96.dp, 120.dp, 120.dp, 120.dp, 120.dp), rows,
+            onRow = { onPanel(Panel.Combo(rows[it][0].text, mine = false)) })
     }
-    StatTable("Personas por combinación", listOf("Combinación", "Mes", "Intervalo", "Año", "Total"), listOf(96.dp, 120.dp, 120.dp, 120.dp, 120.dp), combos,
-        onRow = { onPanel(Panel.Combo(combos[it][0].text, mine = false)) })
 
-    // fines de semana, rachas, cambios y saldo del mes por persona
-    val rs = remember(idx) { RangeStats.month(idx.data, ui.month) }
-    val extra = remember(rs) {
-        people.map { p ->
-            val sal = rs.saldo(p.id)
-            listOf(Cell(p.display, 0.0), c(rs.weekendDays(p.id)), c(rs.nights(p.id)), c(rs.asuetosWorked(p.id)),
-                c(rs.longestRun(p.id, true)), c(rs.longestRun(p.id, false)), c(rs.swaps(p.id)), c(rs.notWorked(p.id)),
-                Cell(if (sal == 0) "0" else fmtSaldo(sal), sal.toDouble()))
-        }
+    val tExtra = "Fines de semana, rachas y saldo en ${monthName(ui.month.month).lowercase()}"
+    extra.orLoading(tExtra) { rows ->
+        StatTable(tExtra,
+            listOf("Persona", "Findes", "Noches", "Asuetos", "Racha T", "Racha L", "Cambios", "NT", "Saldo"),
+            listOf(110.dp, 60.dp, 60.dp, 64.dp, 64.dp, 64.dp, 66.dp, 44.dp, 64.dp),
+            rows, highlightMax = setOf(1, 2, 4), onRow = { onPerson(people[it].id) })
     }
-    StatTable("Fines de semana, rachas y saldo en ${monthName(ui.month.month).lowercase()}",
-        listOf("Persona", "Findes", "Noches", "Asuetos", "Racha T", "Racha L", "Cambios", "NT", "Saldo"),
-        listOf(110.dp, 60.dp, 60.dp, 64.dp, 64.dp, 64.dp, 66.dp, 44.dp, 64.dp),
-        extra, highlightMax = setOf(1, 2, 4), onRow = { onPerson(people[it].id) })
-    val wdRows = remember(rs) {
-        people.map { p -> val w = rs.weekdays(p.id); listOf(Cell(p.display, 0.0)) + (0 until 7).map { c(w[it]) } }
+
+    wdRows.orLoading("Días trabajados por día de la semana") { rows ->
+        StatTable("Días trabajados por día de la semana", listOf("Persona", "L", "M", "X", "J", "V", "S", "D"),
+            listOf(110.dp, 36.dp, 36.dp, 36.dp, 36.dp, 36.dp, 36.dp, 36.dp), rows, highlightMax = setOf(6, 7), onRow = { onPerson(people[it].id) })
     }
-    StatTable("Días trabajados por día de la semana", listOf("Persona", "L", "M", "X", "J", "V", "S", "D"),
-        listOf(110.dp, 36.dp, 36.dp, 36.dp, 36.dp, 36.dp, 36.dp, 36.dp), wdRows, highlightMax = setOf(6, 7), onRow = { onPerson(people[it].id) })
+}
+
+/** La tabla cuando ya está, y mientras tanto su título con el indicador de que se está calculando. */
+@Composable
+private fun List<List<Cell>>?.orLoading(title: String, table: @Composable (List<List<Cell>>) -> Unit) {
+    val rows = this
+    if (rows == null) {
+        SectionTitle(title)
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+    } else {
+        table(rows)
+    }
 }
 
 /** "Intervalo: desde → hasta" + "Trimestre actual" (fin exclusivo, como la web). */

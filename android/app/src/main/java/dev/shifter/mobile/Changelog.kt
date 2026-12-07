@@ -4,8 +4,13 @@ package dev.shifter.mobile
 data class Release(val version: String, val notes: List<String>)
 
 val CHANGELOG = listOf(
+    Release("1.27", listOf(
+        "Las asignaciones juntas se escriben con barra, igual que el bloque: «MT/REL». Y una asignación escrita con espacio («CD PR») también se ve así, «CD/PR», en el calendario y en la imagen que se comparte.",
+        "En un día de un cambio la asignación se escribe en el turno que se dio, el de abajo, no en el Libre que quedó arriba: así se ve de qué iba ese turno (el 4 de diciembre). Sigue siendo solo una nota: no cuenta en las estadísticas.",
+        "«Todos» en Estadísticas ya no se queda pensando: la primera tabla sale enseguida y las demás van apareciendo, y las cuentas que se repetían (cada letra, por persona y por periodo) se hacen una sola vez. Igual en la PC.",
+    )),
     Release("1.26", listOf(
-        "Las dos asignaciones de un día que se pinta de un solo bloque (M/T o 24) se juntan con un espacio: «CD PR», como se escriben a mano, en vez de «CD/PR». La web también junta ya Mañana y Noche en un bloque «24», como la app.",
+        "Las dos asignaciones de un día que se pinta de un solo bloque (M/T o 24) se ven juntas en ese bloque. La web también junta ya Mañana y Noche en un bloque «24», como la app.",
         "Un permiso o una incapacidad mandan en el día también en las tablas: el turno y las asignaciones que tapan dejan de contar en «Turnos de» y «Asignaciones de» (el permiso y la incapacidad sí se cuentan, para saber cuántos días fueron).",
         "El día que deja de ser Descanso porque la Noche se fue en un cambio ahora lo dice: arriba el Libre de ahora, debajo el Descanso de antes y el ⇄ azul (el 27 de octubre, por la Noche del 26 que se cambió con Torres). La web ya lo hacía.",
     )),

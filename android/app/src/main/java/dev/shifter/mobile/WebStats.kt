@@ -81,12 +81,24 @@ class StatsIndex(val data: ShifterState, val month: YearMonth, val interval: Pai
         Period.Total -> true
     }
 
+    // las tablas de «Todos» piden lo mismo muchas veces (cada letra, por persona y por periodo):
+    // se guarda lo ya calculado para no recorrer otra vez todas las asignaciones
+    private val daysCache = java.util.concurrent.ConcurrentHashMap<Pair<Int, Period>, Map<String, List<Assignment>>>()
+    private val countCache = java.util.concurrent.ConcurrentHashMap<Triple<Int, String, Period>, Int>()
+    private val kindsCache = java.util.concurrent.ConcurrentHashMap<Pair<Int, Period>, Map<String, Int>>()
+    private val monthCache = java.util.concurrent.ConcurrentHashMap<Int, WebMonthCounts>()
+    private val asuetoCache = java.util.concurrent.ConcurrentHashMap<Int, Asueto>()
+    private val codesCache = java.util.concurrent.ConcurrentHashMap<Int, List<String>>()
+    private val awayCache = java.util.concurrent.ConcurrentHashMap<Int, Set<String>>()
+
     private fun days(pid: Int, p: Period): Map<String, List<Assignment>> =
-        byPerson[pid].orEmpty().filter { inPeriod(it.date, p) }.groupBy { it.date }
+        daysCache.getOrPut(pid to p) { byPerson[pid].orEmpty().filter { inPeriod(it.date, p) }.groupBy { it.date } }
 
     private fun skipDay(list: List<Assignment>) = list.any { group(it) in setOf("notrabajado", "permiso") }
 
-    fun monthCounts(pid: Int): WebMonthCounts {
+    fun monthCounts(pid: Int): WebMonthCounts = monthCache.getOrPut(pid) { monthCountsOf(pid) }
+
+    private fun monthCountsOf(pid: Int): WebMonthCounts {
         val kinds = DAY_KINDS.associateWith { 0 }.toMutableMap()
         var worked = 0; var mins = 0; var total = 0
         val byDate = days(pid, Period.Month)
@@ -104,7 +116,9 @@ class StatsIndex(val data: ShifterState, val month: YearMonth, val interval: Pai
     }
 
     /** Días de asueto trabajados del mes y horas que valen (Noche 9 h, Descanso 7 h). */
-    fun asueto(pid: Int): Asueto {
+    fun asueto(pid: Int): Asueto = asuetoCache.getOrPut(pid) { asuetoOf(pid) }
+
+    private fun asuetoOf(pid: Int): Asueto {
         var days = 0; var mins = 0
         for ((_, list) in days(pid, Period.Month)) {
             if (list.any { group(it) == "incapacidad" }) continue
@@ -117,7 +131,9 @@ class StatsIndex(val data: ShifterState, val month: YearMonth, val interval: Pai
     }
 
     /** Recuento de días por tipo (mañana, noche, 24h…) en el periodo, como turnoCountsPeriod(). */
-    fun dayKinds(pid: Int, p: Period): Map<String, Int> {
+    fun dayKinds(pid: Int, p: Period): Map<String, Int> = kindsCache.getOrPut(pid to p) { dayKindsOf(pid, p) }
+
+    private fun dayKindsOf(pid: Int, p: Period): Map<String, Int> {
         val counts = mutableMapOf("mañana" to 0, "tarde" to 0, "noche" to 0, "completo" to 0, "24h" to 0, "libre" to 0, "asueto" to 0)
         for ((_, list) in days(pid, p)) {
             if (skipDay(list)) continue
@@ -129,10 +145,9 @@ class StatsIndex(val data: ShifterState, val month: YearMonth, val interval: Pai
         return counts
     }
 
-    fun codesOf(a: Assignment): List<String> {
+    fun codesOf(a: Assignment): List<String> = codesCache.getOrPut(a.id) {
         val k = a.task.trim()
-        if (k.isEmpty()) return emptyList()
-        return taskParts(k).flatMap { c -> LETTER_DECOMPOSE[c] ?: listOf(c) }
+        if (k.isEmpty()) emptyList() else taskParts(k).flatMap { c -> LETTER_DECOMPOSE[c] ?: listOf(c) }
     }
 
     private fun merged(c: String) = if (c == "F" || c == "G") "FG" else c
@@ -141,10 +156,16 @@ class StatsIndex(val data: ShifterState, val month: YearMonth, val interval: Pai
         data.assignments.filter(::isTaskable).flatMap { codesOf(it).map(::merged) }.distinct().sorted()
     }
 
-    fun taskCount(pid: Int, key: String, p: Period): Int {
-        val all = byPerson[pid].orEmpty()
-        val excluded = all.filter { group(it) in setOf("incapacidad", "notrabajado", "permiso") }.map { it.date }.toSet()
-        return all.count { inPeriod(it.date, p) && isTaskable(it) && it.date !in excluded && codesOf(it).any { c -> merged(c) == key } }
+    /** Días en los que la persona no está (permiso, incapacidad, no trabajado): no cuentan. */
+    private fun awayDates(pid: Int): Set<String> = awayCache.getOrPut(pid) {
+        byPerson[pid].orEmpty().filter { group(it) in setOf("incapacidad", "notrabajado", "permiso") }.map { it.date }.toSet()
+    }
+
+    fun taskCount(pid: Int, key: String, p: Period): Int = countCache.getOrPut(Triple(pid, key, p)) {
+        val excluded = awayDates(pid)
+        byPerson[pid].orEmpty().count {
+            inPeriod(it.date, p) && isTaskable(it) && it.date !in excluded && codesOf(it).any { c -> merged(c) == key }
+        }
     }
 
     fun comboCount(pid: Int, members: List<String>, p: Period) = members.sumOf { taskCount(pid, it, p) }

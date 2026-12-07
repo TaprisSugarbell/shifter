@@ -18,6 +18,9 @@ fun durationMinutes(start: String?, end: String?): Int {
 fun taskParts(task: String): List<String> =
     task.uppercase().split(Regex("""[\s/,+]+""")).map { it.trim() }.filter { it.isNotEmpty() }
 
+/** Como se escribe una asignación de varias letras en el calendario: «CD PR» → «CD/PR». */
+fun taskLabel(task: String): String = taskParts(task).joinToString("/")
+
 fun ShifterState.hoursOf(a: Assignment): Double {
     val s = shift(a.shiftId) ?: return 0.0
     if (s.isOff || s.group in setOf("asueto", "incapacidad", "permiso")) return 0.0
@@ -26,6 +29,9 @@ fun ShifterState.hoursOf(a: Assignment): Double {
 
 /** Grupos que mandan en el día: ese día no se trabaja, así que no suma horas. */
 val AWAY_DAY_GROUPS = setOf("permiso", "incapacidad", "notrabajado")
+
+/** Turnos que no son trabajo de verdad: lo que se escriba en ellos no cuenta como asignación. */
+val MARKER_GROUPS = setOf("asueto", "incapacidad", "permiso")
 
 /**
  * Horas de una persona en un día. Un permiso, una incapacidad o un «no trabajado» mandan en el día:
@@ -97,8 +103,12 @@ fun ShifterState.shiftCounts(personId: Int, month: YearMonth): List<Pair<Shift, 
     return pickerShifts.mapNotNull { s -> counts[s.id.toString()]?.let { s to it } }
 }
 
+/**
+ * Asignaciones de una persona. La letra escrita en un Libre o un Descanso es solo una nota (el día
+ * de un cambio: dice de qué iba el turno que se dio), así que no cuenta, igual que en la web.
+ */
 fun ShifterState.taskCounts(personId: Int, month: YearMonth): List<Pair<String, Counts>> =
-    countEach(countable(personId), month) { taskParts(it.task) }
+    countEach(countable(personId).filter { a -> shift(a.shiftId)?.let { !it.isOff && it.group !in MARKER_GROUPS } == true }, month) { taskParts(it.task) }
         .toList().sortedByDescending { it.second.total }
 
 data class TeamRow(val person: Person, val summary: MonthSummary)

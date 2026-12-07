@@ -312,7 +312,26 @@ function taskGroupOf(code) {
   return t ? t.group : null;
 }
 
+// Las tablas de «Todos» piden lo mismo muchas veces (cada letra, por persona y por periodo).
+// Se guarda lo ya calculado y se tira cuando cambian los datos, el mes o el intervalo.
+const _memo = { stamp: null, bpd: null, eff: null, task: new Map(), turno: new Map() };
+
+function memo() {
+  const iv = state.statsInterval ? state.statsInterval.join("|") : "";
+  const stamp = [state.assignments, state.swaps, state.stats, state.view.year, state.view.month, iv];
+  if (!_memo.stamp || _memo.stamp.some((v, i) => v !== stamp[i])) {
+    _memo.stamp = stamp;
+    _memo.bpd = null;
+    _memo.eff = null;
+    _memo.task = new Map();
+    _memo.turno = new Map();
+  }
+  return _memo;
+}
+
 function byPersonDate() {
+  const m = memo();
+  if (m.bpd) return m.bpd;
   const map = new Map();
   for (const a of state.assignments) {
     if (!map.has(a.person_id)) map.set(a.person_id, new Map());
@@ -320,10 +339,13 @@ function byPersonDate() {
     if (!dm.has(a.date)) dm.set(a.date, []);
     dm.get(a.date).push(a);
   }
+  m.bpd = map;
   return map;
 }
 
 function effectiveByPersonDate() {
+  const m = memo();
+  if (m.eff) return m.eff;
   const map = byPersonDate();
   const eff = new Map();
   for (const [pid, dm] of map) {
@@ -357,6 +379,7 @@ function effectiveByPersonDate() {
       add(sw.person_a, d.date, d.shift_id);
     }
   }
+  m.eff = eff;
   return eff;
 }
 
@@ -1258,9 +1281,9 @@ function mergeMT(list) {
   const n = idx("noche");
   const other = j >= 0 ? j : n;
   if (i < 0 || other < 0) return list;
-  // las asignaciones de los dos turnos se juntan con un espacio, como se escriben a mano («CD PR»)
+  // las asignaciones de los dos turnos se juntan con barra, como el bloque: «MT/REL»
   const tasks = [list[i].task, list[other].task].filter((t) => (t || "").trim());
-  const merged = { ...list[i], _shift: j >= 0 ? MT_SHIFT : H24_SHIFT, task: tasks.join(" ") };
+  const merged = { ...list[i], _shift: j >= 0 ? MT_SHIFT : H24_SHIFT, task: tasks.join("/") };
   return list.map((a, k) => (k === i ? merged : a)).filter((a, k) => k !== other);
 }
 
@@ -1299,7 +1322,7 @@ function cellContent(date, assigns, isPay, franjaFrom) {
   }
   const blockInner = (a, fontPx) => {
     const s = shiftOfBlock(a);
-    return `<span class="half-abbr" style="font-size:${fontPx}px">${esc(s.abbr)}</span>${a.task ? `<span class="half-task">${esc(a.task)}</span>` : ""}`;
+    return `<span class="half-abbr" style="font-size:${fontPx}px">${esc(s.abbr)}</span>${a.task ? `<span class="half-task">${esc(normalizeTask(a.task))}</span>` : ""}`;
   };
   if (blocks.length === 1 && franjaFrom == null) {
     const a = blocks[0];
@@ -1309,7 +1332,7 @@ function cellContent(date, assigns, isPay, franjaFrom) {
     result.html = `
       <div class="daynum" style="color:${c}">${dayNum}</div>
       <div class="abbr-big" style="color:${c}">${esc(s.abbr)}</div>
-      ${a.task ? `<div class="task-tag" style="color:${c}">${esc(a.task)}</div>` : ""}
+      ${a.task ? `<div class="task-tag" style="color:${c}">${esc(normalizeTask(a.task))}</div>` : ""}
       ${payBadge}`;
     return result;
   }
@@ -1524,6 +1547,17 @@ function renderCalendar() {
         ...real.filter(isMarkerAssignment),
       ].sort(byRank);
       const bottom = prev.map((s) => ({ shift_id: s.id, task: "" })).sort(byRank);
+      // en un día de un cambio la asignación solo dice de qué iba el turno que se dio: se escribe en
+      // ese turno (el de abajo), no en el Libre que quedó arriba (y no cuenta en las estadísticas)
+      const nota = top.every((a) => (shiftById(a.shift_id) || {}).is_off) && top.find((a) => (a.task || "").trim());
+      const abajo = bottom.find((a) => {
+        const s = shiftById(a.shift_id);
+        return s && !s.is_off;
+      });
+      if (nota && abajo) {
+        abajo.task = nota.task;
+        nota.task = "";
+      }
       displayAssigns = [...top, ...bottom];
       franjaFrom = top.length;
     }
@@ -3627,6 +3661,15 @@ function statsIntervalRange() {
 }
 
 function taskCountsFor(pid, taskKey, period) {
+  const mm = memo();
+  const ck = `${pid}|${taskKey}|${period}`;
+  if (mm.task.has(ck)) return mm.task.get(ck);
+  const n = taskCountsCalc(pid, taskKey, period);
+  mm.task.set(ck, n);
+  return n;
+}
+
+function taskCountsCalc(pid, taskKey, period) {
   let list;
   if (period === "mes") {
     list = personMonthAssignments(pid);
@@ -4078,6 +4121,15 @@ function periodAssignments(pid, period) {
 }
 
 function turnoCountsPeriod(pid, period) {
+  const mm = memo();
+  const ck = `${pid}|${period}`;
+  if (mm.turno.has(ck)) return mm.turno.get(ck);
+  const r = turnoCountsCalc(pid, period);
+  mm.turno.set(ck, r);
+  return r;
+}
+
+function turnoCountsCalc(pid, period) {
   const counts = { mañana: 0, tarde: 0, noche: 0, completo: 0, "24h": 0, libre: 0 };
   const by = new Map();
   for (const a of periodAssignments(pid, period)) {

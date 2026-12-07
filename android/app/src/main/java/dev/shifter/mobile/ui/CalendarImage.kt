@@ -136,10 +136,16 @@ fun buildCalendarBitmap(
             p.style = Paint.Style.FILL; p.color = bg2
             c.drawRect(x, y, x + cw, y + ch, p)
             // turno actual arriba; si hubo un cambio aplicado, el de antes abajo (como la web)
-            val now = mtMerge(assigns.take(3).map { a -> data.shift(a.shiftId)!!.let { s -> Triple(s.abbr, s.color.toInt(), a.task) } }, data)
-            val old = mtMerge(before[key].orEmpty().map { Triple(it.abbr, it.color.toInt(), "") }, data)
+            val now = mtMerge(assigns.take(3).map { a -> data.shift(a.shiftId)!!.let { s -> Triple(s.abbr, s.color.toInt(), dev.shifter.mobile.taskLabel(a.task)) } }, data)
+            val old0 = mtMerge(before[key].orEmpty().map { Triple(it.abbr, it.color.toInt(), "") }, data)
                 .take((3 - now.size).coerceAtLeast(1))
-            val blocks = now + old
+            // en un día de un cambio la asignación va en el turno que se dio (el de abajo), no en el Libre
+            val esOff = { abbr: String -> data.shifts.firstOrNull { it.abbr == abbr }?.isOff == true }
+            val nota = now.firstOrNull { it.third.isNotEmpty() }?.third
+            val mover = nota != null && now.all { esOff(it.first) } && old0.firstOrNull()?.let { !esOff(it.first) } == true
+            val arriba = if (mover) now.map { it.copy(third = "") } else now
+            val old = if (!mover) old0 else old0.mapIndexed { i, b -> if (i == 0) b.copy(third = nota.orEmpty()) else b }
+            val blocks = arriba + old
             val bh = if (blocks.isEmpty()) ch else ch / blocks.size
             blocks.forEachIndexed { i, (abbr, sc, task) ->
                 p.style = Paint.Style.FILL; p.color = sc
@@ -205,7 +211,7 @@ private fun mtMerge(blocks: List<Triple<String, Int, String>>, data: ShifterStat
     if (i < 0 || other < 0) return blocks
     val label = if (j >= 0) "M/T" else "24"
     val color = if (j >= 0) 0xFF7E57C2.toInt() else 0xFFBE185D.toInt()
-    val task = listOf(blocks[i].third, blocks[other].third).filter { it.isNotBlank() }.joinToString(" ")
+    val task = listOf(blocks[i].third, blocks[other].third).filter { it.isNotBlank() }.joinToString("/")
     return blocks.filterIndexed { k, _ -> k != other }
         .map { if (groupOf(it.first) == "mañana") Triple(label, color, task) else it }
 }

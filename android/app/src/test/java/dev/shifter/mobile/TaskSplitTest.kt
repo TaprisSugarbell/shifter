@@ -29,6 +29,13 @@ class TaskSplitTest {
         assertEquals(emptyList<String>(), taskParts("  "))
     }
 
+    @Test fun `las asignaciones juntas se escriben con barra`() {
+        assertEquals("CD/PR", taskLabel("CD PR"))
+        assertEquals("CD/PR", taskLabel("cd/pr"))
+        assertEquals("MT/REL", taskLabel("MT REL"))
+        assertEquals("", taskLabel("  "))
+    }
+
     @Test fun `cada asignacion suma en su letra`() {
         val counts = data.taskCounts(1, YearMonth.of(2026, 12)).toMap()
         assertEquals(3, counts["CD"]!!.month)
@@ -56,6 +63,17 @@ class TaskSplitTest {
         assertEquals(2, turnos["M"]!!.month)
         assertEquals(1, turnos["P"]!!.month)
         assertEquals(1, turnos["I"]!!.month)
+    }
+
+    @Test fun `la nota de un dia de cambio no cuenta`() {
+        // en un día de un cambio la letra va sobre el Libre y solo dice de qué iba el turno que se dio
+        val con = data.copy(
+            shifts = shifts + Shift(4, "Libre", "L", 0xFF888888, null, null, true, "libre", 4),
+            assignments = data.assignments + Assignment(95, 1, "2026-12-11", 4, "CD", null, null, false),
+        )
+        assertEquals(3, con.taskCounts(1, YearMonth.of(2026, 12)).toMap()["CD"]!!.month)
+        val idx = StatsIndex(con, YearMonth.of(2026, 12), LocalDate.of(2026, 10, 1) to LocalDate.of(2027, 1, 1))
+        assertEquals(3, idx.taskCount(1, "C", Period.Month))
     }
 
     @Test fun `las tablas de la web tambien`() {
