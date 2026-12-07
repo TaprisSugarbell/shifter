@@ -24,6 +24,19 @@ fun ShifterState.hoursOf(a: Assignment): Double {
     return durationMinutes(a.customStart ?: s.start, a.customEnd ?: s.end) / 60.0
 }
 
+/** Grupos que mandan en el día: ese día no se trabaja, así que no suma horas. */
+val AWAY_DAY_GROUPS = setOf("permiso", "incapacidad", "notrabajado")
+
+/**
+ * Horas de una persona en un día. Un permiso, una incapacidad o un «no trabajado» mandan en el día:
+ * el turno que cubren no se trabaja, así que ese día son 0 horas.
+ */
+fun ShifterState.dayHours(personId: Int, date: String): Double {
+    val list = of(personId, date)
+    if (list.any { shift(it.shiftId)?.group in AWAY_DAY_GROUPS }) return 0.0
+    return list.sumOf { hoursOf(it) }
+}
+
 fun ShifterState.summary(personId: Int, month: YearMonth): MonthSummary {
     var worked = 0
     var off = 0
@@ -34,6 +47,9 @@ fun ShifterState.summary(personId: Int, month: YearMonth): MonthSummary {
         if (list.isEmpty()) continue
         // No trabajado / Permiso: el día no cuenta ni como trabajado ni como libre (igual que la web)
         if (list.any { shift(it.shiftId)?.group in setOf("notrabajado", "permiso") }) continue
+        // Incapacidad: manda en el día. El turno que cubre no se trabaja, así que no suma horas
+        // ni día trabajado; cuenta como libre, igual que en la web y en el Resumen.
+        if (list.any { shift(it.shiftId)?.group == "incapacidad" }) { off++; continue }
         val working = list.filter { a -> shift(a.shiftId)?.let { !it.isOff && it.group != "asueto" } == true }
         if (working.isNotEmpty()) worked++ else off++
         if (working.any { shift(it.shiftId)?.group == "noche" }) nights++

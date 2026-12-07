@@ -1,6 +1,7 @@
 """Defensas contra inyección y peticiones ajenas, sobre una COPIA de data/shifter.db: python test_seguridad.py"""
 import io
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -60,7 +61,9 @@ print("OK: el token del bot no se envía a la web ni al móvil")
 bad = 'red;background:url(http://x)" onmouseover="alert(1)'
 r = c.post("/api/people", json={"name": "Prueba color", "color": bad})
 assert r.status_code in (200, 201), r.get_data(as_text=True)
-assert db.execute("SELECT color FROM people WHERE name = 'Prueba color'").fetchone()[0] == "#4da3ff"
+color_guardado = db.execute("SELECT color FROM people WHERE name = 'Prueba color'").fetchone()[0]
+# un color inválido se cambia por uno de la paleta (ya no siempre el azul: se busca uno libre)
+assert re.fullmatch(r"#[0-9a-fA-F]{6}", color_guardado), color_guardado
 c.post("/api/settings", json={"weekend_letter_color": bad})
 assert db.execute("SELECT value FROM settings WHERE key = 'weekend_letter_color'").fetchone()[0].startswith("#")
 c.post("/api/settings", json={"weekend_letter_color": "#e74c3c"})

@@ -368,10 +368,17 @@ def delete_shift(shift_id):
     return jsonify({"error": "Los turnos no se pueden borrar: solo se puede cambiar su nombre"}), 400
 
 
+def free_person_color(conn):
+    """Color para alguien nuevo cuando no viene ninguno: el primero de la paleta que no tenga nadie."""
+    usados = {str(row["color"] or "").lower() for row in conn.execute("SELECT color FROM people")}
+    libre = next((c for c in PERSON_COLORS if c.lower() not in usados), None)
+    return libre or PERSON_COLORS[len(usados) % len(PERSON_COLORS)]
+
+
 def person_payload(data):
     return {
         "name": str(data.get("name", "")).strip(),
-        "color": safe_color(data.get("color"), "#4da3ff"),
+        "color": safe_color(data.get("color"), ""),
         "is_primary": 1 if data.get("is_primary") else 0,
         "emoji": str(data.get("emoji", "")).strip()[:8],
         "nick": str(data.get("nick", "")).strip()[:24],
@@ -386,6 +393,8 @@ def create_person():
         return jsonify({"error": "El nombre es obligatorio"}), 400
     conn = get_db()
     try:
+        if not payload["color"]:
+            payload["color"] = free_person_color(conn)
         if payload["is_primary"]:
             conn.execute("UPDATE people SET is_primary = 0")
         cur = conn.execute(
@@ -460,6 +469,8 @@ def update_person(person_id):
         row = conn.execute("SELECT * FROM people WHERE id = ?", (person_id,)).fetchone()
         if not row:
             return jsonify({"error": "Persona no encontrada"}), 404
+        if not payload["color"]:
+            payload["color"] = row["color"]  # sin color en la peticion se queda el que ya tenia
         if payload["is_primary"]:
             conn.execute("UPDATE people SET is_primary = 0")
         conn.execute(

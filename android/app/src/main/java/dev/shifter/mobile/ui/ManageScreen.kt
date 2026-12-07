@@ -80,6 +80,12 @@ private val PALETTE = listOf(
 
 private fun hex(c: Long) = "#%06x".format(c and 0xFFFFFF)
 
+/** Color para alguien nuevo: uno de la paleta que no tenga nadie, al azar; si están todos, uno cualquiera. */
+private fun colorLibre(gente: List<dev.shifter.mobile.Person>): String {
+    val usados = gente.map { hex(it.color).lowercase() }.toSet()
+    return PALETTE.shuffled().firstOrNull { it.lowercase() !in usados } ?: PALETTE.random()
+}
+
 @Composable
 fun ManageScreen(ui: UiState, vm: MainViewModel) {
     val data = ui.data
@@ -244,16 +250,17 @@ private fun PeopleSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
             }
     }
     editing?.let { id ->
-        PersonDialog(data.people.firstOrNull { it.id == id }, vm, onDismiss = { editing = null })
+        val persona = data.people.firstOrNull { it.id == id }
+        PersonDialog(persona, vm, nuevoColor = colorLibre(data.people), onDismiss = { editing = null })
     }
 }
 
 @Composable
-private fun PersonDialog(p: Person?, vm: MainViewModel, onDismiss: () -> Unit) {
+private fun PersonDialog(p: Person?, vm: MainViewModel, nuevoColor: String, onDismiss: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(p?.name.orEmpty()) }
     var nick by rememberSaveable { mutableStateOf(p?.nick.orEmpty()) }
     var emoji by rememberSaveable { mutableStateOf(p?.emoji.orEmpty()) }
-    var color by rememberSaveable { mutableStateOf(p?.let { hex(it.color) } ?: PALETTE.first()) }
+    var color by rememberSaveable { mutableStateOf(p?.let { hex(it.color) } ?: nuevoColor) }
     val profile = remember { mutableStateMapOf<String, String>().apply { ShifterState.PROFILE_FIELDS.forEach { put(it, p?.profile?.get(it).orEmpty()) } } }
     var askDelete by rememberSaveable { mutableStateOf(false) }
     val labels = mapOf("phone" to "Teléfono", "email" to "Email", "telegram" to "Telegram", "employee_no" to "Nº empleado", "hired_on" to "Fecha de ingreso", "notes" to "Notas")

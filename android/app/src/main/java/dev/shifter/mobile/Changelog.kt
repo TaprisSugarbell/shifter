@@ -4,6 +4,11 @@ package dev.shifter.mobile
 data class Release(val version: String, val notes: List<String>)
 
 val CHANGELOG = listOf(
+    Release("1.24", listOf(
+        "Un permiso o una incapacidad ya no tachan el turno que cubren: se ve normal, debajo. Y sus horas no cuentan, que no se trabajan: ni en el total del mes ni en la columna de la semana (la incapacidad de Karla en octubre dejaba 48 h de más).",
+        "Al añadir a alguien ya viene con un color de la paleta que no tenga nadie, elegido al azar, en vez de salir siempre el mismo azul. En la web igual, y si un cambio no trae color, la PC también le pone uno libre.",
+        "Al crear un cambio ya se ven los últimos días del mes: el hueco que queda bajo el calendario se mide según lo que ocupa el panel, que en «Modo pasado» y «Solo yo» es mucho más alto y tapaba la última fila (el 30 de septiembre de Angela, por ejemplo).",
+    )),
     Release("1.23", listOf(
         "Las letras vuelven a pintar el día cuando está vacío (un mes recién empezado se llena igual " +
             "que antes). En los días de un cambio siguen siendo solo una nota: ahí no devuelven el " +

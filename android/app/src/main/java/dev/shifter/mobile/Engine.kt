@@ -287,12 +287,24 @@ class Engine(state: ShifterState) {
     private fun profileFrom(b: JSONObject, old: Map<String, String>) =
         ShifterState.PROFILE_FIELDS.associateWith { f -> if (b.has(f)) b.optString(f).trim().take(if (f == "notes") 1000 else 120) else old[f].orEmpty() }
 
+    /** La paleta de la PC (routes.py PERSON_COLORS), para dar color a quien llega sin uno. */
+    private val PERSON_COLORS = listOf(
+        "#4da3ff", "#f472b6", "#34d399", "#fbbf24", "#a78bfa", "#f87171", "#2dd4bf", "#fb923c",
+    )
+
+    /** Sin color en la petición: el primero de la paleta que no tenga nadie (igual que la PC). */
+    private fun colorLibre(): String {
+        val usados = people.map { "#%06x".format(it.color and 0xFFFFFF) }.toSet()
+        return PERSON_COLORS.firstOrNull { it !in usados } ?: PERSON_COLORS[usados.size % PERSON_COLORS.size]
+    }
+
     private fun createPerson(b: JSONObject) {
         val name = b.optString("name").trim().ifEmpty { throw RuleError("El nombre es obligatorio") }
         val primary = b.optBoolean("is_primary")
         if (primary) people.replaceAll { it.copy(isPrimary = false) }
+        val color = b.optString("color").trim().ifEmpty { colorLibre() }
         val p = Person(newId(), name, b.optString("nick").trim().take(24), b.optString("emoji").trim().take(8),
-            ShifterState.parseColor(b.optString("color", "#4da3ff"), 0xFF4DA3FF), primary, false, 0, profileFrom(b, emptyMap()))
+            ShifterState.parseColor(color, 0xFF4DA3FF), primary, false, 0, profileFrom(b, emptyMap()))
         people += p
         val aid = firstShift("asueto")?.id
         if (aid != null) asg.filter { groupOf(it) == "asueto" }.map { it.date }.distinct().forEach { insert(p.id, it, aid) }
@@ -305,7 +317,8 @@ class Engine(state: ShifterState) {
         if (primary) people.replaceAll { it.copy(isPrimary = false) }
         people[people.indexOfFirst { it.id == id }] = old.copy(
             name = name, nick = b.optString("nick").trim().take(24), emoji = b.optString("emoji").trim().take(8),
-            color = ShifterState.parseColor(b.optString("color", "#4da3ff"), 0xFF4DA3FF), isPrimary = primary,
+            color = b.optString("color").trim().let { if (it.isEmpty()) old.color else ShifterState.parseColor(it, old.color) },
+            isPrimary = primary,
             profile = profileFrom(b, old.profile),
         )
     }

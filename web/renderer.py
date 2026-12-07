@@ -272,13 +272,24 @@ def turno_match_score(st, pid, date, compare_ids):
 WEEK_TARGET = 40
 
 
+AWAY_DAY_GROUPS = ("permiso", "incapacidad", "notrabajado")
+
+
+def day_hours(st, pid, date):
+    """Minutos de esa persona ese día. Un permiso, una incapacidad o un «no trabajado» mandan en el
+    día: el turno que cubren no se trabaja, así que no suma horas."""
+    assigns = st.assigns_of(pid, date)
+    if any((st.shift_by_id.get(a["shift_id"]) or {}).get("shift_group") in AWAY_DAY_GROUPS for a in assigns):
+        return 0
+    return sum(dur_of(a, st.shift_by_id) for a in assigns)
+
+
 def week_hours(st, pid, date):
     d = datetime.strptime(date, "%Y-%m-%d")
     total = 0
     for i in range(7):
         day = (d - timedelta(days=d.weekday()) + timedelta(days=i)).strftime("%Y-%m-%d")
-        for a in st.assigns_of(pid, day):
-            total += dur_of(a, st.shift_by_id)
+        total += day_hours(st, pid, day)
     return total
 
 
@@ -360,7 +371,7 @@ def render_month(year, month, active_id, compare_ids=None, match_mode="libres", 
             day = r * 7 - off + col + 1
             if day < 1 or day > dim:
                 continue
-            hours += sum(dur_of(a, st.shift_by_id) for a in st.assigns_of(active_id, f"{year:04d}-{month:02d}-{day:02d}"))
+            hours += day_hours(st, active_id, f"{year:04d}-{month:02d}-{day:02d}")
         if show_weeks:
             draw.text((margin + weekw / 2 - 26, y0 + ch / 2 - 10), f"S{r + 1}", font=_font(12, bold=True), fill=muted, anchor="mm")
         if show_hours:
@@ -474,7 +485,7 @@ def render_week(year, month, anchor_date, active_id, compare_ids=None, match_mod
                 if show_tasks and a.get("task"):
                     draw.text((x0 + 8, top + hgt / 2 + 8), a["task"], font=_font(12), fill=c)
         draw.text((x0 + 10, y0 + 10), f"{d.day} {MONTHS[d.month - 1][:3]}", font=_font(12, bold=True), fill=fg)
-        hours = sum(dur_of(a, st.shift_by_id) for a in st.assigns_of(active_id, date))
+        hours = day_hours(st, active_id, date)
         draw.text((x0 + cw / 2, y0 + ch + 16), fmt_hours(hours), font=_font(13, bold=True), fill=fg, anchor="mm")
     return img
 

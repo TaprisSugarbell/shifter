@@ -75,10 +75,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -106,7 +106,7 @@ import dev.shifter.mobile.turnsUntil
 import dev.shifter.mobile.meetTarget
 import dev.shifter.mobile.payTarget
 import dev.shifter.mobile.summary
-import dev.shifter.mobile.hoursOf
+import dev.shifter.mobile.dayHours
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -401,6 +401,11 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    // hueco bajo el calendario = lo que mide de verdad la barra de edición (el panel de un cambio en
+    // «Modo pasado» y «Solo yo» es mucho más alto, y antes tapaba la última fila del mes)
+    val densidad = androidx.compose.ui.platform.LocalDensity.current
+    var barraAlto by remember { androidx.compose.runtime.mutableStateOf(220.dp) }
+
     Box(Modifier.fillMaxSize()) {
         RefreshBox(vm) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -458,7 +463,7 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                     Spacer(Modifier.height(12.dp))
                     SummaryCard(data, person, ui.month)
                 }
-                Spacer(Modifier.height(if (ui.editing) 220.dp else 88.dp))
+                Spacer(Modifier.height(if (ui.editing) barraAlto + 16.dp else 88.dp))
             }
         }
 
@@ -477,7 +482,9 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                 enter = slideInVertically { it },
                 exit = slideOutVertically { it },
             ) {
-                QuickBar(ui, data, vm)
+                Box(
+                    Modifier.onSizeChanged { barraAlto = with(densidad) { it.height.toDp() } },
+                ) { QuickBar(ui, data, vm) }
             }
         }
     }
@@ -812,7 +819,7 @@ fun MonthGrid(ui: UiState, data: ShifterState, personId: Int, onSwipe: (Int) -> 
             ) {
                 if (weekCol) {
                     // como la columna S1/S2 de la web: semana del mes y horas de la persona en esa semana (solo días del mes)
-                    val hours = week.filter { YearMonth.from(it) == month }.sumOf { d -> data.of(personId, d.toString()).sumOf { data.hoursOf(it) } }
+                    val hours = week.filter { YearMonth.from(it) == month }.sumOf { d -> data.dayHours(personId, d.toString()) }
                     Column(Modifier.width(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (showWeekNo) Text("S${wi + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (showWeekHours) Text(
@@ -862,7 +869,7 @@ private val MtColor = Color(0xFF7E57C2)
 /** Mañana + Noche el mismo día son 24 horas seguidas: un solo bloque, con su propio color. */
 private val H24Color = Color(0xFFBE185D)
 
-private data class CellBlock(val abbr: String, val task: String, val color: Color, val struck: Boolean = false)
+private data class CellBlock(val abbr: String, val task: String, val color: Color)
 
 /**
  * Un día de Mañana y Tarde se pinta como un bloque M/T y uno de Mañana y Noche como un bloque 24
@@ -914,10 +921,11 @@ private fun DayCell(
     val shape = RoundedCornerShape(10.dp)
     val sorted = list.sortedWith(ShifterState.cellOrder(data))
     val pairs = sorted.mapNotNull { a -> data.shift(a.shiftId)?.let { a to it } }
-    // un permiso o una incapacidad mandan ese día: ocupan la celda y el turno que cubren va tachado debajo
+    // un permiso o una incapacidad mandan ese día: ocupan la celda y debajo queda el turno que cubren
+    // (sin tachar: ese turno no se trabaja, y sus horas tampoco cuentan en el resumen)
     val cover = pairs.firstOrNull { it.second.group == "permiso" || it.second.group == "incapacidad" }
     val covered = if (cover == null) emptyList() else pairs.filter { it !== cover }
-        .map { (a, s) -> CellBlock(s.abbr, a.task, s.color.toColor(), struck = !s.isOff) }
+        .map { (a, s) -> CellBlock(s.abbr, a.task, s.color.toColor()) }
     val main = if (cover != null) listOf(CellBlock(cover.second.abbr, cover.first.task, cover.second.color.toColor()))
     else mergeMT(pairs.take(2))
     // debajo: lo que cubre el permiso y el turno de antes de un cambio aplicado
@@ -992,7 +1000,6 @@ private fun DayCell(
                         Text(
                             b.abbr + (if (b.task.isNotEmpty()) " ${b.task}" else ""),
                             color = contrastOn(b.color), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1,
-                            textDecoration = if (b.struck) TextDecoration.LineThrough else null,
                         )
                     }
                 }

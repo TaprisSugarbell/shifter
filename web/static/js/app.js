@@ -7,6 +7,11 @@ const WEEK_SHORT = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const WORK_GROUPS = ["mañana", "tarde", "noche"];
 // separación máxima entre los días de un mismo cambio (igual que SWAP_SPAN_DAYS del servidor)
 const SWAP_SPAN_DAYS = 15;
+// paleta para alguien nuevo (la misma que la app): se le da uno que no tenga nadie
+const PERSON_PALETTE = [
+  "#4da3ff", "#f472b6", "#34d399", "#fbbf24", "#a78bfa", "#f87171", "#2dd4bf", "#fb923c",
+  "#a0649c", "#7b6cf0", "#e8753a", "#f6a92b", "#10b981", "#64748b", "#94a3b8", "#1e3a8a",
+];
 const PERSON_COLORS = ["#4da3ff", "#f472b6", "#34d399", "#fbbf24", "#a78bfa", "#f87171", "#2dd4bf", "#fb923c", "#eab308", "#22d3ee"];
 const TASKS = [
   { code: "A", group: "mañana" }, { code: "B", group: "mañana" }, { code: "E", group: "mañana" },
@@ -189,6 +194,13 @@ function intervalOf(a) {
   return [sm, em];
 }
 function durOf(a) { const iv = intervalOf(a); return iv ? iv[1] - iv[0] : 0; }
+// Horas de un día: un permiso, una incapacidad o un «no trabajado» mandan en el día y el turno que
+// cubren no se trabaja, así que ese día no suma horas.
+function dayMinutes(assigns) {
+  const list = assigns || [];
+  if (list.some(isPermisoAssignment) || list.some(isIncapAssignment) || list.some(isNtAssignment)) return 0;
+  return list.reduce((t, a) => t + durOf(a), 0);
+}
 function hoursText(a) {
   const s = shiftById(a.shift_id);
   const st = a.custom_start || (s ? s.start_time : null);
@@ -910,7 +922,7 @@ function weekHoursForActive(rowIndex, offset) {
     const dayNum = rowIndex * 7 - offset + col + 1;
     if (dayNum < 1 || dayNum > daysInMonth()) continue;
     const date = fmtDate(state.view.year, state.view.month, dayNum);
-    for (const a of map.get(date) || []) total += durOf(a);
+    total += dayMinutes(map.get(date));
   }
   return total;
 }
@@ -2351,9 +2363,21 @@ function randomColor() {
   return hslToHex(h, s, l);
 }
 
+/** Color para alguien nuevo: uno de la paleta que no tenga nadie, al azar; si están todos, otro al azar. */
+function freePersonColor() {
+  const usados = new Set((state.people || []).map((p) => String(p.color || "").toLowerCase()));
+  const libres = PERSON_PALETTE.filter((c) => !usados.has(c.toLowerCase()));
+  if (libres.length) return libres[Math.floor(Math.random() * libres.length)];
+  for (let i = 0; i < 20; i++) {
+    const c = randomColor();
+    if (!usados.has(c.toLowerCase())) return c;
+  }
+  return randomColor();
+}
+
 window.setRandomPersonColor = () => {
   const el = $("#fColor");
-  if (el) el.value = randomColor();
+  if (el) el.value = freePersonColor();
 };
 
 window.setDefaultPersonColor = () => {
@@ -2472,7 +2496,7 @@ async function reorderPin(fromId, toId) {
 }
 
 function addPersonModal() {
-  const c = randomColor();
+  const c = freePersonColor();
   openModal("Añadir persona", `
     <div class="form">
       <div class="row">
@@ -4891,7 +4915,7 @@ function buildCalendarCanvas(opts = {}) {
       const hd = r * 7 - off + col + 1;
       if (!opts.allowOut && (hd < 1 || hd > dim)) continue;
       const hdate = dateOf(hd);
-      for (const a of activeAssign.get(hdate) || []) hours += durOf(a);
+      hours += dayMinutes(activeAssign.get(hdate));
     }
     ctx.fillStyle = muted;
     ctx.font = "11px Segoe UI, sans-serif";

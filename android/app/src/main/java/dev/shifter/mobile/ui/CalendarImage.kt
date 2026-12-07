@@ -8,7 +8,7 @@ import android.graphics.Typeface
 import dev.shifter.mobile.CompareMode
 import dev.shifter.mobile.ShifterState
 import dev.shifter.mobile.appliedBefore
-import dev.shifter.mobile.hoursOf
+import dev.shifter.mobile.dayHours
 import dev.shifter.mobile.matchScore
 import dev.shifter.mobile.meetingDay
 import dev.shifter.mobile.payDay
@@ -117,7 +117,7 @@ fun buildCalendarBitmap(
         var minutes = 0.0
         for (k in 0 until 7) {
             val d = r * 7 - off + k + 1
-            if (d in 1..dim) minutes += data.of(personId, month.atDay(d).toString()).sumOf { data.hoursOf(it) } * 60
+            if (d in 1..dim) minutes += data.dayHours(personId, month.atDay(d).toString()) * 60
         }
         val lines = buildList {
             if (showWeeks) add("S${r + 1}")
