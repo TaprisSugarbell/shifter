@@ -4,6 +4,11 @@ package dev.shifter.mobile
 data class Release(val version: String, val notes: List<String>)
 
 val CHANGELOG = listOf(
+    Release("1.26", listOf(
+        "Las dos asignaciones de un día que se pinta de un solo bloque (M/T o 24) se juntan con un espacio: «CD PR», como se escriben a mano, en vez de «CD/PR». La web también junta ya Mañana y Noche en un bloque «24», como la app.",
+        "Un permiso o una incapacidad mandan en el día también en las tablas: el turno y las asignaciones que tapan dejan de contar en «Turnos de» y «Asignaciones de» (el permiso y la incapacidad sí se cuentan, para saber cuántos días fueron).",
+        "El día que deja de ser Descanso porque la Noche se fue en un cambio ahora lo dice: arriba el Libre de ahora, debajo el Descanso de antes y el ⇄ azul (el 27 de octubre, por la Noche del 26 que se cambió con Torres). La web ya lo hacía.",
+    )),
     Release("1.25", listOf(
         "El tope de turnos seguidos ahora deja hacer los 6 (antes se quedaba en 5 aunque dijera 6): el 17 de Brenda por el 9 de Liz ya se puede, y vuelve a salir al buscar cambios.",
         "Al elegir a mano los turnos de la otra persona ya no salen sus días de permiso, incapacidad, vacación ni los no trabajados; tampoco los tuyos, que avisan de por qué no se pueden cambiar.",

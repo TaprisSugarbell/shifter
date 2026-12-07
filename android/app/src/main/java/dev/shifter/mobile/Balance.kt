@@ -9,6 +9,7 @@ import java.time.LocalDate
 fun ShifterState.appliedBefore(personId: Int): Map<String, List<SwapItem>> {
     val out = HashMap<String, MutableList<SwapItem>>()
     val libre = shifts.filter { it.group == "libre" }.minByOrNull { it.id }
+    val descanso = shifts.filter { it.group == "descanso" }.minByOrNull { it.id }
     for (sw in swaps) {
         if (sw.status != "aprobado") continue
         if (!sw.hasReceiver) {
@@ -24,6 +25,25 @@ fun ShifterState.appliedBefore(personId: Int): Map<String, List<SwapItem>> {
         gave.forEach { out.getOrPut(it.date) { mutableListOf() } += it }
         // recibió un turno en un día que tenía libre
         if (libre != null) got.forEach { if (it.date !in out) out[it.date] = mutableListOf(SwapItem(it.date, libre.abbr, libre.color, libre.name)) }
+        // el Descanso que impone una Noche: al dar la Noche, el día siguiente dejó de ser Descanso
+        // (quedó Libre) y al recibirla pasó a serlo. Ese día también cambió, así que lleva su ⇄
+        // y debajo lo que tenía antes, igual que en la web.
+        val groupOfAbbr = { abbr: String -> shifts.firstOrNull { it.abbr == abbr }?.group.orEmpty() }
+        fun nextDay(d: String) = LocalDate.parse(d).plusDays(1).toString()
+        fun groupsOn(d: String) = of(personId, d).mapNotNull { shift(it.shiftId)?.group }
+        if (descanso != null) gave.filter { groupOfAbbr(it.abbr) == "noche" }.forEach {
+            val nxt = nextDay(it.date)
+            val now = groupsOn(nxt)
+            if (nxt !in out && "descanso" !in now && now.none { g -> g in SWAPPABLE }) {
+                out[nxt] = mutableListOf(SwapItem(nxt, descanso.abbr, descanso.color, descanso.name))
+            }
+        }
+        if (libre != null) got.filter { groupOfAbbr(it.abbr) == "noche" }.forEach {
+            val nxt = nextDay(it.date)
+            if (nxt !in out && "descanso" in groupsOn(nxt)) {
+                out[nxt] = mutableListOf(SwapItem(nxt, libre.abbr, libre.color, libre.name))
+            }
+        }
     }
     // solo si cambió algo: si lo de antes es lo mismo que hay ahora, no se dibuja
     return out.filter { (date, before) ->

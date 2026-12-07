@@ -884,7 +884,8 @@ private fun mergeMT(list: List<Pair<Assignment, Shift>>): List<CellBlock> {
     if (i < 0 || other < 0) return list.map { (a, s) -> CellBlock(s.abbr, a.task, s.color.toColor()) }
     val label = if (j >= 0) "M/T" else "24"
     val color = if (j >= 0) MtColor else H24Color
-    val task = listOf(list[i].first.task, list[other].first.task).filter { it.isNotBlank() }.joinToString("/")
+    // las asignaciones de los dos turnos se juntan con un espacio, como se escriben a mano («CD PR»)
+    val task = listOf(list[i].first.task, list[other].first.task).filter { it.isNotBlank() }.joinToString(" ")
     return list.filterIndexed { k, _ -> k != other }
         .map { (a, s) -> if (s.group == "mañana") CellBlock(label, task, color) else CellBlock(s.abbr, a.task, s.color.toColor()) }
 }
@@ -1153,9 +1154,9 @@ private fun DaySheet(date: LocalDate, data: ShifterState, person: Person, ui: Ui
 private val REQUIRED_TASKS = listOf("noche" to listOf("I", "J", "K"), "mañana" to listOf("A", "B", "E", "F", "G", "H"))
 private val HIDDEN_GROUPS = setOf("libre", "asueto", "vacacion", "notrabajado", "permiso")
 
-/** Códigos de una asignación: "F/G" o "FG" cuentan como F y G. */
+/** Códigos de una asignación: «CD PR», «CD/PR» o «CD, PR» son dos, y "F/G" o "FG" cuentan como F y G. */
 private fun taskCodes(a: Assignment): List<String> =
-    a.task.split("/").map { it.trim().uppercase() }.filter { it.isNotEmpty() }.flatMap { if (it == "FG") listOf("F", "G") else listOf(it) }
+    dev.shifter.mobile.taskParts(a.task).flatMap { if (it == "FG") listOf("F", "G") else listOf(it) }
 
 /** «Noche I J K ✓ · Día falta F G»: qué asignaciones faltan por cubrir ese día. */
 @Composable

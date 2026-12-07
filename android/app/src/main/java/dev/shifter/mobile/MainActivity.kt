@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // si la app se cierra sola, el error queda anotado para poder verlo en Más
+        dev.shifter.mobile.Crash.install(this) { "Cambios sin enviar: ${vm.ui.value.pending}" }
         enableEdgeToEdge()
         // Sincroniza solo con la app visible (sin trabajo en segundo plano) y una última vez al salir.
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { vm.syncLoop() } }

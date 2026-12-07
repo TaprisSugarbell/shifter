@@ -123,6 +123,10 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
         if (section == "features") SettingsScreen(ui, vm, part = "features")
         Group("🔄", "Conexión con la PC", if (ui.standalone) "Sin PC: los datos viven en este móvil" else ui.serverUrl.removePrefix("http://"), section == "sync") { toggle("sync") }
         if (section == "sync") SettingsScreen(ui, vm, part = "sync")
+        if (ui.crashReport != null) {
+            Group("🩺", "La app se cerró sola", "Informe del último cierre inesperado: míralo o mándalo", section == "crash") { toggle("crash") }
+            if (section == "crash") CrashSection(ui.crashReport, vm)
+        }
 
         if (data != null) {
             Caption("Datos")
@@ -168,6 +172,41 @@ private fun ChangelogDialog(onClose: () -> Unit) {
             }
         },
     )
+}
+
+/** El informe del último cierre inesperado: se lee, se manda y se borra. */
+@Composable
+private fun CrashSection(report: String, vm: MainViewModel) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text(
+            "Esto es lo que falló la última vez que la app se cerró sola. Mándalo y se puede arreglar.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 260.dp),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp)) {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(report, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val envio = Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, "Shifter: la app se cerró sola")
+                        .putExtra(Intent.EXTRA_TEXT, report)
+                    ctx.startActivity(Intent.createChooser(envio, "Mandar el informe"))
+                },
+                modifier = Modifier.weight(1f),
+            ) { Text("Mandar") }
+            OutlinedButton(onClick = vm::clearCrash, modifier = Modifier.weight(1f)) { Text("Borrar") }
+        }
+    }
 }
 
 @Composable

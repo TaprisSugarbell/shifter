@@ -65,6 +65,8 @@ data class UiState(
     val personId: Int = -1,
     val pending: Int = 0,
     val message: String? = null,
+    /** Informe del último cierre inesperado (Más → «La app se cerró sola»), si hubo. */
+    val crashReport: String? = null,
     val theme: String = "system",
     val statsV2: Boolean = false,
     val patternsBeta: Boolean = false,
@@ -150,6 +152,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             base = b
             outbox.clear(); outbox += ops
             rebuild()
+            val fallo = withContext(Dispatchers.IO) { Crash.read(getApplication()) }
+            if (fallo != null) {
+                _ui.update { it.copy(crashReport = fallo) }
+                toast("La app se cerró sola la última vez. El informe está en Más → «La app se cerró sola»")
+            }
             _ui.update { it.copy(syncedAt = store.lastSync.takeIf { t -> t > 0 }, conn = if (b == null) Conn.Syncing else Conn.Offline, ready = true) }
             dailySnapshot()
             sync()
@@ -430,11 +437,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast("Sincronización con la PC desactivada")
     }
 
-    /** Estado visible = base de la PC + cambios locales pendientes, aplicados en orden. */
-    private fun rebuild() {
-        var st = base
-        if (st != null) for (op in outbox) {
-            st = runCatching { Engine.run(st!!, op.method, op.path, op.body).first }.getOrElse { st }
+    /**
+     * Estado visible = base de la PC + cambios locales pendientes, aplicados en orden.
+     *
+     * Rehacer la cola cuesta (cada cambio vuelve a pasar por las reglas con el plan entero), así que
+     * se hace fuera del hilo de la pantalla: con muchos cambios sin enviar la app se quedaba colgada
+     * al arrancar o al llegar una base nueva, y Android la cerraba por no responder.
+     */
+    private suspend fun rebuild() {
+        val desde = base
+        val cola = outbox.toList()
+        val st = if (desde == null || cola.isEmpty()) desde else withContext(Dispatchers.Default) {
+            var cur: ShifterState = desde
+            for (op in cola) cur = runCatching { Engine.run(cur, op.method, op.path, op.body).first }.getOrElse { cur }
+            cur
         }
         _ui.update { it.copy(data = st, stats = st, pending = outbox.size) }
         WeekWidget.refreshAll(getApplication())
@@ -696,18 +712,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Los bloques que ofrece «Pintar con patrones». Se sacan del historial que hay cargado, pero
-     * el móvil solo trae el mes y los de al lado: en un mes vacío no habría ninguno, así que se
-     * guardan los últimos que sí salieron de esa persona y se usan esos.
+     * Los bloques que ofrece «Pintar con patrones»: los que más repite el equipo entero, no solo la
+     * persona que se está pintando, y siempre empezando por un turno de día o de noche. Se sacan
+     * del historial que hay cargado, pero el móvil solo trae el mes y los de al lado: en un mes
+     * vacío no habría ninguno, así que se guardan los últimos que sí salieron y se usan esos.
      */
-    fun patternsFor(personId: Int): List<Patterns.Pattern> {
-        val data = _ui.value.data ?: return Patterns.decode(store.patternsOf(personId)).ifEmpty { Patterns.base() }
-        val found = Patterns.suggest(data, personId)
+    fun patterns(): List<Patterns.Pattern> {
+        val data = _ui.value.data ?: return Patterns.decode(store.patternsAll).ifEmpty { Patterns.base() }
+        val found = Patterns.suggest(data)
         if (found.isNotEmpty()) {
-            store.savePatterns(personId, Patterns.encode(found))
+            store.patternsAll = Patterns.encode(found)
             return found
         }
-        return Patterns.decode(store.patternsOf(personId)).ifEmpty { Patterns.base() }
+        return Patterns.decode(store.patternsAll).ifEmpty { Patterns.base() }
+    }
+
+    /** Borra el informe del cierre inesperado (ya se miró). */
+    fun clearCrash() {
+        Crash.clear(getApplication())
+        _ui.update { it.copy(crashReport = null) }
     }
 
     fun setShareAppLook(on: Boolean) {

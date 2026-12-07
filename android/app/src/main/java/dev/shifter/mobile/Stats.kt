@@ -80,14 +80,25 @@ private fun countEach(list: List<Assignment>, month: YearMonth, keys: (Assignmen
     return acc.mapValues { (_, c) -> Counts(c[0], c[1], c[2]) }
 }
 
+/**
+ * Lo de una persona que cuenta en las tablas: un permiso, una incapacidad o un «no trabajado» mandan
+ * en el día, así que el turno y las asignaciones que tapan no se cuentan (el permiso sí, para poder
+ * ver cuántos días fueron). Igual que en la web.
+ */
+private fun ShifterState.countable(personId: Int): List<Assignment> {
+    val mine = assignments.filter { it.personId == personId }
+    val away = mine.filter { shift(it.shiftId)?.group in AWAY_DAY_GROUPS }.map { it.date }.toSet()
+    return mine.filter { it.date !in away || shift(it.shiftId)?.group in AWAY_DAY_GROUPS }
+}
+
 /** Turnos de una persona, por nombre de turno, en el orden de la barra. */
 fun ShifterState.shiftCounts(personId: Int, month: YearMonth): List<Pair<Shift, Counts>> {
-    val counts = countBy(assignments.filter { it.personId == personId }, month) { shift(it.shiftId)?.id?.toString() }
+    val counts = countBy(countable(personId), month) { shift(it.shiftId)?.id?.toString() }
     return pickerShifts.mapNotNull { s -> counts[s.id.toString()]?.let { s to it } }
 }
 
 fun ShifterState.taskCounts(personId: Int, month: YearMonth): List<Pair<String, Counts>> =
-    countEach(assignments.filter { it.personId == personId }, month) { taskParts(it.task) }
+    countEach(countable(personId), month) { taskParts(it.task) }
         .toList().sortedByDescending { it.second.total }
 
 data class TeamRow(val person: Person, val summary: MonthSummary)

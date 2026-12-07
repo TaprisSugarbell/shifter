@@ -184,9 +184,8 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                         }
                     }
                     3 -> {
-                        val patterns = remember(data, person?.id) {
-                            person?.id?.let(vm::patternsFor).orEmpty()
-                        }
+                        // los mismos para todos: los bloques que más repite el equipo
+                        val patterns = remember(data) { vm.patterns() }
                         patterns.forEach { pat ->
                             val color = data.shifts.firstOrNull { it.abbr.uppercase() == pat.codes.first() }?.color?.toColor()
                             ToolChip(pat.label, color, ui.tool == Tool.PatternTool(pat.codes)) { vm.pickTool(Tool.PatternTool(pat.codes)) }

@@ -205,7 +205,7 @@ private fun mtMerge(blocks: List<Triple<String, Int, String>>, data: ShifterStat
     if (i < 0 || other < 0) return blocks
     val label = if (j >= 0) "M/T" else "24"
     val color = if (j >= 0) 0xFF7E57C2.toInt() else 0xFFBE185D.toInt()
-    val task = listOf(blocks[i].third, blocks[other].third).filter { it.isNotBlank() }.joinToString("/")
+    val task = listOf(blocks[i].third, blocks[other].third).filter { it.isNotBlank() }.joinToString(" ")
     return blocks.filterIndexed { k, _ -> k != other }
         .map { if (groupOf(it.first) == "mañana") Triple(label, color, task) else it }
 }

@@ -1244,6 +1244,9 @@ function isMarkerAssignment(a) {
 // Un día con Mañana y Tarde se dibuja como un solo bloque morado «M/T» (los dos turnos siguen guardados aparte)
 const MT_SHIFT = { abbr: "M/T", color: "#7E57C2", name: "Mañana y Tarde" };
 
+// Mañana + Noche el mismo día son 24 horas seguidas (la Noche entra a las 15:00): un solo bloque, como en la app
+const H24_SHIFT = { abbr: "24", color: "#BE185D", name: "Mañana y Noche (24 h)" };
+
 function shiftOfBlock(a) {
   return a._shift || shiftById(a.shift_id);
 }
@@ -1252,10 +1255,13 @@ function mergeMT(list) {
   const idx = (g) => list.findIndex((a) => (shiftById(a.shift_id)?.shift_group || "") === g);
   const i = idx("mañana");
   const j = idx("tarde");
-  if (i < 0 || j < 0) return list;
-  const tasks = [list[i].task, list[j].task].filter((t) => (t || "").trim());
-  const merged = { ...list[i], _shift: MT_SHIFT, task: tasks.join("/") };
-  return list.map((a, k) => (k === i ? merged : a)).filter((a, k) => k !== j);
+  const n = idx("noche");
+  const other = j >= 0 ? j : n;
+  if (i < 0 || other < 0) return list;
+  // las asignaciones de los dos turnos se juntan con un espacio, como se escriben a mano («CD PR»)
+  const tasks = [list[i].task, list[other].task].filter((t) => (t || "").trim());
+  const merged = { ...list[i], _shift: j >= 0 ? MT_SHIFT : H24_SHIFT, task: tasks.join(" ") };
+  return list.map((a, k) => (k === i ? merged : a)).filter((a, k) => k !== other);
 }
 
 function cellContent(date, assigns, isPay, franjaFrom) {

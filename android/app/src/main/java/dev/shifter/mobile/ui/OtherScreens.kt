@@ -670,7 +670,7 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, 
             )
             FeatureSwitch(
                 "Pintar con patrones (beta)",
-                "En la barra de edición añade la pestaña «Patrones»: bloques que ya repites (N·D·L, M·M·L…) sacados de tu propio historial. Eliges uno y tocas el día en que empieza. Solo en este móvil.",
+                "En la barra de edición añade la pestaña «Patrones»: los bloques de turnos que más repite el equipo (N·D·L, M·M·L…), de día y de noche. Eliges uno y tocas el día en que empieza. Solo en este móvil.",
                 ui.patternsBeta, true, vm::setPatternsBeta,
             )
             FeatureSwitch(

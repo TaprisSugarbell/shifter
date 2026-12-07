@@ -48,6 +48,29 @@ class BalanceTest {
         assertEquals(listOf("M"), before["2026-12-03"]?.map { it.abbr })
     }
 
+    @Test fun descansoDeLaNocheDadaSeVeComoCambio() {
+        // Javier dio su Noche del 26 y recibió la del 25: el 27 dejó de ser Descanso (quedó Libre),
+        // así que ese día lleva su ⇄ y debajo el Descanso que tenía antes (como en la web)
+        val s = ShifterState.parse("""
+        {"settings": {}, "people": [{"id": 1, "name": "Javier"}, {"id": 11, "name": "Torres"}],
+         "shifts": [
+           {"id": 3, "name": "Noche", "abbr": "N", "color": "#efab6b", "start_time": "15:00", "end_time": "07:00", "is_off": 0, "shift_group": "noche"},
+           {"id": 4, "name": "Libre", "abbr": "L", "color": "#67ad85", "is_off": 1, "shift_group": "libre"},
+           {"id": 5, "name": "Descanso", "abbr": "D", "color": "#184677", "is_off": 1, "shift_group": "descanso"}],
+         "assignments": [
+           {"id": 1, "person_id": 1, "date": "2026-10-25", "shift_id": 3},
+           {"id": 2, "person_id": 1, "date": "2026-10-26", "shift_id": 5},
+           {"id": 3, "person_id": 1, "date": "2026-10-27", "shift_id": 4}],
+         "swaps": [{"id": 28, "person_a": 1, "person_b": 11, "status": "aprobado",
+           "details": {"a": [{"date": "2026-10-26", "abbr": "N", "color": "#efab6b"}],
+                       "b": [{"date": "2026-10-25", "abbr": "N", "color": "#efab6b"}]},
+           "targets": [], "prev": []}]}
+        """.trimIndent())
+        val before = s.appliedBefore(1)
+        assertEquals(listOf("N"), before["2026-10-26"]?.map { it.abbr })
+        assertEquals(listOf("D"), before["2026-10-27"]?.map { it.abbr })
+    }
+
     @Test fun balanceKeepsOnlyOpenEntries() {
         val s = ShifterState.parse(json)
         val nov = s.balanceUpTo(2, "2026-12-01")
