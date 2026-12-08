@@ -129,6 +129,9 @@ private fun periodLabel(month: YearMonth, period: Int) = when (period) {
 
 private val WORK = setOf("mañana", "tarde", "noche")
 
+// Turnos que no son trabajo de verdad: lo que lleven escrito no cuenta como asignación.
+private val MARKER = dev.shifter.mobile.MARKER_GROUPS
+
 // Días que no cuentan para la equidad: nadie elige estar de vacaciones ese mes, sin contrato,
 // con un imprevisto o enfermo. Se compara a cada quien solo por los días en que estuvo disponible.
 private val AWAY = setOf("vacacion", "notrabajado", "permiso", "incapacidad")
@@ -184,8 +187,11 @@ private class V2Metrics(val data: ShifterState, val start: LocalDate, val end: L
 
     /** Asignación → (tuyas, media del equipo). */
     fun tasks(pid: Int): List<Triple<String, Double, Double>> {
+        // solo cuentan las de un turno de trabajo: en el asueto la «asignación» es si es nacional
+        // o institucional (cosa del backend) y en un permiso o una incapacidad ese día no se trabaja
+        val real = inRange.filter { a -> data.shift(a.shiftId)?.let { !it.isOff && it.group !in MARKER } == true }
         // un día con dos asignaciones («CD/PR») suma en cada una, no crea una fila propia
-        val byTask = inRange.flatMap { a -> taskParts(a.task).map { it to a } }.groupBy({ it.first }, { it.second })
+        val byTask = real.flatMap { a -> taskParts(a.task).map { it to a } }.groupBy({ it.first }, { it.second })
         val n = active.size.coerceAtLeast(1)
         return byTask.map { (t, l) -> Triple(t, l.count { it.personId == pid }.toDouble(), l.size.toDouble() / n) }
             .sortedByDescending { it.second + it.third }.take(10)

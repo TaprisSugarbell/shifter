@@ -1,6 +1,8 @@
 package dev.shifter.mobile
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
 import java.time.YearMonth
@@ -74,6 +76,20 @@ class TaskSplitTest {
         assertEquals(3, con.taskCounts(1, YearMonth.of(2026, 12)).toMap()["CD"]!!.month)
         val idx = StatsIndex(con, YearMonth.of(2026, 12), LocalDate.of(2026, 10, 1) to LocalDate.of(2027, 1, 1))
         assertEquals(3, idx.taskCount(1, "C", Period.Month))
+    }
+
+    @Test fun `el tipo de asueto no se ve ni cuenta`() {
+        // el asueto guarda en su asignación NAC o INST: eso es cosa del backend
+        val con = data.copy(
+            shifts = shifts + Shift(5, "Asueto", "A", 0xFF888888, null, null, true, "asueto", 5),
+            assignments = data.assignments + Assignment(96, 1, "2026-12-12", 5, "NAC", null, null, false),
+        )
+        assertEquals("", shownTask("asueto", "NAC"))
+        assertEquals("CD/PR", shownTask("mañana", "CD PR"))
+        assertNull(con.taskCounts(1, YearMonth.of(2026, 12)).toMap()["NAC"])
+        val idx = StatsIndex(con, YearMonth.of(2026, 12), LocalDate.of(2026, 10, 1) to LocalDate.of(2027, 1, 1))
+        assertEquals(0, idx.taskCount(1, "NAC", Period.Month))
+        assertFalse("NAC" in idx.taskKeys)
     }
 
     @Test fun `las tablas de la web tambien`() {

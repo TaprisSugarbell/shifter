@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -473,7 +474,7 @@ private fun OptionsSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
         mutableStateMapOf<String, String>().apply {
             listOf("first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "show_adjacent_days", "pay_day", "meeting_day",
                 "weekly_hours_target", "mt_ask", "swap_overlay_letters", "swap_highlight_cells", "export_tasks", "weekend_border_color", "weekend_letter_color",
-                "utc_clock", "utc_offset",
+                "utc_clock", "utc_offset", "asuetos_nacionales",
             ).forEach { put(it, data.settings[it].orEmpty()) }
             if (this["utc_offset"].isNullOrEmpty()) put("utc_offset", "5")
         }
@@ -504,6 +505,7 @@ private fun OptionsSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
         }
         OutlinedTextField(values["weekly_hours_target"].orEmpty(), { values["weekly_hours_target"] = it.filter(Char::isDigit).take(3) }, label = { Text("Objetivo de horas semanales") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        NationalDays(values)
         SectionTitle("Cambios de turno")
         OptionSwitch(values, "mt_ask", "Preguntar siempre al interpretar un MT")
         OptionSwitch(values, "swap_overlay_letters", "Mostrar letra tentativa en cambios pendientes")
@@ -532,6 +534,51 @@ private fun OptionsSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
         Text("El token del bot de Telegram solo se edita desde la web.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** Días que son asueto todos los años: se guardan como «MM-DD» y se ponen solos en cada año. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NationalDays(values: MutableMap<String, String>) {
+    val dias = ShifterState.parseNationalDays(values["asuetos_nacionales"])
+    var dia by remember { mutableStateOf("") }
+    var mes by remember { mutableStateOf("") }
+    val guardar = { nuevos: List<String> ->
+        values["asuetos_nacionales"] = org.json.JSONArray(nuevos.distinct().sorted()).toString()
+    }
+    Text("Asuetos nacionales (se ponen solos todos los años)", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+    if (dias.isEmpty()) {
+        Text("Ninguno todavía.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+            dias.forEach { d ->
+                val mesN = d.take(2).toIntOrNull() ?: 1
+                AssistChip(
+                    onClick = { guardar(dias - d) },
+                    label = { Text("${d.drop(3).trimStart('0')} ${MESES_CORTOS.getOrElse(mesN - 1) { "" }}") },
+                    trailingIcon = { Text("×", fontWeight = FontWeight.Bold) },
+                )
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+        OutlinedTextField(dia, { dia = it.filter(Char::isDigit).take(2) }, label = { Text("Día") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+        OutlinedTextField(mes, { mes = it.filter(Char::isDigit).take(2) }, label = { Text("Mes") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+        TextButton(onClick = {
+            val d = dia.toIntOrNull() ?: 0
+            val m = mes.toIntOrNull() ?: 0
+            if (d in 1..31 && m in 1..12) {
+                guardar(dias + "%02d-%02d".format(m, d))
+                dia = ""; mes = ""
+            }
+        }) { Text("Añadir") }
+    }
+    Text("Se guarda el día y el mes: cada año que abras, esos días salen ya como asueto para todo el equipo. Quitar uno no borra los asuetos ya puestos.",
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private val MESES_CORTOS = listOf("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 
 @Composable
 private fun OptionSwitch(values: MutableMap<String, String>, key: String, label: String) {

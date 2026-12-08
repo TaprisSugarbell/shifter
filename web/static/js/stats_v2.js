@@ -51,8 +51,12 @@
         const wd = (parse(d).getDay() + 6) % 7;
         o.wd[wd]++;
         if (wd >= 5) o.weekend++;
-        // un día con dos asignaciones («CD/PR») suma en cada una, no crea una fila propia
-        for (const a of l) for (const t of new Set(taskParts(a.task))) o.tasks[t] = (o.tasks[t] || 0) + 1;
+        // un día con dos asignaciones («CD/PR») suma en cada una, no crea una fila propia;
+        // solo las de un turno de trabajo (en el asueto «task» dice si es nacional o institucional)
+        for (const a of l) {
+          if (!isTaskable(a)) continue;
+          for (const t of new Set(taskParts(a.task))) o.tasks[t] = (o.tasks[t] || 0) + 1;
+        }
       }
       let run = 0, total = 0;
       for (let d = new Date(start); d < end; d = addDays(d, 1)) {

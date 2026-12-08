@@ -129,11 +129,10 @@ data class ShifterState(
     val pickerShifts: List<Shift>
         get() = shifts.sortedWith(compareBy({ GROUP_ORDER[it.group] ?: 9 }, { it.sortOrder }))
 
-    /** ¿Falta poner algún asueto nacional en ese mes? (el nacional vale para todos los años) */
-    fun needsNationalAsuetos(ym: YearMonth): Boolean = parseNationalDays(settings["asuetos_nacionales"]).any { day ->
-        day.substring(0, 2).toIntOrNull() == ym.monthValue &&
-            runCatching { LocalDate.parse("%04d-%s".format(ym.year, day)) }.getOrNull()?.toString()
-                ?.let { ds -> on(ds).none { shift(it.shiftId)?.group == "asueto" } } == true
+    /** ¿Falta poner algún asueto nacional en ese año? (el nacional vale para todos los años) */
+    fun needsNationalAsuetos(year: Int): Boolean = parseNationalDays(settings["asuetos_nacionales"]).any { day ->
+        runCatching { LocalDate.parse("%04d-%s".format(year, day)) }.getOrNull()?.toString()
+            ?.let { ds -> on(ds).none { shift(it.shiftId)?.group == "asueto" } } == true
     }
 
     fun setting(key: String, default: String = "") = settings[key]?.takeIf { it.isNotEmpty() } ?: default

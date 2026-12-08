@@ -44,6 +44,34 @@ class TaskOnSwapDayTest {
         assertEquals("K", after.of(1, "2026-12-10").first().task)
     }
 
+    /**
+     * Cambio aplicado con otra persona: el turno que se dio ya es de la otra, así que el día de
+     * quien lo dio solo se reconoce por la fecha (antes la letra le pintaba una Mañana entera).
+     */
+    @Test fun `en un cambio con otra persona tampoco devuelve el turno`() {
+        val st = ShifterState.parse(
+            """
+            {"settings": {"first_day": "monday"},
+             "people": [{"id": 1, "name": "Brenda", "nick": "", "color": "#4da3ff", "is_primary": 1},
+                        {"id": 2, "name": "Reynaldo", "nick": "", "color": "#f472b6", "is_primary": 0}],
+             "shifts": [
+               {"id": 1, "name": "Mañana", "abbr": "M", "color": "#f6a92b", "start_time": "07:00", "end_time": "15:00", "is_off": 0, "shift_group": "mañana"},
+               {"id": 4, "name": "Libre", "abbr": "L", "color": "#9aa0a6", "start_time": null, "end_time": null, "is_off": 1, "shift_group": "libre"}],
+             "assignments": [
+               {"id": 200, "person_id": 2, "date": "2026-12-07", "shift_id": 1, "task": ""},
+               {"id": 201, "person_id": 1, "date": "2026-12-08", "shift_id": 1, "task": ""},
+               {"id": 202, "person_id": 1, "date": "2026-12-07", "shift_id": 4, "task": ""},
+               {"id": 203, "person_id": 2, "date": "2026-12-08", "shift_id": 4, "task": ""}],
+             "swaps": [{"id": 9, "person_a": 1, "person_b": 2, "status": "aprobado", "created_at": "2026-12-07 21:52:28",
+                        "ids_a": [200], "ids_b": [201], "targets": [], "prev": []}]}
+            """.trimIndent(),
+        )
+        val after = task(st, "2026-12-07", "B")
+        val rows = after.of(1, "2026-12-07")
+        assertEquals(listOf("L"), rows.mapNotNull { after.shift(it.shiftId)?.abbr })
+        assertEquals("B", rows.first().task)
+    }
+
     @Test fun `en un dia de cambio solo anota, no devuelve el turno`() {
         val after = task(state(cambio, "2026-12-04" to 4), "2026-12-04", "K")
         val rows = after.of(1, "2026-12-04")

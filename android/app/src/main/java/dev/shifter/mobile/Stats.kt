@@ -21,6 +21,12 @@ fun taskParts(task: String): List<String> =
 /** Como se escribe una asignación de varias letras en el calendario: «CD PR» → «CD/PR». */
 fun taskLabel(task: String): String = taskParts(task).joinToString("/")
 
+/**
+ * Lo que se escribe en el bloque de un turno. El asueto guarda en su asignación si es nacional o
+ * institucional: eso es solo del backend, nunca se muestra (en el calendario solo se ve la A).
+ */
+fun shownTask(group: String, task: String): String = if (group == "asueto") "" else taskLabel(task)
+
 fun ShifterState.hoursOf(a: Assignment): Double {
     val s = shift(a.shiftId) ?: return 0.0
     if (s.isOff || s.group in setOf("asueto", "incapacidad", "permiso")) return 0.0

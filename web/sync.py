@@ -74,7 +74,7 @@ ALLOWED = {
     "api.delete_assignment", "api.set_sequence", "api.set_task_sequence", "api.fill_month", "api.clear_month",
     "api.toggle_manual_change", "api.update_settings", "api.create_person", "api.update_person",
     "api.delete_person", "api.toggle_pin", "api.reorder_people", "api.create_shift", "api.update_shift",
-    "api.delete_shift",
+    "api.delete_shift", "api.ensure_asuetos",
     # cambios «Solo yo», borrar/deshacer/rechazar cambios y saldo de horas hechos sin conexión
     # y también cambios con otra persona y aprobarlos: la PC los vuelve a validar al recibirlos
     "api.create_swap", "api.delete_swap", "api.reject_swap", "api.approve_swap", "api.create_balance", "api.delete_balance",

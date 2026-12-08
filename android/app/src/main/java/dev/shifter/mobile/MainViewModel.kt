@@ -669,10 +669,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showMonth(ym: YearMonth) {
         _ui.update { it.copy(month = ym) } // la base local tiene todos los meses: cambiar de mes no pide nada
-        // sin PC los asuetos nacionales se ponen aquí (con PC los pone ella al pedirle el mes)
+        // los asuetos nacionales de ese año se ponen al abrirlo; con PC la op viaja también a ella
         val data = _ui.value.data
-        if (_ui.value.standalone && data != null && data.needsNationalAsuetos(ym)) {
-            local("/api/asuetos/ensure", JSONObject().put("year", ym.year).put("month", ym.monthValue))
+        if (data != null && data.needsNationalAsuetos(ym.year)) {
+            // el año entero, no solo este mes: así los nacionales están en todos los años
+            local("/api/asuetos/ensure", JSONObject().put("year", ym.year))
         }
     }
 

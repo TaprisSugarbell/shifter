@@ -136,7 +136,7 @@ fun buildCalendarBitmap(
             p.style = Paint.Style.FILL; p.color = bg2
             c.drawRect(x, y, x + cw, y + ch, p)
             // turno actual arriba; si hubo un cambio aplicado, el de antes abajo (como la web)
-            val now = mtMerge(assigns.take(3).map { a -> data.shift(a.shiftId)!!.let { s -> Triple(s.abbr, s.color.toInt(), dev.shifter.mobile.taskLabel(a.task)) } }, data)
+            val now = mtMerge(assigns.take(3).map { a -> data.shift(a.shiftId)!!.let { s -> Triple(s.abbr, s.color.toInt(), dev.shifter.mobile.shownTask(s.group, a.task)) } }, data)
             val old0 = mtMerge(before[key].orEmpty().map { Triple(it.abbr, it.color.toInt(), "") }, data)
                 .take((3 - now.size).coerceAtLeast(1))
             // en un día de un cambio la asignación va en el turno que se dio (el de abajo), no en el Libre

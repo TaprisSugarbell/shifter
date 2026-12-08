@@ -170,12 +170,15 @@ class Engine(state: ShifterState) {
         settings["asuetos_nacionales"] = JSONArray(days.sorted()).toString()
     }
 
-    /** Pone los asuetos nacionales que falten en ese mes (el nacional vale para todos los años). */
-    fun ensureNationalAsuetos(ym: YearMonth) {
+    /**
+     * Pone los asuetos nacionales que falten en ese año (o solo en ese mes, si se pide).
+     * El nacional vale para todos los años: al abrir un año cualquiera, los suyos ya están puestos.
+     */
+    fun ensureNationalAsuetos(year: Int, month: Int? = null) {
         val aid = firstShift("asueto")?.id ?: return
         for (day in nationalDays()) {
-            if (day.substring(0, 2).toIntOrNull() != ym.monthValue) continue
-            val target = "%04d-%s".format(ym.year, day)
+            if (month != null && day.substring(0, 2).toIntOrNull() != month) continue
+            val target = "%04d-%s".format(year, day)
             val date = runCatching { LocalDate.parse(target) }.getOrNull() ?: continue // 02-29 en año normal
             val ds = date.toString()
             if (asg.any { it.date == ds && groupOf(it) == "asueto" }) continue
@@ -205,7 +208,7 @@ class Engine(state: ShifterState) {
         val parts = path.trim('/').split("/") // api, recurso, …
         val id = parts.getOrNull(2)?.toIntOrNull()
         when {
-            path == "/api/asuetos/ensure" -> ensureNationalAsuetos(YearMonth.of(body.getInt("year"), body.getInt("month")))
+            path == "/api/asuetos/ensure" -> ensureNationalAsuetos(body.getInt("year"), body.optInt("month", 0).takeIf { it in 1..12 })
             path == "/api/assignments/set" -> set(
                 body.getInt("person_id"), body.getString("date"),
                 if (body.isNull("shift_id")) null else body.getInt("shift_id"), body.optString("kind", "INST"),
@@ -371,9 +374,11 @@ class Engine(state: ShifterState) {
             val arr = sw.optJSONArray(key) ?: return false
             return (0 until arr.length()).any { arr.optJSONObject(it)?.optString("date") == date }
         }
+        // sin mirar de quién es la fila: al aplicar el cambio el turno que se dio pasa a la otra
+        // persona, así que el día de quien lo dio solo se reconoce por la fecha
         fun hasId(key: String): Boolean {
             val arr = sw.optJSONArray(key) ?: return false
-            return (0 until arr.length()).any { i -> asg.any { it.id == arr.optInt(i) && it.date == date && it.personId == pid } }
+            return (0 until arr.length()).any { i -> asg.any { it.id == arr.optInt(i) && it.date == date } }
         }
         hasDate("targets") || hasDate("prev") || hasId("ids_a") || hasId("ids_b")
     }

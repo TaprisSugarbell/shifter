@@ -92,6 +92,7 @@ import dev.shifter.mobile.Shift
 import dev.shifter.mobile.Tool
 import dev.shifter.mobile.UiState
 import dev.shifter.mobile.appliedBefore
+import dev.shifter.mobile.shownTask
 import dev.shifter.mobile.taskLabel
 import dev.shifter.mobile.balanceOn
 import dev.shifter.mobile.balanceUpTo
@@ -882,13 +883,13 @@ private fun mergeMT(list: List<Pair<Assignment, Shift>>): List<CellBlock> {
     val j = list.indexOfFirst { it.second.group == "tarde" }
     val n = list.indexOfFirst { it.second.group == "noche" }
     val other = if (j >= 0) j else n
-    if (i < 0 || other < 0) return list.map { (a, s) -> CellBlock(s.abbr, taskLabel(a.task), s.color.toColor()) }
+    if (i < 0 || other < 0) return list.map { (a, s) -> CellBlock(s.abbr, shownTask(s.group, a.task), s.color.toColor()) }
     val label = if (j >= 0) "M/T" else "24"
     val color = if (j >= 0) MtColor else H24Color
     // las asignaciones de los dos turnos se juntan con barra, como el bloque: «MT/REL»
     val task = listOf(list[i].first.task, list[other].first.task).filter { it.isNotBlank() }.joinToString("/")
     return list.filterIndexed { k, _ -> k != other }
-        .map { (a, s) -> if (s.group == "mañana") CellBlock(label, taskLabel(task), color) else CellBlock(s.abbr, taskLabel(a.task), s.color.toColor()) }
+        .map { (a, s) -> if (s.group == "mañana") CellBlock(label, taskLabel(task), color) else CellBlock(s.abbr, shownTask(s.group, a.task), s.color.toColor()) }
 }
 
 /** ¿Ese bloque es un turno de trabajo? (M, T, N o los juntos M/T y 24) */
@@ -931,8 +932,8 @@ private fun DayCell(
     // (sin tachar: ese turno no se trabaja, y sus horas tampoco cuentan en el resumen)
     val cover = pairs.firstOrNull { it.second.group == "permiso" || it.second.group == "incapacidad" }
     val covered = if (cover == null) emptyList() else pairs.filter { it !== cover }
-        .map { (a, s) -> CellBlock(s.abbr, taskLabel(a.task), s.color.toColor()) }
-    val arriba = if (cover != null) listOf(CellBlock(cover.second.abbr, taskLabel(cover.first.task), cover.second.color.toColor()))
+        .map { (a, s) -> CellBlock(s.abbr, shownTask(s.group, a.task), s.color.toColor()) }
+    val arriba = if (cover != null) listOf(CellBlock(cover.second.abbr, shownTask(cover.second.group, cover.first.task), cover.second.color.toColor()))
     else mergeMT(pairs.take(2))
     // debajo: lo que cubre el permiso y el turno de antes de un cambio aplicado
     val abajo = (covered + mergeMTOld(before, data)).take((3 - arriba.size).coerceAtLeast(1))

@@ -1322,7 +1322,7 @@ function cellContent(date, assigns, isPay, franjaFrom) {
   }
   const blockInner = (a, fontPx) => {
     const s = shiftOfBlock(a);
-    return `<span class="half-abbr" style="font-size:${fontPx}px">${esc(s.abbr)}</span>${a.task ? `<span class="half-task">${esc(normalizeTask(a.task))}</span>` : ""}`;
+    return `<span class="half-abbr" style="font-size:${fontPx}px">${esc(s.abbr)}</span>${shownTask(a) ? `<span class="half-task">${esc(shownTask(a))}</span>` : ""}`;
   };
   if (blocks.length === 1 && franjaFrom == null) {
     const a = blocks[0];
@@ -1332,7 +1332,7 @@ function cellContent(date, assigns, isPay, franjaFrom) {
     result.html = `
       <div class="daynum" style="color:${c}">${dayNum}</div>
       <div class="abbr-big" style="color:${c}">${esc(s.abbr)}</div>
-      ${a.task ? `<div class="task-tag" style="color:${c}">${esc(normalizeTask(a.task))}</div>` : ""}
+      ${shownTask(a) ? `<div class="task-tag" style="color:${c}">${esc(shownTask(a))}</div>` : ""}
       ${payBadge}`;
     return result;
   }
@@ -2760,6 +2760,13 @@ function openSettings() {
           <label>Objetivo de horas semanales
             <input type="number" id="fTarget" value="${esc(s.weekly_hours_target || "40")}" min="0">
           </label>
+          <label>Asuetos nacionales (se ponen solos todos los años)</label>
+          <div class="chips" id="fNatDays"></div>
+          <div class="row">
+            <input type="date" id="fNatNew">
+            <button class="btn" type="button" onclick="addNationalDay()">Añadir</button>
+          </div>
+          <p class="muted">Se guarda el día y el mes: cada año que abras, esos días salen ya como asueto para todo el equipo. Quitar uno de la lista no borra los asuetos que ya están puestos.</p>
         </section>
         <section class="set-section">
           <h4 class="set-title">Cambios de turno</h4>
@@ -2823,6 +2830,49 @@ function openSettings() {
       </div>
     </div>`);
   $("#modalBack .modal").classList.add("modal-wide");
+  natDays = nationalDaysList();
+  renderNationalDays();
+}
+
+// --- asuetos nacionales (días «MM-DD» que se repiten cada año) ---
+
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+function nationalDaysList() {
+  let days = [];
+  try {
+    days = JSON.parse(state.settings.asuetos_nacionales || "[]");
+  } catch (e) {
+    days = [];
+  }
+  return [...new Set(days.filter((d) => /^\d{2}-\d{2}$/.test(d)))].sort();
+}
+
+let natDays = [];
+
+function renderNationalDays() {
+  const box = $("#fNatDays");
+  if (!box) return;
+  box.innerHTML = natDays.length
+    ? natDays.map((d) => `<span class="chip selected" onclick="removeNationalDay('${d}')">${Number(d.slice(3))} ${MESES_CORTOS[Number(d.slice(0, 2)) - 1]}<span class="x">×</span></span>`).join("")
+    : `<span class="muted">Ninguno todavía.</span>`;
+}
+
+function addNationalDay() {
+  const v = $("#fNatNew").value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    showMessage("Elige una fecha.");
+    return;
+  }
+  const key = v.slice(5);
+  if (!natDays.includes(key)) natDays = [...natDays, key].sort();
+  $("#fNatNew").value = "";
+  renderNationalDays();
+}
+
+function removeNationalDay(d) {
+  natDays = natDays.filter((x) => x !== d);
+  renderNationalDays();
 }
 
 async function saveSettings() {
@@ -2848,6 +2898,7 @@ async function saveSettings() {
       swap_overlay_letters: $("#fSwapLetters").checked ? "1" : "0",
       swap_highlight_cells: $("#fSwapHighlight").checked ? "1" : "0",
       telegram_bot_token: $("#fToken").value.trim(),
+      asuetos_nacionales: JSON.stringify(natDays),
     });
   } catch (e) {
     showMessage(e.message);
@@ -3594,6 +3645,11 @@ function taskKeyOf(a) {
 
 function normalizeTask(t) {
   return taskParts(t).join("/");
+}
+
+// El asueto guarda en «task» si es nacional o institucional: eso es solo del backend, nunca se muestra.
+function shownTask(a) {
+  return isAsuetoAssignment(a) ? "" : normalizeTask(a.task);
 }
 
 // «CD/PR», «CD PR» o «CD, PR»: las asignaciones de un mismo día, una por una

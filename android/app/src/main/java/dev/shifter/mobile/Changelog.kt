@@ -4,6 +4,11 @@ package dev.shifter.mobile
 data class Release(val version: String, val notes: List<String>)
 
 val CHANGELOG = listOf(
+    Release("1.28", listOf(
+        "Los asuetos nacionales se ponen solos en todos los años: al abrir un año cualquiera ya están puestos, sin tener que pasar mes por mes. Y en Más → Opciones hay una lista para ver, añadir y quitar los días que se repiten cada año (en la web, en Opciones → Fechas especiales).",
+        "La letra en un día de un cambio hecho con otra persona vuelve a ser solo una nota: antes pintaba el turno entero (el 7 de Brenda, que se cambió por el 8 de Reynaldo, se ponía de Mañana). Igual en la web.",
+        "El asueto solo se ve como «A»: si es nacional o institucional es cosa de la PC, para repetirlo o no cada año, y ya no sale escrito en el día. Tampoco cuenta como asignación en las estadísticas nuevas (salían filas «NAC» e «INST»). Igual en la web y en la imagen que se comparte.",
+    )),
     Release("1.27", listOf(
         "Las asignaciones juntas se escriben con barra, igual que el bloque: «MT/REL». Y una asignación escrita con espacio («CD PR») también se ve así, «CD/PR», en el calendario y en la imagen que se comparte.",
         "En un día de un cambio la asignación se escribe en el turno que se dio, el de abajo, no en el Libre que quedó arriba: así se ve de qué iba ese turno (el 4 de diciembre). Sigue siendo solo una nota: no cuenta en las estadísticas.",

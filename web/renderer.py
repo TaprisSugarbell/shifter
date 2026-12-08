@@ -2,6 +2,7 @@ import calendar
 import io
 import json
 import os
+import re
 from datetime import datetime, timedelta
 
 from PIL import Image, ImageDraw, ImageFont
@@ -302,6 +303,15 @@ def cell_blocks(st, pid, date):
     return offs + busy + markers
 
 
+def shown_task(st, a):
+    """La asignacion que se dibuja. El asueto guarda en «task» si es nacional o institucional:
+    eso es solo del backend, nunca se muestra."""
+    s = st.shift_by_id.get(a["shift_id"], {}) or {}
+    if (s.get("shift_group") or "") == "asueto":
+        return ""
+    return "/".join(t for t in re.split(r"[\s/,+]+", (a.get("task") or "").strip()) if t)
+
+
 def draw_text(draw, xy, text, font, fill, anchor=None):
     if anchor:
         draw.text(xy, text, font=font, fill=fill, anchor=anchor)
@@ -413,8 +423,9 @@ def render_month(year, month, active_id, compare_ids=None, match_mode="libres", 
                     draw.rectangle([x0, top, x0 + cw, min(top + hgt, y0 + ch)], fill=color)
                     c = contrast_rgb(color)
                     draw.text((x0 + 6, top + hgt / 2 - 8), s.get("abbr", ""), font=_font(font_px, bold=True), fill=c)
-                    if show_tasks and a.get("task"):
-                        draw.text((x0 + 6, top + hgt / 2 + 8), a["task"], font=_font(11), fill=c)
+                    tsk = shown_task(st, a)
+                    if show_tasks and tsk:
+                        draw.text((x0 + 6, top + hgt / 2 + 8), tsk, font=_font(11), fill=c)
             if date == today:
                 pass
             draw.text((x0 + 8, y0 + 8), str(day), font=_font(12, bold=True), fill=fg)
@@ -482,8 +493,9 @@ def render_week(year, month, anchor_date, active_id, compare_ids=None, match_mod
                 draw.rectangle([x0, top, x0 + cw, min(top + hgt, y0 + ch)], fill=color)
                 c = contrast_rgb(color)
                 draw.text((x0 + 8, top + hgt / 2 - 8), s.get("abbr", ""), font=_font(font_px, bold=True), fill=c)
-                if show_tasks and a.get("task"):
-                    draw.text((x0 + 8, top + hgt / 2 + 8), a["task"], font=_font(12), fill=c)
+                tsk = shown_task(st, a)
+                if show_tasks and tsk:
+                    draw.text((x0 + 8, top + hgt / 2 + 8), tsk, font=_font(12), fill=c)
         draw.text((x0 + 10, y0 + 10), f"{d.day} {MONTHS[d.month - 1][:3]}", font=_font(12, bold=True), fill=fg)
         hours = day_hours(st, active_id, date)
         draw.text((x0 + cw / 2, y0 + ch + 16), fmt_hours(hours), font=_font(13, bold=True), fill=fg, anchor="mm")
@@ -556,7 +568,7 @@ def render_day(year, month, day, active_id=None):
             s = st.shift_by_id.get(a["shift_id"], {})
             c = hex_to_rgb(s.get("color", "#888888"))
             cc = contrast_rgb(c)
-            task = (a.get("task") or "").strip()
+            task = shown_task(st, a)
             abbr_f = _font(15, bold=True)
             abbr_w = draw.textlength(s.get("abbr", "?"), font=abbr_f)
             chip_w = abbr_w + 20

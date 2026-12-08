@@ -70,8 +70,10 @@ def in_swap(conn, person_id, date):
         ids = json.loads(sw["ids_a"] or "[]") + json.loads(sw["ids_b"] or "[]")
         if ids:
             marks = ",".join("?" * len(ids))
+            # sin mirar de quién es la fila: al aplicar el cambio el turno que se dio pasa a la otra
+            # persona, así que el día de quien lo dio solo se reconoce por la fecha
             row = conn.execute(
-                f"SELECT 1 FROM assignments WHERE id IN ({marks}) AND date = ? AND person_id = ?", (*ids, date, person_id)
+                f"SELECT 1 FROM assignments WHERE id IN ({marks}) AND date = ?", (*ids, date)
             ).fetchone()
             if row:
                 return True
@@ -249,8 +251,9 @@ def state():
     month = request.args.get("month", type=int)
     conn = get_db()
     try:
-        if year and month:
-            ensure_national_asuetos(conn, year, month)
+        if year:
+            # el año entero, no solo el mes que se mira: así los nacionales están en todos los años
+            ensure_national_asuetos(conn, year)
         data = dump_state(conn, year, month)
         if year and month and request.args.get("adjacent") == "1":
             # La app móvil pinta los días visibles del mes anterior/siguiente (hasta 7 de cada lado).
@@ -574,9 +577,12 @@ def set_national_day(conn, date, add):
     set_setting(conn, "asuetos_nacionales", json.dumps(sorted(days)))
 
 
-def ensure_national_asuetos(conn, year, month):
-    """Pone los asuetos nacionales que falten en ese mes: el nacional vale para todos los años."""
-    days = [d for d in national_days(conn) if int(d[:2]) == month]
+def ensure_national_asuetos(conn, year, month=None):
+    """Pone los asuetos nacionales que falten en ese año (o solo en ese mes, si se pide).
+
+    El nacional vale para todos los años: al abrir un año cualquiera, los suyos ya están puestos.
+    """
+    days = [d for d in national_days(conn) if month is None or int(d[:2]) == month]
     if not days:
         return
     changed = False
@@ -629,6 +635,25 @@ def remove_asueto_global(conn, date):
         "(SELECT id FROM shifts WHERE shift_group = 'asueto')",
         (date,),
     )
+
+
+@api.post("/api/asuetos/ensure")
+def ensure_asuetos():
+    """Pone los asuetos nacionales que falten en un año (lo pide el móvil al abrir ese año)."""
+    data = request.get_json(silent=True) or {}
+    year = data.get("year")
+    try:
+        year = int(year)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Año no válido"}), 400
+    if not 1900 <= year <= 2999:
+        return jsonify({"error": "Año no válido"}), 400
+    conn = get_db()
+    try:
+        ensure_national_asuetos(conn, year)
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
 
 
 @api.post("/api/assignments/set")
