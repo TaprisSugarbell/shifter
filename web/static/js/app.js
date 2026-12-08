@@ -657,6 +657,9 @@ function render() {
   } else if (state.section === "finance") {
     window.renderFinance();
     $("#dayPop").classList.add("hidden");
+  } else if (state.section === "interinatos") {
+    window.renderInterinatos();
+    $("#dayPop").classList.add("hidden");
   } else {
     renderSwaps();
     $("#dayPop").classList.add("hidden");
@@ -669,6 +672,11 @@ function renderTabs() {
   const fin = window.financeEnabled && window.financeEnabled();
   // sin la opción vuelve al calendario (solo cuando ya llegaron las opciones de la PC)
   if (state.section === "finance" && !fin && state.settings && "pay_day" in state.settings) state.section = "calendar";
+  const inter = window.interinatosEnabled && window.interinatosEnabled();
+  if (state.section === "interinatos" && !inter && state.settings && "pay_day" in state.settings) state.section = "calendar";
+  $("#tabInter").classList.toggle("hidden", !inter);
+  $("#tabInter").classList.toggle("on", state.section === "interinatos");
+  $("#viewInterinatos").classList.toggle("hidden", state.section !== "interinatos");
   $("#tabFinance").classList.toggle("hidden", !fin);
   $("#tabFinance").classList.toggle("on", state.section === "finance");
   $("#viewFinance").classList.toggle("hidden", state.section !== "finance");
@@ -2791,6 +2799,10 @@ function openSettings() {
             <label class="check"><input type="checkbox" id="fFinance" ${s.finance_enabled === "1" ? "checked" : ""}> Finanzas (salario aproximado)</label>
           </div>
           <p class="muted">Añade la pestaña Finanzas y, en el botón Pago, el neto aproximado del día de pago con su desglose. Calculado con el calendario, las tarifas y los aumentos de cada persona.</p>
+          <div class="set-checks">
+            <label class="check"><input type="checkbox" id="fInter" ${s.interinatos_beta === "1" ? "checked" : ""}> Interinatos (beta)</label>
+          </div>
+          <p class="muted">Añade la pestaña Interinatos: de cuándo a cuándo estuvo cada quien contratado, a quién cubre y qué días faltan por pintar. No cambia el calendario ni las cuentas de Finanzas.</p>
         </section>
         <section class="set-section">
           <h4 class="set-title">Reloj</h4>
@@ -2894,6 +2906,7 @@ async function saveSettings() {
       utc_clock: $("#fUtcClock").value,
       stats_v2: $("#fStatsV2").checked ? "1" : "0",
       finance_enabled: $("#fFinance").checked ? "1" : "0",
+      interinatos_beta: $("#fInter").checked ? "1" : "0",
       utc_offset: String(Math.max(-120, Math.min(120, Math.round(Number($("#fUtcOffset").value) || 0)))),
       swap_overlay_letters: $("#fSwapLetters").checked ? "1" : "0",
       swap_highlight_cells: $("#fSwapHighlight").checked ? "1" : "0",
@@ -5697,7 +5710,7 @@ function setSection(s) {
   try {
     localStorage.setItem("shifter_section", s === "stats" ? (state.statsAll ? "stats_all" : "stats_me") : s);
   } catch (e) {}
-  if (s === "stats") {
+  if (s === "stats" || (s === "interinatos" && !state.stats)) {
     fetchStats().then(render).catch((e) => { showMessage(e.message); render(); });
   } else {
     render();
@@ -5729,6 +5742,7 @@ function bindEvents() {
   $("#tabStats").addEventListener("click", () => setSection("stats"));
   $("#tabSwaps").addEventListener("click", () => setSection("swaps"));
   $("#tabFinance").addEventListener("click", () => setSection("finance"));
+  $("#tabInter").addEventListener("click", () => setSection("interinatos"));
 
   $("#prevMonth").addEventListener("click", () => {
     let y = state.view.year, m = state.view.month - 1;

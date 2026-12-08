@@ -108,6 +108,7 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
             Group("🕒", "Turnos", "${data.shifts.size} turnos · nombre, letra, color y horario", section == "shifts") { toggle("shifts") }
             if (section == "shifts") ShiftsSection(data, ui, vm)
 
+
             Caption("Calendario")
             Group("📅", "Calendario, pago y reunión", "Primer día, semanas, fines de semana, día de pago, reloj y cambios", section == "options") { toggle("options") }
             if (section == "options") OptionsSection(data, ui, vm)
@@ -120,7 +121,7 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
             "Finanzas".takeIf { data?.flag("finance_enabled", false) == true },
             "Nuevas estadísticas".takeIf { ui.statsV2 },
             "Patrones (beta)".takeIf { ui.patternsBeta },
-        ).joinToString(" · ").ifEmpty { "Finanzas y nuevas estadísticas (apagadas)" }, section == "features") { toggle("features") }
+                    ).joinToString(" · ").ifEmpty { "Finanzas y nuevas estadísticas (apagadas)" }, section == "features") { toggle("features") }
         if (section == "features") SettingsScreen(ui, vm, part = "features")
         Group("🔄", "Conexión con la PC", if (ui.standalone) "Sin PC: los datos viven en este móvil" else ui.serverUrl.removePrefix("http://"), section == "sync") { toggle("sync") }
         if (section == "sync") SettingsScreen(ui, vm, part = "sync")

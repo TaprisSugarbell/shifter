@@ -677,6 +677,11 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, 
                 "Finanzas", "Pestaña Finanzas y, en el botón Pago, el neto aproximado del día de pago con su desglose. Funciona sin conexión; se comparte con la PC.",
                 ui.data?.flag("finance_enabled", false) == true, ui.canEdit,
             ) { vm.saveSettings(mapOf("finance_enabled" to if (it) "1" else "0")) }
+            FeatureSwitch(
+                "Interinatos (beta)",
+                "Añade la pestaña «Contratos», entre Resumen y Cambios: de cuándo a cuándo estuvo contratada cada persona, a quién cubre y qué días faltan por pintar. No cambia el calendario ni las cuentas de Finanzas; se comparte con la PC.",
+                ui.data?.flag("interinatos_beta", false) == true, ui.canEdit,
+            ) { vm.saveSettings(mapOf("interinatos_beta" to if (it) "1" else "0")) }
         }
 
         if (show("sync")) {

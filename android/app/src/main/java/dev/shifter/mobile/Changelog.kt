@@ -4,6 +4,10 @@ package dev.shifter.mobile
 data class Release(val version: String, val notes: List<String>)
 
 val CHANGELOG = listOf(
+    Release("1.29", listOf(
+        "Interinatos (beta): se enciende en Más → Funciones y añade la pestaña «Contratos», entre Resumen y Cambios. de cuándo a cuándo estuvo contratada cada persona, qué es (interinato, contrato o nombramiento), a quién cubre y por qué. Se propone solo cada racha de días seguidos con turno (los «No trabajado» la cortan y el asueto no cuenta), y avisa si dentro del interinato faltan días por pintar. No cambia el calendario ni las cuentas de Finanzas.",
+        "Los interinatos viajan también a la app de finanzas (cashew): actualizar_shifter.bat los lee y dice hasta cuándo hay contrato.",
+    )),
     Release("1.28", listOf(
         "Los asuetos nacionales se ponen solos en todos los años: al abrir un año cualquiera ya están puestos, sin tener que pasar mes por mes. Y en Más → Opciones hay una lista para ver, añadir y quitar los días que se repiten cada año (en la web, en Opciones → Fechas especiales).",
         "La letra en un día de un cambio hecho con otra persona vuelve a ser solo una nota: antes pintaba el turno entero (el 7 de Brenda, que se cambió por el 8 de Reynaldo, se ponía de Mañana). Igual en la web.",

@@ -17,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.shifter.mobile.ui.readPlanText
 import dev.shifter.mobile.ui.rememberOpenPlan
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.mutableLongStateOf
 import dev.shifter.mobile.ui.BarsIcon
+import dev.shifter.mobile.ui.ContractIcon
 import dev.shifter.mobile.ui.CalendarScreen
 import dev.shifter.mobile.ui.ManageScreen
 import dev.shifter.mobile.ui.StatsScreen
@@ -110,14 +112,22 @@ class MainActivity : ComponentActivity() {
                 }
                 val pending = ui.data?.swaps?.count { it.pending && it.hasReceiver } ?: 0
                 val finance = ui.data?.flag("finance_enabled", false) == true
+                val interinatos = ui.data?.flag("interinatos_beta", false) == true
                 if (tab == 5 && !finance) tab = 0
+                if (tab == 6 && !interinatos) tab = 0
+                // con muchas pestañas las etiquetas se escriben más pequeñas para que quepan enteras
+                val pestanas = 5 + (if (finance) 1 else 0) + (if (interinatos) 1 else 0)
                 Scaffold(
                     snackbarHost = { SnackbarHost(snack) },
                     bottomBar = {
                         NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                            NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.DateRange, null) }, label = { NavLabel("Mes", finance) })
-                            NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Filled.Person, null) }, label = { NavLabel("Equipo", finance) })
-                            NavigationBarItem(tab == 4, { tab = 4 }, { Icon(BarsIcon, null) }, label = { NavLabel("Resumen", finance) })
+                            NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.DateRange, null) }, label = { NavLabel("Mes", pestanas) })
+                            NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Filled.Person, null) }, label = { NavLabel("Equipo", pestanas) })
+                            NavigationBarItem(tab == 4, { tab = 4 }, { Icon(BarsIcon, null) }, label = { NavLabel("Resumen", pestanas) })
+                            if (interinatos) NavigationBarItem(
+                                tab == 6, { tab = 6 }, { Icon(ContractIcon, null) },
+                                label = { NavLabel("Contratos", pestanas) },
+                            )
                             NavigationBarItem(
                                 tab == 2, { tab = 2 },
                                 {
@@ -125,10 +135,10 @@ class MainActivity : ComponentActivity() {
                                         Icon(Icons.Filled.Refresh, null)
                                     }
                                 },
-                                label = { NavLabel("Cambios", finance) },
+                                label = { NavLabel("Cambios", pestanas) },
                             )
-                            if (finance) NavigationBarItem(tab == 5, { tab = 5 }, { Text("$", fontWeight = androidx.compose.ui.text.font.FontWeight.Black) }, label = { NavLabel("Finanzas", finance) })
-                            NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Filled.Settings, null) }, label = { NavLabel("Más", finance) })
+                            if (finance) NavigationBarItem(tab == 5, { tab = 5 }, { Text("$", fontWeight = androidx.compose.ui.text.font.FontWeight.Black) }, label = { NavLabel("Finanzas", pestanas) })
+                            NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Filled.Settings, null) }, label = { NavLabel("Más", pestanas) })
                         }
                     },
                 ) { pad ->
@@ -138,6 +148,7 @@ class MainActivity : ComponentActivity() {
                             1 -> TeamScreen(ui, vm)
                             2 -> SwapsScreen(ui, vm)
                             4 -> StatsScreen(ui, vm)
+                            6 -> dev.shifter.mobile.ui.InterinatosScreen(ui, vm)
                             5 -> dev.shifter.mobile.ui.FinanceScreen(ui, vm)
                             else -> ManageScreen(ui, vm)
                         }
@@ -299,5 +310,11 @@ private fun PlanOfferDialog(offer: PlanOffer, ui: UiState, vm: MainViewModel) {
 
 /** Etiqueta de la barra inferior: con 6 pestañas (Finanzas activado) va más pequeña y en una línea. */
 @androidx.compose.runtime.Composable
-private fun NavLabel(text: String, small: Boolean) =
-    Text(text, maxLines = 1, softWrap = false, style = if (small) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium)
+private fun NavLabel(text: String, pestanas: Int) = Text(
+    text, maxLines = 1, softWrap = false,
+    style = when {
+        pestanas >= 7 -> MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.sp)
+        pestanas == 6 -> MaterialTheme.typography.labelSmall
+        else -> MaterialTheme.typography.labelMedium
+    },
+)

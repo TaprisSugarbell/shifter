@@ -48,6 +48,8 @@ ALLOWED_SETTINGS = {
     "finance_enabled",
     "finance",
     "asuetos_nacionales",
+    "interinatos_beta",
+    "interinatos",
 }
 
 TASK_GROUPS = {

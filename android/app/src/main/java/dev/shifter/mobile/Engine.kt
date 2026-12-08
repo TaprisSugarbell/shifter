@@ -890,7 +890,7 @@ class Engine(state: ShifterState) {
             "theme", "first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "weekly_hours_target",
             "weekend_border_color", "weekend_letter_color", "pay_day", "meeting_day", "export_tasks", "show_adjacent_days",
             "mt_ask", "swap_overlay_letters", "swap_highlight_cells", "utc_clock", "utc_offset", "stats_v2", "finance_enabled", "finance",
-            "asuetos_nacionales",
+            "asuetos_nacionales", "interinatos_beta", "interinatos",
         )
 
         /** Aplica una op y calcula qué toca (para que la PC decida quién cambió algo más tarde). */
