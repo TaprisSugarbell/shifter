@@ -69,17 +69,19 @@ import java.time.YearMonth
 
 @Composable
 fun TeamScreen(ui: UiState, vm: MainViewModel) {
-    var dateText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var dateText by rememberSaveable { mutableStateOf("") }
     var apartado by rememberSaveable { mutableStateOf(0) } // 0 día, 1 pendientes, 2 personas
     var verPersona by rememberSaveable { mutableStateOf<Int?>(null) }
-    val date = LocalDate.parse(dateText)
-    // el mes es el mismo en toda la app: si se cambió en otra pestaña, aquí se sigue
-    LaunchedEffect(ui.month) {
-        if (YearMonth.from(LocalDate.parse(dateText)) != ui.month) {
-            dateText = (if (ui.month == YearMonth.now()) LocalDate.now() else ui.month.atDay(1)).toString()
-        }
+    // el mes manda, que es el mismo en toda la app: si el día guardado es de otro mes se deja el
+    // día 1 de ese mes (hoy solo cuando el mes que se mira es el de hoy). Se calcula aquí, sin
+    // efectos: con ellos el mes elegido y el día se pisaban al entrar en la pestaña.
+    val date = runCatching { LocalDate.parse(dateText) }.getOrNull()?.takeIf { YearMonth.from(it) == ui.month }
+        ?: if (ui.month == YearMonth.now()) LocalDate.now() else ui.month.atDay(1)
+    // mover el día fuera del mes cambia el mes de toda la app
+    fun irA(d: LocalDate) {
+        dateText = d.toString()
+        if (YearMonth.from(d) != ui.month) vm.showMonth(YearMonth.from(d))
     }
-    LaunchedEffect(date) { vm.showMonth(YearMonth.from(date)) }
 
     RefreshBox(vm) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -95,9 +97,9 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (date != LocalDate.now()) TextButton(onClick = { dateText = LocalDate.now().toString() }) { Text("Hoy") }
-                IconButton(onClick = { dateText = date.minusDays(1).toString() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Día anterior") }
-                IconButton(onClick = { dateText = date.plusDays(1).toString() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Día siguiente") }
+                if (date != LocalDate.now()) TextButton(onClick = { irA(LocalDate.now()) }) { Text("Hoy") }
+                IconButton(onClick = { irA(date.minusDays(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Día anterior") }
+                IconButton(onClick = { irA(date.plusDays(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Día siguiente") }
             }
             Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 SyncPill(ui, Modifier.weight(1f))

@@ -406,6 +406,13 @@ class Engine(state: ShifterState) {
         }
         val match = work.firstOrNull { groupOf(it) == group }
         if (match == null) {
+            // en un día de un cambio la letra es solo una nota de qué iba el turno: se escribe en el
+            // turno que quedó y no se añade otro (si no, una A sobre la Tarde dejaba el día «A/REL»)
+            if (inSwap(pid, date)) {
+                val host = work.last()
+                asg[asg.indexOf(host)] = host.copy(task = if (host.task.trim().uppercase() == task) "" else task)
+                return
+            }
             // Asignación de otro turno (p. ej. REL en una Mañana): se añade ese turno y el día queda Mañana/Tarde
             if (work.size >= 2) throw RuleError("Máximo 2 turnos por día")
             if (setOf(groupOf(work[0]), group) == setOf("tarde", "noche")) throw RuleError("Tarde y Noche no se pueden combinar")
@@ -578,8 +585,10 @@ class Engine(state: ShifterState) {
         val affected = dates.toSet()
         for ((day, s) in rows) {
             capture(day)
+            // la letra de ese día dice de qué iba el turno: se conserva al cambiarlo, no se pierde
+            val antes = on(pid, day).filter { groupOf(it) !in markers }.map { it.task.trim() }.firstOrNull { it.isNotEmpty() }
             asg.removeAll { it.personId == pid && it.date == day && groupOf(it) !in markers }
-            newIds += insert(pid, day, s.id, if (s.group == "tarde") "REL" else "").id
+            newIds += insert(pid, day, s.id, antes ?: if (s.group == "tarde") "REL" else "").id
             targets += shiftItem(day, s)
         }
         for ((day, s) in rows) {

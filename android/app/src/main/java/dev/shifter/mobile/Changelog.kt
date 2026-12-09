@@ -12,6 +12,13 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.30-2", listOf(
+        "Equipo ya no se vuelve loco al cambiar de mes: si el mes que miras no es el de hoy, abre en el día 1 de ese mes (antes se peleaban el mes elegido y el día de hoy y volvía a diciembre).",
+        "Al tocar «Mañana» en la barra de asignaciones ya queda elegida la A, como la Noche deja puesta la J.",
+        "En un día de un cambio, la letra se escribe en el turno que quedó en vez de añadir otro turno: una A sobre la Tarde ya no deja el día en «A/REL», y tocarla otra vez la quita. Igual en la web.",
+        "Al cambiar el turno de un día con un ajuste propio ya no se pierde su letra: dice de qué iba ese turno. Igual en la web.",
+        "El aviso de abajo (rellenar el mes, pintar…) dura menos y, con la barra de edición abierta, sale por encima de ella en vez de taparla.",
+    )),
     Release("1.30-1", listOf(
         "Equipo se divide en «Día», «Pendientes» y «Personas», y ya no se le olvida el mes que estabas viendo: las fichas de las personas se mudaron aquí desde Ajustes.",
         "Tocar a alguien (en Equipo o en las barras del reparto) enseña su ficha y ya no cambia el plan que estás mirando.",

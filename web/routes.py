@@ -1292,6 +1292,13 @@ def create_swap():
             affected = {r["date"] for r in rows_a}
             for r in rows_a:
                 capture_prev(r["date"])
+                # la letra de ese día dice de qué iba el turno: se conserva al cambiarlo
+                antes = conn.execute(
+                    "SELECT a.task FROM assignments a JOIN shifts s ON s.id = a.shift_id "
+                    "WHERE a.person_id = ? AND a.date = ? AND s.shift_group NOT IN ('asueto', 'incapacidad', 'permiso') "
+                    "AND TRIM(COALESCE(a.task, '')) <> '' LIMIT 1",
+                    (person_a, r["date"]),
+                ).fetchone()
                 conn.execute(
                     "DELETE FROM assignments WHERE person_id = ? AND date = ? "
                     "AND shift_id NOT IN (SELECT id FROM shifts WHERE shift_group IN ('asueto', 'incapacidad', 'permiso'))",
@@ -1299,7 +1306,8 @@ def create_swap():
                 )
                 cur2 = conn.execute(
                     "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, ?)",
-                    (person_a, r["date"], r["shift_id"], "REL" if r["shift_group"] == "tarde" else ""),
+                    (person_a, r["date"], r["shift_id"],
+                     (antes["task"].strip() if antes else "") or ("REL" if r["shift_group"] == "tarde" else "")),
                 )
                 new_ids.append(cur2.lastrowid)
             descanso_id = None
@@ -2148,6 +2156,14 @@ def set_task():
             return jsonify(dump_state(conn, year, month))
         match = [r for r in work if r["shift_group"] == group]
         if not match:
+            # en un día de un cambio la letra es solo una nota de qué iba el turno: se escribe en el
+            # turno que quedó y no se añade otro (si no, una A sobre la Tarde dejaba el día «A/REL»)
+            if in_swap(conn, person_id, date):
+                host = work[-1]
+                nuevo = "" if (host["task"] or "").strip().upper() == task else task
+                conn.execute("UPDATE assignments SET task = ? WHERE id = ?", (nuevo, host["id"]))
+                conn.commit()
+                return jsonify(dump_state(conn, year, month))
             # Asignación de otro turno (p. ej. REL en una Mañana): se añade ese turno y el día queda Mañana/Tarde
             if len(work) >= 2:
                 return jsonify({"error": "Máximo 2 turnos por día"}), 400

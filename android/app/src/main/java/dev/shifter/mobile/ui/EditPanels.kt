@@ -157,12 +157,14 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                             listOf("mañana" to "Mañana", "tarde" to "Tarde", "noche" to "Noche").forEach { (g, label) ->
                                 val color = data.shifts.firstOrNull { it.group == g && !it.isOff }?.color?.toColor()
                                 ToolChip(label, color, false) {
-                                    // Tarde solo tiene REL; en Noche queda elegida la J, la de siempre
+                                    // Tarde solo tiene REL; en Noche queda elegida la J y en Mañana la A
                                     if (g == "tarde") {
                                         vm.pickTool(Tool.TaskTool("REL"))
                                     } else {
                                         taskGroup = g
-                                        if (g == "noche") vm.pickTool(Tool.TaskTool("J"))
+                                        val primera = if (g == "noche") "J"
+                                        else ShifterState.TASK_GROUPS.firstOrNull { it.second == g }?.third?.firstOrNull()
+                                        primera?.let { vm.pickTool(Tool.TaskTool(it)) }
                                     }
                                 }
                             }

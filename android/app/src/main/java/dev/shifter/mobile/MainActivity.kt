@@ -41,6 +41,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
@@ -65,6 +66,7 @@ import dev.shifter.mobile.ui.SettingsScreen
 import dev.shifter.mobile.ui.ShifterTheme
 import dev.shifter.mobile.ui.SwapsScreen
 import dev.shifter.mobile.ui.TeamScreen
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -95,7 +97,9 @@ class MainActivity : ComponentActivity() {
                 val msg = ui.message
                 LaunchedEffect(msg) {
                     if (msg != null) {
-                        snack.showSnackbar(msg)
+                        // 1,6 s: lo justo para leerlo. Los 4 s de serie se hacían eternos tapando
+                        // la barra de edición (al rellenar el mes, al pintar…)
+                        withTimeoutOrNull(1600) { snack.showSnackbar(msg, duration = SnackbarDuration.Indefinite) }
                         vm.consumeMessage()
                     }
                 }
@@ -118,7 +122,8 @@ class MainActivity : ComponentActivity() {
                 // con muchas pestañas las etiquetas se escriben más pequeñas para que quepan enteras
                 val pestanas = 5 + (if (finance) 1 else 0) + (if (interinatos) 1 else 0)
                 Scaffold(
-                    snackbarHost = { SnackbarHost(snack) },
+                    // con la barra de edición abierta el aviso sube por encima de ella, no la tapa
+                    snackbarHost = { SnackbarHost(snack, Modifier.padding(bottom = if (ui.editing) 140.dp else 0.dp)) },
                     bottomBar = {
                         NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                             NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.DateRange, null) }, label = { NavLabel("Mes", pestanas) })
