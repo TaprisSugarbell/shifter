@@ -100,6 +100,7 @@ DEFAULT_SHIFTS = [
     ("Vacación", "V", "#10b981", None, None, 8, 1, "vacacion"),
     ("No trabajado", "NT", "#64748b", None, None, 9, 1, "notrabajado"),
     ("Permiso", "P", "#f59e0b", None, None, 10, 0, "permiso"),
+    ("Promoción", "PM", "#c084fc", None, None, 11, 1, "promocion"),
 ]
 
 
@@ -282,6 +283,13 @@ def init_db():
         conn.execute(
             "INSERT INTO shifts (name, abbr, color, start_time, end_time, sort_order, is_off, shift_group) "
             "VALUES ('Permiso', 'P', '#f59e0b', NULL, NULL, ?, 0, 'permiso')",
+            (order,),
+        )
+    if not conn.execute("SELECT 1 FROM shifts WHERE shift_group = 'promocion'").fetchone():
+        order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 AS o FROM shifts").fetchone()["o"]
+        conn.execute(
+            "INSERT INTO shifts (name, abbr, color, start_time, end_time, sort_order, is_off, shift_group) "
+            "VALUES ('Promoción', 'PM', '#c084fc', NULL, NULL, ?, 1, 'promocion')",
             (order,),
         )
     conn.execute("UPDATE shifts SET is_off = 0 WHERE shift_group = 'permiso'")

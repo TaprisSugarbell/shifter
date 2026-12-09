@@ -12,6 +12,20 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.31", listOf(
+        "Turno nuevo «Promoción» (PM): para cuando alguien se va a otra plaza. Se pinta como la Vacación o el Permiso y, al rellenar el mes, se extiende solo hasta el siguiente turno, igual que el «No trabajado». Sus días no cuentan como trabajados ni para la equidad. Hace falta reiniciar la web una vez para que aparezca.",
+        "Un Libre al lado de una vacación ya no se rechaza: la vacación no es un libre, así que no cuenta para la regla de los cinco seguidos (el 5 de mayo de Amílcar). Igual en la web.",
+        "Rellenar un mes entero con «No trabajado» ya no cierra la app: los días se ponen de una vez y no uno a uno, que eran treinta copias del plan y se quedaba sin memoria.",
+        "Al rellenar el mes, si quedan más de 10 días sin pintar pregunta qué pasó: vacación, promoción, no trabajado, incapacidad o permiso. Lo elegido se pone en todos los huecos (el mes entero si está entero vacío, y si hay días pintados solo en lo que queda a su lado). La vacación pregunta desde qué día y pone 21 días seguidos.",
+    ), beta = listOf(
+        "Contratos lleva la misma barra de Mes y Resumen para elegir el recurso, así que quien elijas ahí queda elegido en toda la app.",
+        "Nueva «Equidad de interinatos», en Contratos → Equipo y en Equipo → Interinatos: se mide el ritmo (días de interinato por mes desde que cada quien empezó), con el total al lado, la nota de 0 a 100 y a quién le tocaría el siguiente. Así quien entró en octubre no sale perdiendo por llevar menos tiempo. No reparte tiempo: los contratos no se parten y pueden alargarse (los de septiembre se dieron por dos meses y fueron cuatro).",
+        "Contratos → Equipo se puede filtrar (todos, sin plaza, internos) y ordenar (plaza, ritmo, días, nombre, entrada).",
+        "Números nuevos de interinatos: cuántos son, cuánto duran de media y cuál fue el más largo y el más corto, en los del equipo y en los de cada quien.",
+        "En «Cubre a» ya no se propone a quien tiene su ausencia cubierta: si alguien registró un interinato cubriendo esa vacación, esa persona deja de salir (menos en el interinato que ya la tiene puesta).",
+        "Se puede marcar a alguien como recurso interno aunque no se sepa la fecha de su plaza, con su prioridad a mano (1 = primero). No le quita ni un día de interinato: solo le da la prioridad de los internos.",
+        "Una promoción cuenta como ausencia: sale en «Cubre a» y las sugerencias la ponen de motivo.",
+    )),
     Release("1.30-2", listOf(
         "Equipo ya no se vuelve loco al cambiar de mes: si el mes que miras no es el de hoy, abre en el día 1 de ese mes (antes se peleaban el mes elegido y el día de hoy y volvía a diciembre).",
         "Al tocar «Mañana» en la barra de asignaciones ya queda elegida la A, como la Noche deja puesta la J.",

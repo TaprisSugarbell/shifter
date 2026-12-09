@@ -5,7 +5,7 @@
 (function () {
   const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   // Lo que puede cubrir un interinato (lo que deja libre a la persona a la que se sustituye).
-  const AUSENCIAS = ["vacacion", "permiso", "incapacidad", "notrabajado"];
+  const AUSENCIAS = ["vacacion", "permiso", "incapacidad", "notrabajado", "promocion"];
   // Un interinato cubre a alguien y tiene principio y fin; un contrato dice que ya es recurso
   // interno, así que empieza un día y no termina (se guarda sin fecha de fin).
   const TIPOS = [["interinato", "Interinato"], ["contrato", "Contrato"]];
@@ -113,7 +113,7 @@
   function paintedDates(pid) {
     const out = [];
     for (const [d, gs] of groupsBy(pid)) {
-      if ([...gs].some((g) => g !== "notrabajado" && g !== "asueto")) out.push(d);
+      if ([...gs].some((g) => g !== "notrabajado" && g !== "promocion" && g !== "asueto")) out.push(d);
     }
     return out.sort();
   }
@@ -217,7 +217,8 @@
     const total = days(start, end).length;
     const mejor = coverCandidates(pid, start, end).find((c) => c.days * 2 >= total);
     const motivo = !mejor ? ""
-      : mejor.kinds.has("vacacion") ? "vacacion"
+      : mejor.kinds.has("promocion") ? "promocion"
+        : mejor.kinds.has("vacacion") ? "vacacion"
         : mejor.kinds.has("incapacidad") ? "incapacidad"
           : mejor.kinds.has("permiso") ? "permiso" : "plaza";
     return { start, end, kind: "interinato", reason: motivo, covers_id: mejor ? mejor.id : undefined };

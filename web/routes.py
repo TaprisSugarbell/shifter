@@ -50,6 +50,7 @@ ALLOWED_SETTINGS = {
     "asuetos_nacionales",
     "interinatos_beta",
     "interinatos",
+    "interinos_internos",
 }
 
 TASK_GROUPS = {
@@ -150,7 +151,7 @@ def shift_minutes(conn, shift_id):
     s = conn.execute(
         "SELECT start_time, end_time, is_off, shift_group FROM shifts WHERE id = ?", (shift_id,)
     ).fetchone()
-    if not s or s["is_off"] or s["shift_group"] in ("asueto", "incapacidad", "permiso", "notrabajado"):
+    if not s or s["is_off"] or s["shift_group"] in ("asueto", "incapacidad", "permiso", "notrabajado", "promocion"):
         return 0
     return row_hours({"custom_start": None, "custom_end": None, "start_time": s["start_time"], "end_time": s["end_time"]})
 
@@ -715,7 +716,7 @@ def set_assignment():
             conn.commit()
             return jsonify(dump_state(conn))
         if shift["is_off"]:
-            if shift["shift_group"] not in ("vacacion", "notrabajado", "permiso") and check_off_run_set(conn, person_id, date, shift["shift_group"]):
+            if shift["shift_group"] not in ("vacacion", "notrabajado", "permiso", "promocion") and check_off_run_set(conn, person_id, date, shift["shift_group"]):
                 return jsonify({"error": "No puede haber 5 libres seguidos (incluye descanso)"}), 400
             had_night = any(a["shift_group"] == "noche" for a in existing)
             conn.execute(
@@ -1216,7 +1217,7 @@ def create_swap():
                 srow = conn.execute("SELECT * FROM shifts WHERE id = ?", (int(e["shift_id"]),)).fetchone()
                 if not srow:
                     return jsonify({"error": "Turno no encontrado"}), 404
-                if srow["shift_group"] in ("asueto", "incapacidad", "permiso", "notrabajado"):
+                if srow["shift_group"] in ("asueto", "incapacidad", "permiso", "notrabajado", "promocion"):
                     return jsonify({"error": f"No se puede usar {srow['name']} en la excepción"}), 400
                 rows_a.append({
                     "id": None,
@@ -1285,7 +1286,7 @@ def create_swap():
                         "abbr": row["abbr"],
                         "color": row["color"],
                         # horas reales de lo que había (respeta un horario escrito a mano, p. ej. 07–19)
-                        "minutes": 0 if row["is_off"] or row["shift_group"] == "notrabajado" else row_hours(row),
+                        "minutes": 0 if row["is_off"] or row["shift_group"] in ("notrabajado", "promocion") else row_hours(row),
                     })
 
             new_ids = []
@@ -1944,6 +1945,40 @@ def reject_swap(swap_id):
         conn.close()
 
 
+@api.post("/api/assignments/set_many")
+def set_many():
+    """Pone un turno en varios dias de una vez: los huecos grandes de un mes."""
+    data = request.get_json(silent=True) or {}
+    person_id = data.get("person_id")
+    shift_id = data.get("shift_id")
+    dates = [str(d) for d in (data.get("dates") or [])]
+    year = data.get("year")
+    month = data.get("month")
+    if not person_id or not shift_id or not dates:
+        return jsonify({"error": "person_id, shift_id y dates son obligatorios"}), 400
+    conn = get_db()
+    try:
+        shift = conn.execute("SELECT * FROM shifts WHERE id = ?", (shift_id,)).fetchone()
+        if not shift:
+            return jsonify({"error": "Turno no encontrado"}), 404
+        task = "REL" if shift["shift_group"] == "tarde" else ""
+        for date in dates:
+            conn.execute(
+                "DELETE FROM assignments WHERE person_id = ? AND date = ? "
+                "AND shift_id NOT IN (SELECT id FROM shifts WHERE shift_group IN ('asueto', 'incapacidad', 'permiso'))",
+                (person_id, date),
+            )
+            conn.execute(
+                "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, ?)",
+                (person_id, date, shift_id, task),
+            )
+            descanso_after_night(conn, person_id, date, shift["shift_group"])
+        conn.commit()
+        return jsonify(dump_state(conn, year, month))
+    finally:
+        conn.close()
+
+
 @api.post("/api/assignments/fill")
 def fill_month():
     data = request.get_json(silent=True) or {}
@@ -2093,7 +2128,7 @@ def fill_month():
             fill_span_shift(vacacion["id"])
         # No trabajado y Permiso se extienden igual: desde cada marca hasta la siguiente del mismo tipo
         # (esa cierra la racha y no abre otra) o hasta un turno de Mañana/Tarde/Noche.
-        for span_group in ("notrabajado", "permiso"):
+        for span_group in ("notrabajado", "permiso", "promocion"):
             extend_marker_run(conn, person_id, start, end, span_group)
         conn.commit()
         return jsonify(dump_state(conn, year, month))

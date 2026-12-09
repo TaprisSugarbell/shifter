@@ -3,6 +3,8 @@ package dev.shifter.mobile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Interinatos (beta): los contratos temporales de cada quien, con su fecha de inicio y de fin.
@@ -14,7 +16,7 @@ import java.time.LocalDate
 object Interinatos {
 
     /** Grupos que dejan libre a alguien: a esa persona se le puede estar cubriendo. */
-    val AUSENCIAS = setOf("vacacion", "permiso", "incapacidad", "notrabajado")
+    val AUSENCIAS = setOf("vacacion", "permiso", "incapacidad", "notrabajado", "promocion")
 
     /**
      * Qué es. Un interinato cubre a alguien y tiene principio y fin; un contrato dice que esa persona
@@ -48,7 +50,7 @@ object Interinatos {
     }
 
     /** Días que no son de contrato: el «No trabajado» lo dice, y el asueto lo tiene todo el equipo. */
-    private val FUERA_DE_CONTRATO = setOf("notrabajado", "asueto")
+    private val FUERA_DE_CONTRATO = setOf("notrabajado", "promocion", "asueto")
 
     fun enabled(settings: Map<String, String>) = settings["interinatos_beta"] == "1"
 
@@ -222,6 +224,7 @@ object Interinatos {
             .firstOrNull { it.days * 2 >= total } // le cubre al menos la mitad del periodo
         val motivo = when {
             mejor == null -> ""
+            "promocion" in mejor.groups -> "promocion"
             "vacacion" in mejor.groups -> "vacacion"
             "incapacidad" in mejor.groups -> "incapacidad"
             "permiso" in mejor.groups -> "permiso"
@@ -251,6 +254,44 @@ object Interinatos {
     /** Días de ese periodo que caen dentro de la ventana (un periodo abierto se mira hasta hoy). */
     fun daysIn(i: Interinato, desde: String, hasta: String, hoy: String): Int =
         days(maxOf(i.start, desde), minOf(endOr(i, hoy), hasta)).size
+
+    /** Números de un montón de interinatos: cuántos son, cuánto duran y cuál fue el más largo. */
+    data class Numeros(
+        val cuantos: Int,
+        val dias: Int,
+        val media: Int,
+        val personas: Int,
+        val masLargo: Pair<Int, Interinato>?,
+        val masCorto: Pair<Int, Interinato>?,
+        val contratos: Int,
+    )
+
+    /** Cuánto duró ese periodo (un contrato abierto se cuenta hasta hoy). */
+    fun length(i: Interinato, hoy: String): Int = days(i.start, endOr(i, hoy)).size
+
+    /**
+     * Las cuentas de una lista de interinatos (de una persona o de todo el equipo), ya recortada al
+     * periodo que se mira. Los contratos de planilla van aparte: no son interinatos.
+     */
+    fun numeros(pares: List<Pair<Int, Interinato>>, hoy: String): Numeros {
+        val inter = pares.filter { it.second.kind == "interinato" }
+        val dias = inter.sumOf { length(it.second, hoy) }
+        return Numeros(
+            cuantos = inter.size,
+            dias = dias,
+            media = if (inter.isEmpty()) 0 else dias / inter.size,
+            personas = inter.map { it.first }.distinct().size,
+            masLargo = inter.maxByOrNull { length(it.second, hoy) },
+            masCorto = inter.minByOrNull { length(it.second, hoy) },
+            contratos = pares.count { it.second.kind == "contrato" },
+        )
+    }
+
+    /** Todos los interinatos del equipo dentro de la ventana, con su persona. */
+    fun all(data: ShifterState, settings: Map<String, String>, desde: String, hasta: String, hoy: String): List<Pair<Int, Interinato>> =
+        data.people.flatMap { p ->
+            of(settings, p.id).filter { it.start <= hasta && endOr(it, hoy) >= desde }.map { p.id to it }
+        }
 
     /** Los números de una persona en esa ventana: lo registrado frente a lo que está pintado. */
     data class Resumen(
@@ -287,8 +328,39 @@ object Interinatos {
         )
     }
 
+    // --- recursos internos marcados a mano ---
+
+    /**
+     * A veces se sabe que alguien ya tiene plaza pero no desde cuándo. Se marca a mano en la opción
+     * «interinos_internos»: persona → prioridad (1 el primero; 0 = sin número, detrás de los que sí
+     * la tienen). No le quita ni un día de interinato: solo dice que ya es recurso interno, que es
+     * lo que manda al repartir la siguiente plaza.
+     */
+    fun internos(settings: Map<String, String>): Map<Int, Int> = runCatching {
+        val o = JSONObject(settings["interinos_internos"].orEmpty().ifEmpty { "{}" })
+        o.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to o.optInt(k, 0) } }.toMap()
+    }.getOrElse { emptyMap() }
+
+    /** El valor nuevo de la opción con esa persona marcada (o sin marcar) como recurso interno. */
+    fun withInterno(settings: Map<String, String>, personId: Int, interno: Boolean, orden: Int = 0): String {
+        val o = runCatching { JSONObject(settings["interinos_internos"].orEmpty().ifEmpty { "{}" }) }.getOrElse { JSONObject() }
+        if (interno) o.put(personId.toString(), orden.coerceAtLeast(0)) else o.remove(personId.toString())
+        return o.toString()
+    }
+
     /** Quién lleva más días de interinato: una fila por persona con interinatos. */
-    data class Rank(val personId: Int, val days: Int, val internal: Boolean, val since: String)
+    data class Rank(
+        val personId: Int,
+        val days: Int,
+        val internal: Boolean,
+        val since: String,
+        val orden: Int = 0,
+        /** Meses que lleva disponible (desde su primer interinato, o desde el inicio del periodo). */
+        val meses: Double = 0.0,
+    ) {
+        /** Días de interinato por mes disponible: así quien entró en octubre no sale perdiendo. */
+        val rate: Double get() = if (meses <= 0.0) 0.0 else days / meses
+    }
 
     /**
      * Para repartir una plaza: quién lleva más días de interinato hasta esa fecha. Quien ya es
@@ -301,19 +373,53 @@ object Interinatos {
         hasta: String,
         desde: String = "",
     ): List<Rank> {
+        val marcados = internos(settings)
         val filas = data.people.mapNotNull { p ->
             val list = of(settings, p.id)
-            if (list.isEmpty()) return@mapNotNull null
+            val marcado = marcados[p.id]
+            if (list.isEmpty() && marcado == null) return@mapNotNull null
             val dias = list.filter { it.kind == "interinato" }.sumOf { daysIn(it, desde, hasta, hasta) }
-            val interno = list.any { it.kind == "contrato" && it.start <= hasta }
-            Rank(p.id, dias, interno, entryDate(list))
+            val interno = marcado != null || list.any { it.kind == "contrato" && it.start <= hasta }
+            val entrada = entryDate(list)
+            // desde cuándo ha podido hacer interinatos dentro del periodo que se mira
+            val inicio = maxOf(entrada, desde).ifEmpty { entrada }
+            val meses = if (inicio.isEmpty()) 0.0 else days(inicio, hasta).size / 30.44
+            Rank(p.id, dias, interno, entrada, marcado ?: 0, meses)
         }
         return filas.sortedWith(
             compareByDescending<Rank> { it.internal }
-                .thenBy { if (it.internal) it.since else "" }
+                // entre internos manda la prioridad escrita a mano y, si no hay, la fecha de entrada
+                .thenBy { if (!it.internal) 0 else if (it.orden > 0) it.orden else 99 }
+                .thenBy { if (it.internal) it.since.ifEmpty { "9999-12-31" } else "" }
                 .thenByDescending { it.days }
                 .thenBy { it.since },
         )
+    }
+
+    /**
+     * Cómo va el reparto de interinatos. Ojo: los contratos no se parten. Cada uno dura lo que dura
+     * y puede alargarse (los de septiembre se dieron por dos meses y fueron cuatro), así que esto no
+     * reparte tiempo: solo dice cómo va la cuenta y a quién le tocaría el siguiente.
+     */
+    data class Equidad(val filas: List<Rank>, val media: Double, val mediaDias: Int, val score: Int, val siguiente: Int?)
+
+    /**
+     * Se mide el **ritmo**, no el total: días de interinato por mes disponible desde que cada quien
+     * empezó. Así, quien entró en octubre con 30 días en dos meses va igualado con quien lleva 200
+     * en un año, que es la verdad; con el total a secas salía siempre el último y hundía la nota.
+     * Quien lleva menos de diez días dentro no entra en la nota: todavía no hay de qué medir.
+     */
+    fun equidad(data: ShifterState, settings: Map<String, String>, hasta: String, desde: String = ""): Equidad {
+        val filas = ranking(data, settings, hasta, desde).sortedByDescending { it.rate }
+        val base = filas.filter { it.meses >= 0.33 }
+        val ritmos = base.map { it.rate }
+        val media = if (ritmos.isEmpty()) 0.0 else ritmos.average()
+        val sd = if (ritmos.size < 2) 0.0 else sqrt(ritmos.sumOf { (it - media) * (it - media) } / ritmos.size)
+        val score = if (media <= 0.0) 100 else (100 * (1 - sd / media)).roundToInt().coerceIn(0, 100)
+        // el siguiente: el de menor ritmo entre los que todavía no tienen plaza
+        val siguiente = base.filter { !it.internal }.minByOrNull { it.rate }?.personId
+        val mediaDias = if (filas.isEmpty()) 0 else filas.map { it.days }.average().roundToInt()
+        return Equidad(filas, media, mediaDias, score, siguiente)
     }
 
     data class Candidate(val personId: Int, val days: Int, val groups: Set<String>)
@@ -325,9 +431,31 @@ object Interinatos {
     fun interinos(data: ShifterState): Set<Int> =
         data.assignments.filter { data.shift(it.shiftId)?.group == "notrabajado" }.map { it.personId }.toSet()
 
+    /**
+     * Ausencias que ya tienen quien las cubra: alguien registró un interinato cubriendo a esa
+     * persona en esas fechas, así que no se vuelve a proponer (su vacación ya la cubrieron).
+     */
+    fun yaCubiertos(data: ShifterState, start: String, end: String): Set<Int> {
+        val out = mutableSetOf<Int>()
+        for (p in data.people) {
+            for (i in of(data.settings, p.id)) {
+                val id = i.coversId ?: continue
+                if (i.start <= end && endOr(i, "9999-12-31") >= start) out += id
+            }
+        }
+        return out
+    }
+
     /** Personas ausentes dentro del periodo: a esas se les puede estar cubriendo (interinos no). */
-    fun coverCandidates(data: ShifterState, personId: Int, start: String, end: String): List<Candidate> {
-        val fuera = interinos(data)
+    fun coverCandidates(
+        data: ShifterState,
+        personId: Int,
+        start: String,
+        end: String,
+        salvo: Int? = null,
+    ): List<Candidate> {
+        // fuera: los interinos (a ellos no se les cubre) y quien ya tiene su ausencia cubierta
+        val fuera = interinos(data) + (yaCubiertos(data, start, end) - setOfNotNull(salvo))
         return data.assignments
             .filter { it.personId != personId && it.personId !in fuera && it.date >= start && it.date <= end && data.shift(it.shiftId)?.group in AUSENCIAS }
             .groupBy { it.personId }

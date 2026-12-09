@@ -57,6 +57,10 @@ import dev.shifter.mobile.Interinatos.Interinato
 import dev.shifter.mobile.MainViewModel
 import dev.shifter.mobile.ShifterState
 import dev.shifter.mobile.UiState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -88,11 +92,15 @@ val ContractIcon: ImageVector by lazy {
 @Composable
 fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
     val data = ui.data ?: return
-    var personId by rememberSaveable(ui.personId) { mutableStateOf(ui.personId ?: data.people.firstOrNull()?.id ?: 0) }
+    // la persona es la misma de Mes y Resumen: se elige con la misma barra y queda elegida en toda la app
+    val person = ui.person ?: data.people.firstOrNull()
+    val personId = person?.id ?: 0
     var pickPerson by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Pair<Int, Interinato>?>(null) } // índice (-1 = nuevo) y datos
     var borrar by remember { mutableStateOf(-1) }
     var tab by rememberSaveable { mutableStateOf(0) } // 0 los suyos, 1 sugerencias, 2 equipo
+    var filtro by rememberSaveable { mutableStateOf(0) } // equipo: 0 todos, 1 sin plaza, 2 internos
+    var orden by rememberSaveable { mutableStateOf(0) }  // 0 plaza, 1 ritmo, 2 días, 3 nombre, 4 entrada
     var anio by rememberSaveable { mutableStateOf<Int?>(LocalDate.now().year) }
 
     val hoy = LocalDate.now().toString()
@@ -103,7 +111,6 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
     val hasta = Interinatos.yearEnd(year)
     val enRango = { a: String, b: String -> a <= hasta && (b.ifEmpty { "9999-12-31" }) >= desde }
 
-    val person = data.people.firstOrNull { it.id == personId }
     val list = Interinatos.of(data.settings, personId)
     val visibles = list.withIndex().filter { (_, i) -> enRango(i.start, Interinatos.endOr(i, hoy)) }
     // lo ya guardado no se vuelve a proponer, y a quien tiene vacaciones no se le propone nada:
@@ -130,27 +137,23 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        // la misma barra de Mes y Resumen: se elige el recurso aquí y queda elegido en toda la app
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Interinatos", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (person != null) PersonButton(person, { pickPerson = true }, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
             Text(
-                "BETA", Modifier
+                "BETA", Modifier.padding(start = 8.dp)
                     .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
-        // de quién son: se elige aquí mismo, sin salir de la pestaña
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            AssistChip(onClick = { pickPerson = true }, label = { Text(person?.display ?: "Elegir persona") },
-                trailingIcon = { Icon(Icons.Filled.KeyboardArrowDown, null) })
-            Spacer(Modifier.weight(1f))
-            if (puesto >= 0) {
-                val fila = tabla[puesto]
-                Text(
-                    "${puesto + 1}.º · ${if (fila.internal) "interno" else "${fila.days} días"}",
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        if (puesto >= 0) {
+            val fila = tabla[puesto]
+            Text(
+                "Interinatos · ${puesto + 1}.º de ${tabla.size} · ${if (fila.internal) "recurso interno" else "${fila.days} días"}",
+                Modifier.padding(start = 20.dp, top = 2.dp),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         // tres apartados, como el Resumen: así no hay que bajar hasta el final para añadir uno
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
@@ -226,6 +229,20 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                             Dato("${resumen.pintados}", "pintados", Modifier.weight(1f))
                             Dato("${resumen.sinRegistrar}", "sin registrar", Modifier.weight(1f))
                         }
+                        // sus números: cuántos interinatos, cuánto duran y cuál fue el más largo
+                        val mios = remember(data, personId, desde, hasta) {
+                            Interinatos.numeros(visibles.map { (_, i) -> personId to i }, hoy)
+                        }
+                        if (mios.cuantos > 0) {
+                            Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                                Dato("${mios.cuantos}", if (mios.cuantos == 1) "interinato" else "interinatos", Modifier.weight(1f))
+                                Dato("${mios.media}", "días de media", Modifier.weight(1f))
+                                Dato("${mios.masLargo?.let { Interinatos.length(it.second, hoy) } ?: 0}", "el más largo", Modifier.weight(1f))
+                            }
+                            mios.masLargo?.let { (_, i) ->
+                                Nota("El más largo fue del ${Interinatos.fmtDate(i.start)} al ${Interinatos.fmtDate(Interinatos.endOr(i, hoy))} (${Interinatos.duration(i.start, i.end)}).")
+                            }
+                        }
                         if (resumen.motivos.isNotEmpty()) {
                             Nota(resumen.motivos.joinToString(" · ") { (r, n) ->
                                 "${Interinatos.MOTIVOS.firstOrNull { it.first == r }?.second?.lowercase() ?: "sin decir"} $n"
@@ -296,32 +313,116 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                     onClick = { nuevo() }, enabled = ui.canEdit,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
                 ) { Text("Añadir a mano") }
+                // ya tiene plaza pero no se sabe desde cuándo: se marca a mano, con su prioridad
+                val marcados = Interinatos.internos(data.settings)
+                val marcado = marcados[personId]
+                InterCard(MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Ya es recurso interno", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Para cuando no se sabe la fecha de la plaza. No le quita días de interinato: solo le da la prioridad de los internos.",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = marcado != null, enabled = ui.canEdit,
+                            onCheckedChange = { on -> vm.saveSettings(mapOf("interinos_internos" to Interinatos.withInterno(data.settings, personId, on, marcado ?: 0))) },
+                        )
+                    }
+                    if (marcado != null) {
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Prioridad", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                            IconButton(onClick = { vm.saveSettings(mapOf("interinos_internos" to Interinatos.withInterno(data.settings, personId, true, (marcado - 1).coerceAtLeast(0)))) },
+                                enabled = ui.canEdit && marcado > 0) { Text("−") }
+                            Text(if (marcado > 0) "$marcado.º" else "sin número", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleSmall)
+                            IconButton(onClick = { vm.saveSettings(mapOf("interinos_internos" to Interinatos.withInterno(data.settings, personId, true, marcado + 1))) },
+                                enabled = ui.canEdit) { Text("+") }
+                        }
+                        Nota("1 es el primero en la fila para la plaza. Sin número va detrás de los que sí lo tienen.", 0.dp)
+                    }
+                }
             }
 
             else -> {
                 if (tabla.isEmpty()) {
                     Nota("Todavía nadie tiene interinatos en ${if (year == null) "el historial" else year.toString()}.", 16.dp)
                 } else {
+                    val numeros = remember(data, desde, hasta) {
+                        Interinatos.numeros(Interinatos.all(data, data.settings, desde, hasta, hoy), hoy)
+                    }
                     InterCard(MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Row(Modifier.fillMaxWidth()) {
                             Dato("${tabla.size}", "personas", Modifier.weight(1f))
                             Dato("${tabla.count { it.internal }}", "internos", Modifier.weight(1f))
                             Dato("${tabla.sumOf { it.days }}", "días", Modifier.weight(1f))
                         }
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth()) {
+                            Dato("${numeros.cuantos}", "interinatos", Modifier.weight(1f))
+                            Dato("${numeros.media}", "días de media", Modifier.weight(1f))
+                            Dato("${numeros.masLargo?.let { Interinatos.length(it.second, hoy) } ?: 0}", "el más largo", Modifier.weight(1f))
+                        }
+                        numeros.masLargo?.let { (pid, i) ->
+                            val quien = data.people.firstOrNull { it.id == pid }?.display ?: "?"
+                            Nota(
+                                "El más largo: $quien, ${Interinatos.duration(i.start, i.end)} (del ${Interinatos.fmtDate(i.start)} al ${Interinatos.fmtDate(Interinatos.endOr(i, hoy))})." +
+                                    (numeros.masCorto?.let { (pid2, c) ->
+                                        " El más corto: ${data.people.firstOrNull { it.id == pid2 }?.display ?: "?"}, ${Interinatos.length(c, hoy)} días."
+                                    } ?: ""),
+                                0.dp,
+                            )
+                        }
                     }
+                    EquidadInterinatos(data, minOf(hoy, hasta), desde) { vm.setPerson(it); tab = 0 }
+                    // quiénes se ven y en qué orden
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf("Todos", "Sin plaza", "Internos").forEachIndexed { k, texto ->
+                            FilterChip(selected = filtro == k, onClick = { filtro = k }, label = { Text(texto) })
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("Orden", Modifier.padding(end = 2.dp, top = 8.dp), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        listOf("Plaza", "Ritmo", "Días", "Nombre", "Entrada").forEachIndexed { k, texto ->
+                            FilterChip(selected = orden == k, onClick = { orden = k }, label = { Text(texto) })
+                        }
+                    }
+                    val filtrada = tabla
+                        .filter { when (filtro) { 1 -> !it.internal; 2 -> it.internal; else -> true } }
+                        .let { l ->
+                            when (orden) {
+                                1 -> l.sortedByDescending { it.rate }
+                                2 -> l.sortedByDescending { it.days }
+                                3 -> l.sortedBy { f -> data.people.firstOrNull { it.id == f.personId }?.display?.lowercase().orEmpty() }
+                                4 -> l.sortedBy { it.since.ifEmpty { "9999-12-31" } }
+                                else -> l
+                            }
+                        }
                     InterCard(MaterialTheme.colorScheme.surfaceContainer) {
-                        tabla.forEachIndexed { k, fila ->
+                        if (filtrada.isEmpty()) Nota("Nadie con ese filtro.", 0.dp)
+                        filtrada.forEachIndexed { k, fila ->
                             if (k > 0) HorizontalDivider(Modifier.padding(vertical = 2.dp))
                             val p = data.people.firstOrNull { it.id == fila.personId }
-                            Row(Modifier.fillMaxWidth().clickable { personId = fila.personId; tab = 0 }.padding(vertical = 4.dp),
+                            Row(Modifier.fillMaxWidth().clickable { vm.setPerson(fila.personId); tab = 0 }.padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text("${k + 1}.", Modifier.width(26.dp), style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Column(Modifier.weight(1f)) {
                                     Text(p?.display ?: "?", fontWeight = if (fila.personId == personId) FontWeight.Bold else FontWeight.Normal)
                                     Text(
-                                        if (fila.internal) "Recurso interno desde el ${Interinatos.fmtDate(fila.since)}"
-                                        else "Desde el ${Interinatos.fmtDate(fila.since)}",
+                                        when {
+                                            fila.internal && fila.since.isEmpty() ->
+                                                "Recurso interno" + if (fila.orden > 0) " · prioridad ${fila.orden}" else " · sin fecha"
+                                            fila.internal -> "Recurso interno desde el ${Interinatos.fmtDate(fila.since)}"
+                                            else -> "Desde el ${Interinatos.fmtDate(fila.since)}"
+                                        },
                                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -345,7 +446,7 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
 
     if (pickPerson) {
         PersonSheet(data, personId, ui.recents, multi = false, selected = emptySet(),
-            onPick = { personId = it; pickPerson = false }, onClear = {}, onDismiss = { pickPerson = false })
+            onPick = { vm.setPerson(it); pickPerson = false }, onClear = {}, onDismiss = { pickPerson = false })
     }
     if (borrar >= 0) {
         val i = list.getOrNull(borrar)
@@ -380,6 +481,72 @@ private fun recortar(a: Interinatos.Issue, desde: String, hasta: String): Interi
 }
 
 /** Un número grande con su palabra debajo. */
+/**
+ * Cómo va el reparto de interinatos: los días de cada quien, la media y a quién le tocaría el
+ * siguiente. Ojo: los contratos no se parten. Cada uno dura lo que dura y puede alargarse, así que
+ * esto no reparte tiempo, solo enseña la cuenta.
+ */
+@Composable
+fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", onPerson: ((Int) -> Unit)? = null) {
+    val eq = remember(data, desde, hasta) { Interinatos.equidad(data, data.settings, hasta, desde) }
+    if (eq.filas.isEmpty()) return
+    val max = eq.filas.maxOf { it.rate }.coerceAtLeast(0.1)
+    fun n1(v: Double) = String.format(java.util.Locale.getDefault(), "%.1f", v)
+    val primary = MaterialTheme.colorScheme.primary
+    InterCard(MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Equidad de interinatos", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(
+                "${eq.score}/100", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                color = if (eq.score >= 80) Color(0xFF34D399) else if (eq.score >= 55) Color(0xFFF6A92B) else MaterialTheme.colorScheme.error,
+            )
+        }
+        Text(
+            "Ritmo medio: ${n1(eq.media)} días de interinato por mes · ${eq.mediaDias} días de media entre ${eq.filas.size}",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        eq.filas.forEach { fila ->
+            val p = data.people.firstOrNull { it.id == fila.personId }
+            Row(
+                Modifier.fillMaxWidth().let { m -> if (onPerson == null) m else m.clickable { onPerson(fila.personId) } }.padding(vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.width(104.dp)) {
+                    Text(
+                        (p?.display ?: "?") + if (fila.internal) " ·interno" else "",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${fila.days} d en ${n1(fila.meses)} m",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                Box(Modifier.weight(1f).height(12.dp)) {
+                    Box(Modifier.fillMaxWidth().fillMaxHeight().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceVariant))
+                    Box(Modifier.fillMaxWidth((fila.rate / max).toFloat().coerceIn(0f, 1f)).fillMaxHeight().clip(MaterialTheme.shapes.small).background(primary))
+                }
+                Text(n1(fila.rate), Modifier.width(44.dp).padding(start = 6.dp), style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold)
+            }
+        }
+        eq.siguiente?.let { sig ->
+            val p = data.people.firstOrNull { it.id == sig }
+            Text(
+                "Por ritmo, el siguiente sería ${p?.display ?: "?"}.",
+                Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = primary,
+            )
+        }
+        Nota(
+            "La barra es el ritmo: días de interinato por mes desde que cada quien empezó, así quien entró en octubre no sale perdiendo por llevar menos tiempo. " +
+                "Los contratos no se parten: cada uno dura lo que dura y puede alargarse (los de septiembre se dieron por dos meses y fueron cuatro), así que esto no reparte tiempo, solo enseña cómo va la cuenta.",
+            0.dp,
+        )
+    }
+}
+
 @Composable
 private fun Dato(valor: String, texto: String, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -461,7 +628,7 @@ private fun InterinatoDialog(base: Interinato, editando: Boolean, data: ShifterS
     val abierto = kind == "contrato" // un contrato no termina: la fecha de «hasta» no hace falta
     val ok = fecha.matches(start) && (abierto || (fecha.matches(end) && end >= start))
     // a quién se puede estar cubriendo: quien esté de vacación, permiso, incapacidad o no trabajado
-    val ausentes = if (ok && !abierto) Interinatos.coverCandidates(data, personId, start, end) else emptyList()
+    val ausentes = if (ok && !abierto) Interinatos.coverCandidates(data, personId, start, end, salvo = base.coversId) else emptyList()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -522,7 +689,7 @@ private fun InterinatoDialog(base: Interinato, editando: Boolean, data: ShifterS
  * era engorroso y fácil de equivocar.
  */
 @Composable
-private fun FechaCampo(label: String, iso: String, onChange: (String) -> Unit) {
+internal fun FechaCampo(label: String, iso: String, onChange: (String) -> Unit) {
     val hoy = LocalDate.now()
     val d = runCatching { LocalDate.parse(iso) }.getOrNull()
     var dia by remember(iso) { mutableStateOf(d?.dayOfMonth?.toString() ?: "") }

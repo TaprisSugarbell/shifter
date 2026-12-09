@@ -53,7 +53,7 @@ object Patterns {
             val shift = st.shift(a.shiftId) ?: continue
             val abbr = shift.abbr.uppercase()
             if (abbr.isEmpty()) continue
-            if (shift.group == "notrabajado") noJob += abbr
+            if (shift.group == "notrabajado" || shift.group == "promocion") noJob += abbr
             // un día con dos turnos cuenta solo con el primero
             byPerson.getOrPut(a.personId) { HashMap() }.putIfAbsent(a.date, abbr)
         }

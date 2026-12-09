@@ -938,6 +938,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         local("/api/assignments/fill", JSONObject().put("person_id", p.id).put("year", _ui.value.month.year).put("month", _ui.value.month.monthValue), ok = "Mes rellenado")
     }
 
+    /** Pinta ese turno en esos días (los huecos de un mes), uno a uno: el resto se queda como está. */
+    fun paintDays(personId: Int, days: List<LocalDate>, shiftId: Int, ok: String? = null) {
+        if (days.isEmpty()) return toast("No quedaban días que poner")
+        local(
+            "/api/assignments/set_many",
+            JSONObject().put("person_id", personId).put("shift_id", shiftId)
+                .put("dates", JSONArray(days.map { it.toString() })),
+            ok = ok,
+        )
+    }
+
     fun clearMonth() = _ui.value.person?.let { p ->
         local("/api/assignments/clear", JSONObject().put("person_id", p.id).put("year", _ui.value.month.year).put("month", _ui.value.month.monthValue), ok = "Mes borrado")
     }

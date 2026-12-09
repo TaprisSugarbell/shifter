@@ -113,17 +113,26 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
             val sinPintar = remember(data, ui.month) {
                 data?.people?.count { p -> (1..ui.month.lengthOfMonth()).any { d -> data.of(p.id, ui.month.atDay(d).toString()).isEmpty() } } ?: 0
             }
+            // con los interinatos encendidos hay un apartado más: cómo va su reparto
+            val conInterinatos = data != null && dev.shifter.mobile.Interinatos.enabled(data.settings)
+            if (apartado == 3 && !conInterinatos) apartado = 0
+            val secciones = listOfNotNull(
+                "Día" to 0,
+                "Pendientes" to sinPintar,
+                "Personas" to (data?.people?.size ?: 0),
+                ("Interinatos" to 0).takeIf { conInterinatos },
+            )
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                listOf("Día" to 0, "Pendientes" to sinPintar, "Personas" to (data?.people?.size ?: 0))
-                    .forEachIndexed { k, (texto, n) ->
-                        SegmentedButton(
-                            selected = apartado == k, onClick = { apartado = k }, icon = {},
-                            shape = SegmentedButtonDefaults.itemShape(k, 3),
-                        ) { Text(if (n > 0) "$texto ($n)" else texto, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
-                    }
+                secciones.forEachIndexed { k, (texto, n) ->
+                    SegmentedButton(
+                        selected = apartado == k, onClick = { apartado = k }, icon = {},
+                        shape = SegmentedButtonDefaults.itemShape(k, secciones.size),
+                    ) { Text(if (n > 0) "$texto ($n)" else texto, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
+                }
             }
             when {
                 data == null -> Text("Cargando…", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                apartado == 3 -> EquidadInterinatos(data, LocalDate.now().toString(), onPerson = { verPersona = it })
                 apartado == 2 -> PeopleSection(data, ui, vm)
                 apartado == 1 -> PendingCard(data, ui.month, onPerson = { verPersona = it })
                 else -> {

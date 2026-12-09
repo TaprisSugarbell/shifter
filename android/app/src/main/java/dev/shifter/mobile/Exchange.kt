@@ -330,7 +330,7 @@ val SWAPPABLE = setOf("mañana", "tarde", "noche")
 /** Días en los que esa persona no está: no se pueden dar ni recibir turnos en ellos. */
 val AWAY_LABELS = mapOf(
     "permiso" to "permiso", "incapacidad" to "incapacidad",
-    "notrabajado" to "no trabajado", "vacacion" to "vacación",
+    "notrabajado" to "no trabajado", "vacacion" to "vacación", "promocion" to "promoción",
 )
 
 /**

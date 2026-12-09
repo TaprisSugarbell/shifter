@@ -1165,7 +1165,7 @@ private fun DaySheet(date: LocalDate, data: ShifterState, person: Person, ui: Ui
 
 /** Asignaciones que tiene que haber cada día (como el botón «Asignaciones» de la web). */
 private val REQUIRED_TASKS = listOf("noche" to listOf("I", "J", "K"), "mañana" to listOf("A", "B", "E", "F", "G", "H"))
-private val HIDDEN_GROUPS = setOf("libre", "asueto", "vacacion", "notrabajado", "permiso")
+private val HIDDEN_GROUPS = setOf("libre", "asueto", "vacacion", "notrabajado", "promocion", "permiso")
 
 /** Códigos de una asignación: «CD PR», «CD/PR» o «CD, PR» son dos, y "F/G" o "FG" cuentan como F y G. */
 private fun taskCodes(a: Assignment): List<String> =

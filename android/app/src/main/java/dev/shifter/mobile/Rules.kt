@@ -34,7 +34,7 @@ fun ShifterState.hasCustom(base: String, ym: YearMonth): Boolean =
 
 enum class CompareMode { Shifts, Free }
 
-private val FREE_GROUPS = setOf("libre", "asueto", "vacacion", "notrabajado", "incapacidad", "descanso")
+private val FREE_GROUPS = setOf("libre", "asueto", "vacacion", "notrabajado", "promocion", "incapacidad", "descanso")
 private val WORK_GROUPS = setOf("mañana", "tarde", "noche")
 
 private fun ShifterState.interval(a: Assignment): IntRange? {

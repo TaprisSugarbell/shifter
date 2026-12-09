@@ -191,7 +191,7 @@ private val MARKER = dev.shifter.mobile.MARKER_GROUPS
 
 // Días que no cuentan para la equidad: nadie elige estar de vacaciones ese mes, sin contrato,
 // con un imprevisto o enfermo. Se compara a cada quien solo por los días en que estuvo disponible.
-private val AWAY = setOf("vacacion", "notrabajado", "permiso", "incapacidad")
+private val AWAY = setOf("vacacion", "notrabajado", "permiso", "incapacidad", "promocion")
 
 /** 3 → "3"; 3.67 → "3.7" (las medias del equipo con un decimal). */
 private fun num(v: Double): String = if (v % 1.0 == 0.0) "${v.toInt()}" else "%.1f".format(java.util.Locale.US, v)
@@ -357,7 +357,7 @@ private class V2Metrics(val data: ShifterState, val start: LocalDate, val end: L
             val l = byDate[d.toString()].orEmpty()
             val counts = l.groupBy { it.personId }.values.mapNotNull { rows ->
                 val gs = rows.mapNotNull { data.shift(it.shiftId) }
-                if (gs.any { it.group in setOf("notrabajado", "permiso", "incapacidad") }) null
+                if (gs.any { it.group in setOf("notrabajado", "permiso", "incapacidad", "promocion") }) null
                 else gs.firstOrNull { it.group in WORK && !it.isOff }?.group
             }.groupingBy { it }.eachCount()
             d to counts

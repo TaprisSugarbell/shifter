@@ -972,7 +972,7 @@ function freeMatchScore(date, map) {
   const aps = (map.get(pid)?.get(date) || []).filter((a) => !isNtAssignment(a));
   const ids = matchCompareIds();
   if (!ids.length) return null;
-  const FREE = new Set(["libre", "asueto", "vacacion", "notrabajado", "incapacidad", "descanso"]);
+  const FREE = new Set(["libre", "asueto", "vacacion", "notrabajado", "promocion", "incapacidad", "descanso"]);
   const freeOf = (list) => list.filter((a) => {
     const s = shiftById(a.shift_id);
     return s && FREE.has(s.shift_group || "");
@@ -1263,7 +1263,8 @@ function shiftRank(s) {
   if (g === "incapacidad") return 5;
   if (g === "vacacion") return 6;
   if (g === "notrabajado") return 7;
-  return 8;
+  if (g === "promocion") return 8;
+  return 9;
 }
 
 function isMarkerAssignment(a) {
@@ -1710,7 +1711,7 @@ function renderQuickbar() {
   }
   const shiftsEl = $("#qbShifts");
   shiftsEl.innerHTML = "";
-  const qbOrder = { mañana: 0, noche: 1, tarde: 2, asueto: 3, libre: 4, descanso: 5, incapacidad: 6, vacacion: 7, notrabajado: 8 };
+  const qbOrder = { mañana: 0, noche: 1, tarde: 2, asueto: 3, libre: 4, descanso: 5, incapacidad: 6, vacacion: 7, notrabajado: 8, promocion: 9 };
   const qbShifts = [...state.shifts].sort(
     (a, b) => ((qbOrder[a.shift_group || ""] ?? 9) - (qbOrder[b.shift_group || ""] ?? 9)) || (a.sort_order - b.sort_order)
   );
@@ -2085,7 +2086,7 @@ function renderPopover() {
     const s = shiftById(a.shift_id);
     return s && (s.shift_group || "") === "permiso";
   });
-  const visibleGroups = groups.filter((g) => !g.shift || !["libre", "asueto", "vacacion", "notrabajado", "permiso"].includes(g.shift.shift_group || ""));
+  const visibleGroups = groups.filter((g) => !g.shift || !["libre", "asueto", "vacacion", "notrabajado", "promocion", "permiso"].includes(g.shift.shift_group || ""));
   const descansoGroup = visibleGroups.find((g) => g.shift && (g.shift.shift_group || "") === "descanso");
   if (!visibleGroups.length) html = `<div class="empty-note">Sin asignaciones este día.</div>`;
   const rowHtml = (row, color, workable) => {
@@ -2985,7 +2986,7 @@ async function handleSwapCellClick(date) {
     renderSwapPanel();
     return;
   }
-  const AWAY = ["incapacidad", "permiso", "notrabajado", "vacacion"];
+  const AWAY = ["incapacidad", "permiso", "notrabajado", "vacacion", "promocion"];
   const pickWork = (pid, date) => {
     const assigns = (map.get(pid) || new Map()).get(date) || [];
     // el día entero queda fuera si no está (permiso, incapacidad, vacación), aunque debajo tenga turno
@@ -3288,7 +3289,7 @@ function ownAdjustDelta(sw) {
   const days = byPersonDate().get(state.activePersonId) || new Map();
   const minsOf = (sid) => {
     const s = shiftById(sid);
-    if (!s || s.is_off || ["asueto", "incapacidad", "permiso", "notrabajado"].includes(s.shift_group || "")) return 0;
+    if (!s || s.is_off || ["asueto", "incapacidad", "permiso", "notrabajado", "promocion"].includes(s.shift_group || "")) return 0;
     return durOf({ shift_id: sid });
   };
   const workOn = (date) => (days.get(date) || []).filter((a) => !isMarkerAssignment(a)).reduce((s, a) => s + minsOf(a.shift_id), 0);

@@ -2,11 +2,11 @@
    Usa los datos que ya carga app.js (state.stats.assignments = todo el historial). */
 (function () {
   const WORK = new Set(["mañana", "tarde", "noche"]);
-  const SKIP = new Set(["notrabajado", "permiso", "incapacidad"]);
+  const SKIP = new Set(["notrabajado", "permiso", "incapacidad", "promocion"]);
   // Días que no cuentan para la equidad: vacación, no trabajado, permiso e incapacidad.
   // Nadie elige estar de vacaciones ese mes, sin contrato, con un imprevisto o enfermo: se compara
   // a cada quien solo por los días en que estuvo disponible.
-  const AWAY = new Set(["vacacion", "notrabajado", "permiso", "incapacidad"]);
+  const AWAY = new Set(["vacacion", "notrabajado", "permiso", "incapacidad", "promocion"]);
   const WD = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
   let period = "mes"; // mes | trimestre | año
   let fairMetric = "hours";

@@ -101,7 +101,9 @@ class Engine(state: ShifterState) {
     private fun offRun(pid: Int, date: String): Boolean {
         val d = LocalDate.parse(date)
         fun off(day: LocalDate): Boolean {
-            val e = on(pid, day.toString()).filter { groupOf(it) !in setOf("notrabajado", "permiso") }
+            // la vacación no es un libre: no cuenta para la racha (si no, no se podía poner un
+            // Libre al lado de una vacación de tres semanas)
+            val e = on(pid, day.toString()).filter { groupOf(it) !in setOf("notrabajado", "permiso", "promocion", "vacacion") }
             return e.isNotEmpty() && e.all { offOf(it) }
         }
         var run = 1
@@ -217,6 +219,10 @@ class Engine(state: ShifterState) {
             path == "/api/assignments/togglelead" -> toggleLead(body.getInt("person_id"), body.getString("date"), body.optString("group").ifEmpty { null })
             path == "/api/assignments/sequence" -> sequence(body.getInt("person_id"), body.getString("start_date"), body.getJSONArray("tokens"))
             path == "/api/assignments/task_sequence" -> taskSequence(body.getInt("person_id"), body.getString("start_date"), body.getJSONArray("tokens"))
+            path == "/api/assignments/set_many" -> {
+                val arr = body.optJSONArray("dates") ?: JSONArray()
+                setMany(body.getInt("person_id"), (0 until arr.length()).map { arr.getString(it) }, body.getInt("shift_id"))
+            }
             path == "/api/assignments/clear" -> clearMonth(body.getInt("person_id"), YearMonth.of(body.getInt("year"), body.getInt("month")))
             path == "/api/assignments/fill" -> fillMonth(body.getInt("person_id"), YearMonth.of(body.getInt("year"), body.getInt("month")))
             path == "/api/assignments" && method == "POST" -> createAssignment(body)
@@ -351,7 +357,7 @@ class Engine(state: ShifterState) {
             return
         }
         if (s.isOff) {
-            if (s.group !in setOf("vacacion", "notrabajado", "permiso") && offRun(pid, date)) throw RuleError("No puede haber 5 libres seguidos (incluye descanso)")
+            if (s.group !in setOf("vacacion", "notrabajado", "permiso", "promocion") && offRun(pid, date)) throw RuleError("No puede haber 5 libres seguidos (incluye descanso)")
             val hadNight = existing.any { groupOf(it) == "noche" }
             asg.removeAll { it.personId == pid && it.date == date && groupOf(it) != "asueto" }
             insert(pid, date, shiftId)
@@ -476,6 +482,20 @@ class Engine(state: ShifterState) {
         if (sid != row.shiftId) descansoAfterNight(row.personId, row.date, s.group)
     }
 
+    /**
+     * Pone ese turno en varios días de una vez: los huecos grandes de un mes (una vacación, un «no
+     * trabajado»…). Va en una sola operación a propósito: día por día eran treinta copias del plan
+     * entero y la app se quedaba sin memoria.
+     */
+    private fun setMany(pid: Int, dates: List<String>, shiftId: Int) {
+        val s = shift(shiftId) ?: throw RuleError("Turno no encontrado")
+        for (d in dates) {
+            asg.removeAll { it.personId == pid && it.date == d && groupOf(it) !in markers }
+            insert(pid, d, s.id, if (s.group == "tarde") "REL" else "")
+            descansoAfterNight(pid, d, s.group)
+        }
+    }
+
     private fun sequence(pid: Int, start: String, tokens: JSONArray) {
         val d0 = LocalDate.parse(start)
         val last = YearMonth.from(d0).lengthOfMonth()
@@ -543,10 +563,13 @@ class Engine(state: ShifterState) {
 
     private val markers = setOf("asueto", "incapacidad", "permiso")
 
+    /** Días en los que la persona no está en esta área: no son horas ni cuentan como contrato. */
+    private val SIN_CONTRATO = setOf("notrabajado", "promocion")
+
     /** Minutos de trabajo de un turno con su horario normal (0 si es libre, descanso, asueto, NT…). */
     private fun workMinutes(shiftId: Int): Int {
         val s = shift(shiftId) ?: return 0
-        if (s.isOff || s.group in markers || s.group == "notrabajado") return 0
+        if (s.isOff || s.group in markers || s.group in SIN_CONTRATO) return 0
         return durationMinutes(s.start, s.end)
     }
 
@@ -564,7 +587,7 @@ class Engine(state: ShifterState) {
         if (entries.isEmpty()) throw RuleError("Datos incompletos para el cambio")
         val rows = entries.map { e ->
             val s = shift(e.optInt("shift_id")) ?: throw RuleError("Turno no encontrado")
-            if (s.group in markers || s.group == "notrabajado") throw RuleError("No se puede usar ${s.name} en la excepción")
+            if (s.group in markers || s.group in SIN_CONTRATO) throw RuleError("No se puede usar ${s.name} en la excepción")
             e.optString("date") to s
         }
         val dates = rows.map { it.first }
@@ -577,7 +600,7 @@ class Engine(state: ShifterState) {
         val prev = mutableListOf<JSONObject>()
         fun capture(day: String) = on(pid, day).filter { groupOf(it) !in markers }.forEach { a ->
             val s = shift(a.shiftId) ?: return@forEach
-            val mins = if (s.isOff || s.group == "notrabajado") 0 else durationMinutes(a.customStart ?: s.start, a.customEnd ?: s.end)
+            val mins = if (s.isOff || s.group in SIN_CONTRATO) 0 else durationMinutes(a.customStart ?: s.start, a.customEnd ?: s.end)
             prev += shiftItem(day, s).put("minutes", mins) // horas reales (respeta un horario escrito a mano)
         }
         val targets = mutableListOf<JSONObject>()
@@ -891,7 +914,7 @@ class Engine(state: ShifterState) {
         }
         // No trabajado y Permiso: se extienden igual sobre libres, vacíos y asuetos, desde cada marca hasta
         // la siguiente del mismo tipo (esa cierra la racha y no abre otra) o hasta un turno de Mañana/Tarde/Noche
-        for (group in listOf("notrabajado", "permiso")) extendMarkerRun(pid, ym, endEx, group)
+        for (group in listOf("notrabajado", "permiso", "promocion")) extendMarkerRun(pid, ym, endEx, group)
     }
 
     companion object {
@@ -899,7 +922,7 @@ class Engine(state: ShifterState) {
             "theme", "first_day", "show_week_of_month", "show_week_hours", "highlight_weekends", "weekly_hours_target",
             "weekend_border_color", "weekend_letter_color", "pay_day", "meeting_day", "export_tasks", "show_adjacent_days",
             "mt_ask", "swap_overlay_letters", "swap_highlight_cells", "utc_clock", "utc_offset", "stats_v2", "finance_enabled", "finance",
-            "asuetos_nacionales", "interinatos_beta", "interinatos",
+            "asuetos_nacionales", "interinatos_beta", "interinatos", "interinos_internos",
         )
 
         /** Aplica una op y calcula qué toca (para que la PC decida quién cambió algo más tarde). */

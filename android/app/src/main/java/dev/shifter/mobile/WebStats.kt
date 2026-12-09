@@ -94,7 +94,7 @@ class StatsIndex(val data: ShifterState, val month: YearMonth, val interval: Pai
     private fun days(pid: Int, p: Period): Map<String, List<Assignment>> =
         daysCache.getOrPut(pid to p) { byPerson[pid].orEmpty().filter { inPeriod(it.date, p) }.groupBy { it.date } }
 
-    private fun skipDay(list: List<Assignment>) = list.any { group(it) in setOf("notrabajado", "permiso") }
+    private fun skipDay(list: List<Assignment>) = list.any { group(it) in setOf("notrabajado", "permiso", "promocion") }
 
     fun monthCounts(pid: Int): WebMonthCounts = monthCache.getOrPut(pid) { monthCountsOf(pid) }
 
@@ -160,7 +160,7 @@ class StatsIndex(val data: ShifterState, val month: YearMonth, val interval: Pai
 
     /** Días en los que la persona no está (permiso, incapacidad, no trabajado): no cuentan. */
     private fun awayDates(pid: Int): Set<String> = awayCache.getOrPut(pid) {
-        byPerson[pid].orEmpty().filter { group(it) in setOf("incapacidad", "notrabajado", "permiso") }.map { it.date }.toSet()
+        byPerson[pid].orEmpty().filter { group(it) in setOf("incapacidad", "notrabajado", "permiso", "promocion") }.map { it.date }.toSet()
     }
 
     fun taskCount(pid: Int, key: String, p: Period): Int = countCache.getOrPut(Triple(pid, key, p)) {

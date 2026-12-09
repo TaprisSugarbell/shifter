@@ -144,7 +144,7 @@ data class ShifterState(
 
         val GROUP_ORDER = mapOf(
             "mañana" to 0, "noche" to 1, "tarde" to 2, "asueto" to 3, "libre" to 4,
-            "descanso" to 5, "incapacidad" to 6, "vacacion" to 7, "notrabajado" to 8,
+            "descanso" to 5, "incapacidad" to 6, "vacacion" to 7, "notrabajado" to 8, "promocion" to 9,
         )
 
         /** Días «MM-DD» guardados como asueto nacional: se repiten todos los años. */

@@ -10,8 +10,8 @@ from datetime import datetime, timedelta
 
 WORK_GROUPS = ("mañana", "tarde", "noche")
 # Días en los que esa persona no está: no se pueden dar ni recibir turnos en ellos
-AWAY_GROUPS = ("permiso", "incapacidad", "notrabajado", "vacacion")
-AWAY_LABELS = {"permiso": "permiso", "incapacidad": "incapacidad", "notrabajado": "no trabajado", "vacacion": "vacación"}
+AWAY_GROUPS = ("permiso", "incapacidad", "notrabajado", "vacacion", "promocion")
+AWAY_LABELS = {"permiso": "permiso", "incapacidad": "incapacidad", "notrabajado": "no trabajado", "vacacion": "vacación", "promocion": "promoción"}
 GROUP_ABBR = {"mañana": "M", "tarde": "T", "noche": "N"}
 GROUP_HOURS = {"mañana": 8 * 60, "tarde": 8 * 60, "noche": 16 * 60}
 
@@ -156,7 +156,8 @@ def off_day_entries(conn, person_id, dmin, dmax):
         (person_id, dmin.strftime("%Y-%m-%d"), dmax.strftime("%Y-%m-%d")),
     ).fetchall()
     for row in rows:
-        if row["shift_group"] in ("notrabajado", "permiso"):
+        # la vacacion no es un libre: no cuenta para la racha de 5
+        if row["shift_group"] in ("notrabajado", "permiso", "promocion", "vacacion"):
             continue
         per_date[row["date"]].append((row["aid"], row["is_off"]))
     return per_date

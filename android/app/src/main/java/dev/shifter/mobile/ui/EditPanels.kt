@@ -71,6 +71,9 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
     var sequence by rememberSaveable { mutableStateOf(false) }
     var taskGroup by rememberSaveable { mutableStateOf<String?>(null) } // Asignac.: turno elegido (mañana/noche)
+    // los huecos grandes al rellenar: se guardan en texto para que girar el móvil no cierre el diálogo
+    var huecoTxt by rememberSaveable { mutableStateOf<String?>(null) }
+    var vacDesde by rememberSaveable { mutableStateOf<String?>(null) }   // vacación: día en que empieza
     val person = ui.person
     Surface(
         Modifier.fillMaxWidth(),
@@ -197,7 +200,14 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                         ActionChip("Crear cambio", ui.tool == Tool.Swap) { vm.pickTool(Tool.Swap) }
                         ActionChip("Marcar día ✎", ui.tool == Tool.Manual) { vm.pickTool(Tool.Manual) }
                         ActionChip("Secuencia…", false) { sequence = true }
-                        ActionChip("Rellenar mes", false) { confirm = "fill" }
+                        ActionChip("Rellenar mes", false) {
+                            // un hueco grande casi nunca son Libres: se pregunta qué pasó
+                            val vacios = person?.let { p ->
+                                (1..ui.month.lengthOfMonth()).map { ui.month.atDay(it) }
+                                    .filter { d -> data.of(p.id, d.toString()).isEmpty() }
+                            }.orEmpty()
+                            if (vacios.size > 10) huecoTxt = vacios.joinToString(",") else confirm = "fill"
+                        }
                         ActionChip("Borrar mes", false, danger = true) { confirm = "clear" }
                     }
                 }
@@ -217,7 +227,90 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
         )
     }
     if (sequence) SequenceDialog(ui, vm) { sequence = false }
+
+    // --- el hueco grande: qué pasó esos días ---
+    huecoTxt?.let { txt ->
+        val vacios = txt.split(",").mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val todoElMes = vacios.size == ui.month.lengthOfMonth()
+        AlertDialog(
+            onDismissRequest = { huecoTxt = null },
+            title = { Text("¿Qué pasó esos ${vacios.size} días?") },
+            text = {
+                Column {
+                    Text(
+                        "${person?.display ?: ""} tiene ${vacios.size} días sin pintar en ${monthName(ui.month.month).lowercase()}" +
+                            if (todoElMes) " (el mes entero)." else ", del ${vacios.first().dayOfMonth} al ${vacios.last().dayOfMonth}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    HUECOS.forEach { (grupo, texto) ->
+                        val s = data.shifts.firstOrNull { it.group == grupo }
+                        if (s != null) OutlinedButton(
+                            onClick = {
+                                if (grupo == "vacacion") {
+                                    vacDesde = vacios.first().toString()
+                                } else {
+                                    person?.let { p -> vm.paintDays(p.id, vacios, s.id, "$texto puesto en ${vacios.size} días") }
+                                    vm.fillMonth()
+                                }
+                                huecoTxt = null
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        ) { Text(if (grupo == "vacacion") "$texto (21 días)" else texto) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { huecoTxt = null; confirm = "fill" }) { Text("Nada: rellenar normal") } },
+            dismissButton = { TextButton(onClick = { huecoTxt = null }) { Text("Cancelar") } },
+        )
+    }
+
+    // --- la vacación: desde qué día, y se ponen 21 días seguidos ---
+    vacDesde?.let { iso ->
+        val d0 = runCatching { LocalDate.parse(iso) }.getOrNull()
+        val vac = data.shifts.firstOrNull { it.group == "vacacion" }
+        AlertDialog(
+            onDismissRequest = { vacDesde = null },
+            title = { Text("Vacación de 21 días") },
+            text = {
+                Column {
+                    Text("¿Desde qué día empieza? Se ponen 21 días seguidos; lo que ya esté pintado con un turno se respeta.",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(10.dp))
+                    FechaCampo("Desde", iso) { vacDesde = it }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = d0 != null && vac != null && person != null,
+                    onClick = {
+                        val p = person
+                        if (d0 != null && vac != null && p != null) {
+                            // los 21 días, saltándose lo que ya tiene turno (un Libre o un Descanso sí se tapa)
+                            val dias = (0 until 21).map { d0.plusDays(it.toLong()) }.filter { d ->
+                                val rows = data.of(p.id, d.toString())
+                                rows.isEmpty() || rows.all { data.shift(it.shiftId)?.group in setOf("libre", "descanso") }
+                            }
+                            vm.paintDays(p.id, dias, vac.id, "Vacación de ${dias.size} días")
+                            vm.fillMonth()
+                        }
+                        vacDesde = null
+                    },
+                ) { Text("Poner 21 días") }
+            },
+            dismissButton = { TextButton(onClick = { vacDesde = null }) { Text("Cancelar") } },
+        )
+    }
 }
+
+/** Lo que suele haber detrás de un hueco grande en el mes. */
+private val HUECOS = listOf(
+    "vacacion" to "Vacación",
+    "promocion" to "Promoción",
+    "notrabajado" to "No trabajado",
+    "incapacidad" to "Incapacidad",
+    "permiso" to "Permiso",
+)
 
 @Composable
 private fun ToolChip(label: String, color: Color?, selected: Boolean, outline: Color? = null, onClick: () -> Unit) {

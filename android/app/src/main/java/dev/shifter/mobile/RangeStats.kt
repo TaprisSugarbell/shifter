@@ -16,7 +16,7 @@ class RangeStats(val data: ShifterState, val start: LocalDate, val endExcl: Loca
         data.assignments.filter { it.date >= s && it.date < e }.groupBy { it.personId }.mapValues { (_, l) -> l.groupBy { it.date } }
 
     private fun g(a: Assignment) = data.shift(a.shiftId)?.group.orEmpty()
-    private fun skip(l: List<Assignment>) = l.any { g(it) in setOf("notrabajado", "permiso") }
+    private fun skip(l: List<Assignment>) = l.any { g(it) in setOf("notrabajado", "permiso", "promocion") }
     private fun works(l: List<Assignment>) = !skip(l) && l.none { g(it) == "incapacidad" } &&
         l.any { data.shift(it.shiftId)?.let { s -> !s.isOff && s.group in setOf("mañana", "tarde", "noche") } == true }
     private fun off(l: List<Assignment>) = l.isNotEmpty() && !skip(l) && !works(l)

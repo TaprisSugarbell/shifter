@@ -17,7 +17,7 @@ MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agost
 DAYS_MON = ["L", "M", "X", "J", "V", "S", "D"]
 DAYS_SUN = ["D", "L", "M", "X", "J", "V", "S"]
 
-FREE_GROUPS = {"libre", "asueto", "vacacion", "notrabajado", "incapacidad", "descanso"}
+FREE_GROUPS = {"libre", "asueto", "vacacion", "notrabajado", "promocion", "incapacidad", "descanso"}
 WORK_GROUPS = ["mañana", "tarde", "noche"]
 
 FONT_PATHS = [
@@ -273,7 +273,7 @@ def turno_match_score(st, pid, date, compare_ids):
 WEEK_TARGET = 40
 
 
-AWAY_DAY_GROUPS = ("permiso", "incapacidad", "notrabajado")
+AWAY_DAY_GROUPS = ("permiso", "incapacidad", "notrabajado", "promocion")
 
 
 def day_hours(st, pid, date):

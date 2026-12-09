@@ -182,6 +182,7 @@ object PlanFile {
                 s(8, "Vacación", "V", "#10b981", null, null, 1, "vacacion"),
                 s(9, "No trabajado", "NT", "#64748b", null, null, 1, "notrabajado"),
                 s(10, "Permiso", "P", "#f59e0b", null, null, 0, "permiso"),
+                s(11, "Promoción", "PM", "#c084fc", null, null, 1, "promocion"),
             )))
             .put("people", JSONArray(listOf(JSONObject().put("id", 1).put("name", "Yo").put("color", "#4da3ff").put("is_primary", 1))))
             .put("assignments", JSONArray()).put("swaps", JSONArray()).put("manual_changes", JSONArray()).put("balance", JSONArray())
@@ -219,7 +220,7 @@ object PlanFile {
         // turnos: mismo tipo y letra; si no, mismo tipo especial (libre, asueto…); si no, mismo nombre; si no, se añade
         val shifts = arr(base, "shifts")
         val local = shifts.objects()
-        val special = setOf("libre", "descanso", "asueto", "incapacidad", "vacacion", "notrabajado", "permiso")
+        val special = setOf("libre", "descanso", "asueto", "incapacidad", "vacacion", "notrabajado", "permiso", "promocion")
         val shiftMap = HashMap<Int, Int>()
         for (s in arr(plan, "shifts").objects()) {
             val g = s.optString("shift_group"); val abbr = s.optString("abbr")
