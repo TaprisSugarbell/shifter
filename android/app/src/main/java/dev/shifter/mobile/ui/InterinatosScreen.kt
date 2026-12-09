@@ -67,6 +67,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import java.time.LocalDate
 
 /** Icono de la pestaña: una hoja de contrato con la esquina doblada y sus renglones. */
@@ -514,12 +517,16 @@ private fun recortar(a: Interinatos.Issue, desde: String, hasta: String): Interi
  * siguiente. Ojo: los contratos no se parten. Cada uno dura lo que dura y puede alargarse, así que
  * esto no reparte tiempo, solo enseña la cuenta.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", onPerson: ((Int) -> Unit)? = null) {
     val eq = remember(data, desde, hasta) { Interinatos.equidad(data, data.settings, hasta, desde) }
     if (eq.filas.isEmpty()) return
     val max = eq.filas.maxOf { it.rate }.coerceAtLeast(0.1)
+    var verCola by remember { mutableStateOf(false) }
     fun n1(v: Double) = String.format(java.util.Locale.getDefault(), "%.1f", v)
+    // la cola: a quién le tocarían los siguientes interinatos, del de menos ritmo al de más
+    val cola = eq.filas.filter { !it.internal && it.meses >= 0.33 }.sortedBy { it.rate }
     val primary = MaterialTheme.colorScheme.primary
     InterCard(MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -564,15 +571,84 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
                     fontWeight = FontWeight.SemiBold)
             }
         }
-        eq.siguiente?.let { sig ->
-            val p = data.people.firstOrNull { it.id == sig }
-            Text(
-                "Por ritmo, el siguiente sería ${p?.display ?: "?"}.",
-                Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = primary,
-            )
+        // fuera, la pastilla con el primero en su color; dentro, la lista entera
+        val primero = cola.firstOrNull()?.let { f -> data.people.firstOrNull { it.id == f.personId } }
+        if (primero != null) {
+            val c = primero.color.toColor()
+            Surface(
+                onClick = { verCola = true },
+                modifier = Modifier.padding(top = 10.dp),
+                shape = RoundedCornerShape(50),
+                color = c.copy(alpha = 0.18f),
+                border = BorderStroke(1.dp, c),
+            ) {
+                Row(
+                    Modifier.padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(primero, 26)
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text("Le tocaría a ${primero.display}", style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold)
+                        Text("Ver la cola de ${cola.size}", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
         Nota("La barra es el ritmo: días de interinato por mes. En pálido, quien no entra en la nota.", 0.dp)
     }
+    if (verCola) {
+        ColaDialog(cola, data, n1 = { n1(it) }, onPerson = onPerson) { verCola = false }
+    }
+}
+
+/** La cola entera: en qué orden les tocarían los siguientes interinatos y con qué ritmo. */
+@Composable
+private fun ColaDialog(
+    cola: List<Interinatos.Rank>,
+    data: ShifterState,
+    n1: (Double) -> String,
+    onPerson: ((Int) -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("A quién le toca") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    "De menos ritmo a más: el primero es a quien le tocaría el siguiente interinato.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                cola.forEachIndexed { k, fila ->
+                    val p = data.people.firstOrNull { it.id == fila.personId } ?: return@forEachIndexed
+                    if (k > 0) HorizontalDivider(Modifier.padding(vertical = 2.dp))
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .let { m -> if (onPerson == null) m else m.clickable { onPerson(p.id); onDismiss() } }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("${k + 1}.", Modifier.width(26.dp), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Avatar(p, 26)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(p.display, style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (k == 0) FontWeight.SemiBold else FontWeight.Normal)
+                            Text("${fila.days} d en ${n1(fila.meses)} m", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(n1(fila.rate), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
 }
 
 @Composable

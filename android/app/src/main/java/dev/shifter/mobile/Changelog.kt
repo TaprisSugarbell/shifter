@@ -12,6 +12,9 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.34", emptyList(), beta = listOf(
+        "La equidad de interinatos lleva una pastilla con el color de a quien le tocaría el siguiente interinato. Al tocarla se abre la cola entera, en orden y con el ritmo de cada quien; se toca a alguien y se abre esa persona.",
+    )),
     Release("1.32", listOf(
         "Menos texto por todas partes: las explicaciones largas de Contratos, Saldo, Patrones, Compartir y las estadísticas se quedaron en una línea.",
         "Un asueto suelto, sin ningún turno ese día, ya no cuenta en las estadísticas: no sale como día libre en el resumen del mes ni como turno en las tablas, porque no hubo asignación.",

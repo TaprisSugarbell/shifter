@@ -593,7 +593,7 @@ class Engine(state: ShifterState) {
             e.optString("date") to s
         }
         val dates = rows.map { it.first }
-        val isPast = dates.any { it < LocalDate.now().toString() }
+        val isPast = dates.any { it < hoy() }
         if (isPast && !b.optBoolean("allow_past")) throw RuleError("No se pueden usar días pasados")
         if (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(dates.min()), LocalDate.parse(dates.max())) > SWAP_SPAN_DAYS) {
             throw RuleError("Los turnos del cambio deben estar dentro de $SWAP_SPAN_DAYS días")
@@ -697,7 +697,7 @@ class Engine(state: ShifterState) {
         val (rowsA, errA) = x.fetch(idsA, pa); if (errA != null) throw RuleError(errA)
         val (rowsB, errB) = x.fetch(idsB, pb); if (errB != null) throw RuleError(errB)
         val all = rowsA!! + rowsB!!
-        val isPast = all.any { it.date < LocalDate.now().toString() }
+        val isPast = all.any { it.date < hoy() }
         if (isPast && !allowPast) throw RuleError("No se pueden usar días pasados")
         if (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(all.minOf { it.date }), LocalDate.parse(all.maxOf { it.date })) > SWAP_SPAN_DAYS) {
             throw RuleError("Los turnos del cambio deben estar dentro de $SWAP_SPAN_DAYS días")
@@ -926,6 +926,14 @@ class Engine(state: ShifterState) {
             "mt_ask", "swap_overlay_letters", "swap_highlight_cells", "utc_clock", "utc_offset", "stats_v2", "finance_enabled", "finance",
             "asuetos_nacionales", "interinatos_beta", "interinatos", "interinos_internos",
         )
+
+        /**
+         * Qué día es hoy para la regla de los días pasados. Solo el test de paridad lo cambia, para
+         * repetir los pasos con el día en que se grabaron; la app siempre usa el de verdad.
+         */
+        internal var hoyDePrueba: String? = null
+
+        internal fun hoy(): String = hoyDePrueba ?: LocalDate.now().toString()
 
         /** Aplica una op y calcula qué toca (para que la PC decida quién cambió algo más tarde). */
         fun run(state: ShifterState, method: String, path: String, body: JSONObject?): Pair<ShifterState, List<Pair<String, String>>> {

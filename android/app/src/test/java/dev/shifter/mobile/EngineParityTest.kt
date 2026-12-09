@@ -1,6 +1,7 @@
 package dev.shifter.mobile
 
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Test
@@ -10,9 +11,15 @@ import org.junit.Test
  * parity.json lo genera shifter/tools/make_parity.py lanzando 400 cambios aleatorios contra la API real.
  */
 class EngineParityTest {
+    @After fun vuelveAHoy() { Engine.hoyDePrueba = null }
+
     @Test fun sameDecisionsAsThePc() {
         val text = javaClass.classLoader!!.getResource("parity.json")!!.readText()
-        val steps = JSONObject(text).getJSONArray("steps")
+        val file = JSONObject(text)
+        // «hoy» es el día en que se grabó el caso: la regla de los días pasados tiene que decidir lo
+        // mismo que decidió la PC entonces, o el test se caería solo al pasar el tiempo
+        Engine.hoyDePrueba = file.optString("generated").ifEmpty { null }
+        val steps = file.getJSONArray("steps")
         val failures = mutableListOf<String>()
         for (i in 0 until steps.length()) {
             val s = steps.getJSONObject(i)

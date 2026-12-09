@@ -188,5 +188,8 @@ while len(steps) < 400:
                   "adjusts": sum(1 for s in now["swaps"] if s["person_a"] == pid and s["person_b"] == pid)})
 
 with open(out, "w", encoding="utf-8") as fh:
-    json.dump({"steps": steps, "suggestions": suggest_cases}, fh, ensure_ascii=False)
+    # el dia en que se genero: el movil lo usa como «hoy» al repetir los pasos. Si no, la regla de
+    # los dias pasados dice una cosa hoy y otra el mes que viene, y el test se cae el solo.
+    json.dump({"generated": datetime.date.today().isoformat(), "steps": steps, "suggestions": suggest_cases},
+              fh, ensure_ascii=False)
 print(f"{len(steps)} pasos, {sum(not s['ok'] for s in steps)} rechazados por la PC -> {out}")
