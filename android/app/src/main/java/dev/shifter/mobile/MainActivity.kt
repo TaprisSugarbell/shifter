@@ -111,8 +111,8 @@ class MainActivity : ComponentActivity() {
                     else { backAt = now; vm.toast("Toca atrás otra vez para salir") }
                 }
                 val pending = ui.data?.swaps?.count { it.pending && it.hasReceiver } ?: 0
-                val finance = ui.data?.flag("finance_enabled", false) == true
-                val interinatos = ui.data?.flag("interinatos_beta", false) == true
+                val finance = ui.data?.flag("finance_enabled", false) == true && !SOLO_RECEPTOR
+                val interinatos = ui.data?.flag("interinatos_beta", false) == true && !SOLO_RECEPTOR
                 if (tab == 5 && !finance) tab = 0
                 if (tab == 6 && !interinatos) tab = 0
                 // con muchas pestañas las etiquetas se escriben más pequeñas para que quepan enteras

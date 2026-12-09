@@ -1,10 +1,37 @@
 package dev.shifter.mobile
 
-/** Novedades de cada versión (las mismas de LEEME.txt). Se ven al tocar la versión en Más. */
-data class Release(val version: String, val notes: List<String>)
+/**
+ * Novedades de cada versión (las mismas de LEEME.txt). Se ven al tocar la versión en Más.
+ *
+ * [beta] son las de las funciones experimentales (interinatos, nuevas estadísticas, patrones,
+ * finanzas): la APK receptora no las trae, así que tampoco las cuenta.
+ */
+data class Release(val version: String, val notes: List<String>, val beta: List<String> = emptyList()) {
+    /** Lo que se enseña en esta APK. */
+    val visibles: List<String> get() = if (SOLO_RECEPTOR) notes else notes + beta
+}
 
 val CHANGELOG = listOf(
-    Release("1.29", listOf(
+    Release("1.30-1", listOf(
+        "Equipo se divide en «Día», «Pendientes» y «Personas», y ya no se le olvida el mes que estabas viendo: las fichas de las personas se mudaron aquí desde Ajustes.",
+        "Tocar a alguien (en Equipo o en las barras del reparto) enseña su ficha y ya no cambia el plan que estás mirando.",
+        "En Resumen, tocar «Noches» o «Fines de semana» dice qué días fueron, y los demás datos enseñan el top del equipo. Las horas y los días trabajados no abren nada.",
+        "Los ajustes propios ya no cuentan como cambios de turno: eso lo mueve la jefa, no es un cambio con nadie.",
+        "La CAP no sale en las estadísticas.",
+        "Hay una segunda APK, «Shifter Receptor», para quien solo mira el plan: no deja editar nada ni trae las funciones de prueba, pero recibe e importa planes igual que esta. Se pueden tener las dos en el mismo móvil.",
+    ), beta = listOf(
+        "Interinatos: las fechas se ponen con día, mes y año, ya no escribiendo «2026-05-01».",
+        "Un contrato ya no lleva fecha de fin: desde ese día la persona es recurso interno. El nombramiento era lo mismo que el interinato, así que se quedó solo «Interinato», y «Contrato propio» ahora se llama «Planilla». Nuevo motivo: «Promoción».",
+        "Las sugerencias descuentan lo que ya registraste y no proponen las rachas con vacaciones: un interino no tiene, así que se asume que es de planilla. Al usar una sugerencia ya viene puesto a quién cubre y por qué.",
+        "Nueva tabla «Quién lleva más días»: para repartir una plaza. Quien ya es recurso interno va primero, por su fecha de entrada.",
+        "La pestaña se divide en tres: «Los suyos», «Sugerencias» y «Equipo», con un filtro por año, así que ya no hay que bajar hasta el final para añadir uno.",
+        "Los números del año: días, periodos, días pintados y cuántos quedan sin registrar, con el reparto por motivo.",
+        "En «Cubre a» ya no se proponen interinos: quien tiene días «No trabajado» no es de planilla, así que no se le cubre.",
+        "En las nuevas estadísticas, la F y la G van juntas.",
+        "Nuevo «Quién recibe a quién»: con lo que ya está pintado saca de quién tomaste el turno y quién lo tomó de ti (la noche I releva a la mañana CD, la K a la H y la J a la B).",
+        "Las nuevas estadísticas traen también los turnos por persona y las combinaciones, con la media del equipo y el top al tocarlos.",
+    )),
+    Release("1.29", emptyList(), beta = listOf(
         "Interinatos (beta): se enciende en Más → Funciones y añade la pestaña «Contratos», entre Resumen y Cambios. de cuándo a cuándo estuvo contratada cada persona, qué es (interinato, contrato o nombramiento), a quién cubre y por qué. Se propone solo cada racha de días seguidos con turno (los «No trabajado» la cortan y el asueto no cuenta), y avisa si dentro del interinato faltan días por pintar. No cambia el calendario ni las cuentas de Finanzas.",
         "Los interinatos viajan también a la app de finanzas (cashew): actualizar_shifter.bat los lee y dice hasta cuándo hay contrato.",
     )),

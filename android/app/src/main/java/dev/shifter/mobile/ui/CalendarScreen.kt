@@ -474,7 +474,7 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                 visible = !ui.editing,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             ) {
-                androidx.compose.material3.FloatingActionButton(onClick = { vm.setEditing(true) }) {
+                if (ui.canEdit) androidx.compose.material3.FloatingActionButton(onClick = { vm.setEditing(true) }) {
                     Icon(Icons.Filled.Edit, "Editar con barra rápida")
                 }
             }

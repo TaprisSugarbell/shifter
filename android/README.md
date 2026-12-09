@@ -51,7 +51,12 @@ El **selector de persona** (botón con la persona activa) tiene buscador sin ace
 
 ```powershell
 $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot"
-.\gradlew.bat testDebugUnitTest assembleRelease
+.\gradlew.bat testCompletaDebugUnitTest assembleCompletaRelease assembleReceptoraRelease
 ```
 
-El APK queda en `app/build/outputs/apk/release/app-release.apk`. Sin `keystore.properties`, el release se firma con la clave debug.
+Hay dos sabores del mismo codigo: **completa** (la de siempre) y **receptora** (`dev.shifter.mobile.receptor`,
+«Shifter Receptor»): sin edicion y sin las funciones experimentales, pero recibe e importa planes igual.
+Lo decide `BuildConfig.SOLO_RECEPTOR` (ver `Variante.kt`).
+
+Los APK quedan en `app/build/outputs/apk/completa/release/app-completa-release.apk` y
+`app/build/outputs/apk/receptora/release/app-receptora-release.apk`. Sin `keystore.properties`, el release se firma con la clave debug.

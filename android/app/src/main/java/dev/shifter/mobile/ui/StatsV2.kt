@@ -12,18 +12,21 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,8 +39,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.shifter.mobile.AWAY_DAY_GROUPS
+import dev.shifter.mobile.COMBOS
 import dev.shifter.mobile.MainViewModel
 import dev.shifter.mobile.RangeStats
 import dev.shifter.mobile.ShifterState
@@ -63,6 +69,8 @@ fun StatsV2Screen(ui: UiState, vm: MainViewModel) {
     val person = ui.person
     var period by rememberSaveable { mutableStateOf(0) } // 0 mes, 1 trimestre, 2 año
     var pickPerson by rememberSaveable { mutableStateOf(false) }
+    var top by remember { mutableStateOf<TopInfo?>(null) }
+    var verPersona by remember { mutableStateOf<Int?>(null) }
     RefreshBox(vm) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -85,18 +93,59 @@ fun StatsV2Screen(ui: UiState, vm: MainViewModel) {
             val m = remember(data, start, end) { V2Metrics(data, start, end) }
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Text(periodLabel(ui.month, period), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-                Kpis(m, person.id)
+                Kpis(m, person.id) { k ->
+                    top = TopInfo(
+                        "Top · ${k.label}",
+                        m.top(k).map { (id, v) -> Triple(id, k.fmt(v), v) },
+                        dias = when (k.label) {
+                            "Noches" -> m.rs.nightDays(person.id)
+                            "Fines de semana" -> m.rs.weekendDayList(person.id)
+                            else -> emptyList()
+                        },
+                        nota = if (k.label == "Cambios") "Los ajustes propios no cuentan: eso lo mueve la jefa, no es un cambio con nadie." else "",
+                    )
+                }
                 V2Title("Mapa de días")
                 Heatmap(data, person.id, start, end, period == 2)
                 V2Title("Por día de la semana")
                 WeekdayBars(m, person.id)
+                val turnos = remember(m, person.id) { m.shiftRows(person.id) }
+                if (turnos.isNotEmpty()) {
+                    V2Title("Turnos (tú vs media del equipo)")
+                    CompareBars(turnos, labelWidth = 86.dp) { name ->
+                        top = TopInfo(
+                            "Top · $name",
+                            m.shiftTop(name).map { (id, v) -> Triple(id, "${v.roundToInt()}", v) },
+                            nota = "Cuántos días lo lleva cada quien en el periodo. Un permiso, una incapacidad o un «no trabajado» mandan en el día.",
+                        )
+                    }
+                }
                 val tasks = remember(m, person.id) { m.tasks(person.id) }
                 if (tasks.isNotEmpty()) {
                     V2Title("Asignaciones (tú vs media del equipo)")
-                    CompareBars(tasks)
+                    CompareBars(tasks) { code ->
+                        top = TopInfo(
+                            "Top · $code",
+                            m.taskTop(code).map { (id, v) -> Triple(id, "${v.roundToInt()}", v) },
+                            nota = "Cuántas veces la lleva cada quien en el periodo. La F y la G van juntas y la CAP no cuenta.",
+                        )
+                    }
                 }
+                val combos = remember(m, person.id) { m.comboRows(person.id) }
+                if (combos.isNotEmpty()) {
+                    V2Title("Combinaciones (tú vs media del equipo)")
+                    CompareBars(combos, labelWidth = 86.dp) { name ->
+                        top = TopInfo(
+                            "Top · $name",
+                            m.comboTop(name).map { (id, v) -> Triple(id, "${v.roundToInt()}", v) },
+                            nota = "La suma de sus letras: la CD cuenta como C y D, la CE como C y E y la HD como H y D.",
+                        )
+                    }
+                }
+                V2Title("Quién recibe a quién")
+                Handovers(data, person.id, start, end) { top = it }
                 V2Title("Equidad del equipo")
-                Fairness(m, person.id) { vm.setPerson(it) }
+                Fairness(m, person.id) { verPersona = it }
                 V2Title("Cobertura por turno")
                 Coverage(m)
                 V2Title("Próximos 14 días")
@@ -108,6 +157,14 @@ fun StatsV2Screen(ui: UiState, vm: MainViewModel) {
     if (pickPerson && data != null && person != null) {
         PersonSheet(data, person.id, ui.recents, multi = false, selected = emptySet(),
             onPick = { vm.setPerson(it); pickPerson = false }, onClear = {}, onDismiss = { pickPerson = false })
+    }
+    val d = data
+    top?.let { if (d != null) TopDialog(d, it, person?.id ?: 0) { top = null } else { top = null } }
+    // tocar a alguien enseña su ficha: no cambia el plan que se está mirando
+    verPersona?.let { id ->
+        val persona = d?.people?.firstOrNull { it.id == id }
+        if (d == null || persona == null) verPersona = null
+        else PersonDialog(persona, vm, nuevoColor = colorLibre(d.people), onDismiss = { verPersona = null })
     }
 }
 
@@ -140,6 +197,9 @@ private val AWAY = setOf("vacacion", "notrabajado", "permiso", "incapacidad")
 private fun num(v: Double): String = if (v % 1.0 == 0.0) "${v.toInt()}" else "%.1f".format(java.util.Locale.US, v)
 
 /** Cálculos del periodo para todo el equipo. */
+/** La CD es C y D, la CE es C y E, la HD es H y D: lo mismo que en las tablas de Estadísticas. */
+private val DESCOMPONE = mapOf("CD" to listOf("C", "D"), "CE" to listOf("C", "E"), "HD" to listOf("H", "D"))
+
 private class V2Metrics(val data: ShifterState, val start: LocalDate, val end: LocalDate) {
     val rs = RangeStats(data, start, end)
     val people = data.people
@@ -157,18 +217,33 @@ private class V2Metrics(val data: ShifterState, val start: LocalDate, val end: L
         Kpi("Cambios", { rs.swaps(it).toDouble() }, ::num),
     )
 
-    fun avg(k: Kpi): Double = if (active.isEmpty()) 0.0 else active.sumOf { k.value(it.id) } / active.size
+    // cada indicador se calcula una sola vez para todo el equipo: la media, el puesto, el máximo y
+    // el top salen del mismo mapa
+    private val valores = HashMap<String, Map<Int, Double>>()
+
+    fun values(k: Kpi): Map<Int, Double> = valores.getOrPut(k.label) { active.associate { it.id to k.value(it.id) } }
+
+    fun avg(k: Kpi): Double = values(k).values.let { if (it.isEmpty()) 0.0 else it.sum() / it.size }
+
+    fun max(k: Kpi): Double = values(k).values.maxOrNull() ?: 0.0
 
     /** Puesto (1 = el que más) entre las personas activas. */
-    fun rank(k: Kpi, pid: Int): Int = active.map { k.value(it.id) }.sortedDescending().indexOf(k.value(pid)).let { if (it < 0) 0 else it + 1 }
+    fun rank(k: Kpi, pid: Int): Int =
+        values(k).values.sortedDescending().indexOf(k.value(pid)).let { if (it < 0) 0 else it + 1 }
+
+    /** El top del equipo en ese indicador, de más a menos. */
+    fun top(k: Kpi): List<Pair<Int, Double>> = values(k).entries.sortedByDescending { it.value }.map { it.key to it.value }
 
     private val totalDays = java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt().coerceAtLeast(0)
 
     /** Días fuera del periodo: vacación, no trabajado, permiso o incapacidad. */
-    fun away(pid: Int): Int = data.assignments
-        .filter { it.personId == pid && it.date >= start.toString() && it.date < end.toString() }
-        .groupBy { it.date }
-        .count { (_, rows) -> rows.any { data.shift(it.shiftId)?.group in AWAY } }
+    private val awayByPerson: Map<Int, Int> by lazy {
+        inRange.groupBy { it.personId }.mapValues { (_, l) ->
+            l.groupBy { it.date }.count { (_, rows) -> rows.any { data.shift(it.shiftId)?.group in AWAY } }
+        }
+    }
+
+    fun away(pid: Int): Int = awayByPerson[pid] ?: 0
 
     /** Días en que esa persona estuvo disponible. */
     fun avail(pid: Int): Int = (totalDays - away(pid)).coerceAtLeast(0)
@@ -185,17 +260,95 @@ private class V2Metrics(val data: ShifterState, val start: LocalDate, val end: L
 
     private val inRange = data.assignments.filter { it.date >= start.toString() && it.date < end.toString() }
 
-    /** Asignación → (tuyas, media del equipo). */
-    fun tasks(pid: Int): List<Triple<String, Double, Double>> {
+    /**
+     * Los códigos de una asignación tal como se cuentan aquí: la F y la G van juntas (son la misma
+     * área) y la CAP no cuenta, que es una capacitación, no un puesto.
+     */
+    private fun codigos(task: String): List<String> =
+        taskParts(task).map { if (it == "F" || it == "G") "FG" else it }.filter { it != "CAP" }.distinct()
+
+    /** Asignación → cuántas lleva cada quien (una sola pasada por todo el periodo). */
+    val taskCounts: Map<String, Map<Int, Int>> by lazy {
         // solo cuentan las de un turno de trabajo: en el asueto la «asignación» es si es nacional
         // o institucional (cosa del backend) y en un permiso o una incapacidad ese día no se trabaja
-        val real = inRange.filter { a -> data.shift(a.shiftId)?.let { !it.isOff && it.group !in MARKER } == true }
-        // un día con dos asignaciones («CD/PR») suma en cada una, no crea una fila propia
-        val byTask = real.flatMap { a -> taskParts(a.task).map { it to a } }.groupBy({ it.first }, { it.second })
+        inRange.filter { a -> data.shift(a.shiftId)?.let { !it.isOff && it.group !in MARKER } == true }
+            // un día con dos asignaciones («CD/PR») suma en cada una, no crea una fila propia
+            .flatMap { a -> codigos(a.task).map { it to a.personId } }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, l) -> l.groupingBy { it }.eachCount() }
+    }
+
+    /** Asignación → (tuyas, media del equipo). */
+    fun tasks(pid: Int): List<Triple<String, Double, Double>> {
         val n = active.size.coerceAtLeast(1)
-        return byTask.map { (t, l) -> Triple(t, l.count { it.personId == pid }.toDouble(), l.size.toDouble() / n) }
+        return taskCounts.map { (t, m) -> Triple(t, (m[pid] ?: 0).toDouble(), m.values.sum().toDouble() / n) }
             .sortedByDescending { it.second + it.third }.take(10)
     }
+
+    /** Quién lleva más de esa asignación. */
+    fun taskTop(code: String): List<Pair<Int, Double>> =
+        taskCounts[code].orEmpty().entries.sortedByDescending { it.value }.map { it.key to it.value.toDouble() }
+
+    /**
+     * Turno → cuántos días lleva cada quien. Un permiso, una incapacidad o un «no trabajado» mandan
+     * en el día: el turno que tapan no cuenta (ellos sí, para ver cuántos días fueron).
+     */
+    val shiftCounts: Map<String, Map<Int, Int>> by lazy {
+        val fuera = HashMap<Int, MutableSet<String>>()
+        for (a in inRange) if (data.shift(a.shiftId)?.group in AWAY_DAY_GROUPS) fuera.getOrPut(a.personId) { mutableSetOf() } += a.date
+        inRange.mapNotNull { a ->
+            val s = data.shift(a.shiftId) ?: return@mapNotNull null
+            if (s.group !in AWAY_DAY_GROUPS && a.date in fuera[a.personId].orEmpty()) null else s.name to a.personId
+        }.groupBy({ it.first }, { it.second }).mapValues { (_, l) -> l.groupingBy { it }.eachCount() }
+    }
+
+    private val ordenTurnos = data.pickerShifts.map { it.name }
+
+    /** Turno → (los tuyos, la media del equipo), en el orden de la barra de turnos. */
+    fun shiftRows(pid: Int): List<Triple<String, Double, Double>> {
+        val n = active.size.coerceAtLeast(1)
+        return shiftCounts.entries
+            .sortedBy { e -> ordenTurnos.indexOf(e.key).let { if (it < 0) 99 else it } }
+            .map { (name, m) -> Triple(name, (m[pid] ?: 0).toDouble(), m.values.sum().toDouble() / n) }
+            .filter { it.second > 0 || it.third > 0 }
+    }
+
+    /** Quién lleva más días de ese turno. */
+    fun shiftTop(name: String): List<Pair<Int, Double>> =
+        shiftCounts[name].orEmpty().entries.sortedByDescending { it.value }.map { it.key to it.value.toDouble() }
+
+    /** Letra → cuántas lleva cada quien, con la CD contada como C y D (lo que piden las combinaciones). */
+    private val letras: Map<String, Map<Int, Int>> by lazy {
+        val out = HashMap<String, HashMap<Int, Int>>()
+        for (a in inRange) {
+            val s = data.shift(a.shiftId) ?: continue
+            if (s.isOff || s.group in MARKER) continue
+            taskParts(a.task).flatMap { DESCOMPONE[it] ?: listOf(it) }
+                .map { if (it == "F" || it == "G") "FG" else it }.distinct()
+                .forEach { c -> out.getOrPut(c) { HashMap() }.merge(a.personId, 1, Int::plus) }
+        }
+        out
+    }
+
+    /** Combinación → cuántas lleva cada quien (la suma de sus letras). */
+    val comboCounts: Map<String, Map<Int, Int>> by lazy {
+        COMBOS.mapValues { (_, miembros) ->
+            val acc = HashMap<Int, Int>()
+            miembros.forEach { c -> letras[c]?.forEach { (pid, n) -> acc.merge(pid, n, Int::plus) } }
+            acc.toMap()
+        }
+    }
+
+    /** Combinación → (las tuyas, la media del equipo). */
+    fun comboRows(pid: Int): List<Triple<String, Double, Double>> {
+        val n = active.size.coerceAtLeast(1)
+        return comboCounts.map { (name, m) -> Triple(name, (m[pid] ?: 0).toDouble(), m.values.sum().toDouble() / n) }
+            .filter { it.second > 0 || it.third > 0 }
+    }
+
+    /** Quién lleva más de esa combinación. */
+    fun comboTop(name: String): List<Pair<Int, Double>> =
+        comboCounts[name].orEmpty().entries.sortedByDescending { it.value }.map { it.key to it.value.toDouble() }
 
     /** Por día: personas en cada grupo de trabajo. */
     val coverage: List<Pair<LocalDate, Map<String, Int>>> = run {
@@ -215,8 +368,11 @@ private class V2Metrics(val data: ShifterState, val start: LocalDate, val end: L
 @Composable
 private fun V2Title(t: String) = SectionTitle(t)
 
+/** Horas y días trabajados no abren nada: son el dato en bruto, sin top que mirar. */
+private val SIN_TOP = setOf("Horas", "Días trabajados")
+
 @Composable
-private fun Kpis(m: V2Metrics, pid: Int) {
+private fun Kpis(m: V2Metrics, pid: Int, onKpi: (V2Metrics.Kpi) -> Unit) {
     m.kpis.chunked(2).forEach { row ->
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { k ->
@@ -224,7 +380,11 @@ private fun Kpis(m: V2Metrics, pid: Int) {
                 val avg = m.avg(k)
                 val diff = if (avg > 0) ((v - avg) / avg * 100).roundToInt() else 0
                 val rank = m.rank(k, pid)
-                Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                val tocable = k.label !in SIN_TOP
+                Surface(
+                    Modifier.weight(1f).then(if (tocable) Modifier.clickable { onKpi(k) } else Modifier),
+                    shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
                     Column(Modifier.padding(12.dp)) {
                         Text(k.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(k.fmt(v), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -237,10 +397,13 @@ private fun Kpis(m: V2Metrics, pid: Int) {
                             "media ${k.fmt(avg)} · " + (if (diff == 0) "igual" else if (diff > 0) "+$diff%" else "$diff%"),
                             style = MaterialTheme.typography.labelSmall, color = c, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                        if (rank > 0) Text("puesto $rank de ${m.active.size}", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (rank > 0) Text(
+                            "puesto $rank de ${m.active.size}" + if (tocable) " · ver top" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (tocable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         // barra: posición respecto al máximo del equipo
-                        val max = m.active.maxOfOrNull { k.value(it.id) } ?: 0.0
+                        val max = m.max(k)
                         Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                             if (max > 0) Box(Modifier.fillMaxWidth((v / max).toFloat().coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
                         }
@@ -327,15 +490,18 @@ private fun WeekdayBars(m: V2Metrics, pid: Int) {
 
 /** Barras horizontales: tú (color) y la media del equipo (marca gris). */
 @Composable
-private fun CompareBars(rows: List<Triple<String, Double, Double>>) {
+private fun CompareBars(rows: List<Triple<String, Double, Double>>, labelWidth: Dp = 48.dp, onRow: ((String) -> Unit)? = null) {
     val max = rows.maxOfOrNull { maxOf(it.second, it.third) }?.takeIf { it > 0 } ?: 1.0
     val primary = MaterialTheme.colorScheme.primary
     val mark = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             rows.forEach { (label, mine, avg) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.width(48.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (onRow == null) Modifier else Modifier.clip(RoundedCornerShape(6.dp)).clickable { onRow(label) },
+                ) {
+                    Text(label, Modifier.width(labelWidth), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Box(Modifier.weight(1f).height(14.dp)) {
                         Box(Modifier.fillMaxWidth().fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
                         Box(Modifier.fillMaxWidth((mine / max).toFloat().coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(primary))
@@ -350,7 +516,10 @@ private fun CompareBars(rows: List<Triple<String, Double, Double>>) {
                     Text("${mine.roundToInt()}", Modifier.width(32.dp).padding(start = 6.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
             }
-            Text("Barra: tú · línea: media del equipo", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Barra: tú · línea: media del equipo" + if (onRow != null) " · toca una para ver el top" else "",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -461,6 +630,115 @@ private fun Upcoming(data: ShifterState, pid: Int) {
                 }
                 Text("${d.dayOfMonth}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/** Lo que se enseña al tocar un indicador o una asignación: el top del equipo y, si toca, los días. */
+internal data class TopInfo(
+    val titulo: String,
+    val filas: List<Triple<Int, String, Double>>, // persona, valor escrito, valor
+    val dias: List<String> = emptyList(),
+    val nota: String = "",
+)
+
+@Composable
+internal fun TopDialog(data: ShifterState, info: TopInfo, pid: Int, onDismiss: () -> Unit) {
+    val max = info.filas.maxOfOrNull { it.third }?.takeIf { it > 0 } ?: 1.0
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(info.titulo) },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                if (info.filas.isEmpty()) Text("Nadie tiene nada en este periodo.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                info.filas.forEachIndexed { k, (id, texto, v) ->
+                    val p = data.people.firstOrNull { it.id == id }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${k + 1}.", Modifier.width(24.dp), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(p?.color?.toColor() ?: Color.Gray))
+                        Text(
+                            p?.display ?: "?", Modifier.width(96.dp).padding(start = 6.dp), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (id == pid) FontWeight.Bold else FontWeight.Normal,
+                        )
+                        Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                            Box(Modifier.fillMaxWidth((v / max).toFloat().coerceIn(0f, 1f)).fillMaxHeight()
+                                .background(if (id == pid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)))
+                        }
+                        Text(texto, Modifier.width(56.dp).padding(start = 6.dp), style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (id == pid) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
+                if (info.dias.isNotEmpty()) {
+                    Text("Qué días fueron", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelLarge)
+                    porMes(info.dias).forEach { (mes, dias) ->
+                        Text("$mes: $dias", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (info.nota.isNotEmpty()) {
+                    Text(info.nota, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+/** «enero: 3, 10, 17» — los días agrupados por mes, que una lista de fechas largas no se lee. */
+internal fun porMes(dias: List<String>): List<Pair<String, String>> =
+    dias.sorted().groupBy { it.take(7) }.map { (ym, l) ->
+        val mes = runCatching { monthName(YearMonth.parse(ym).month).lowercase() + " " + ym.take(4) }.getOrElse { ym }
+        mes to l.joinToString(", ") { it.substring(8).trimStart('0') }
+    }
+
+/** Quién recibe a quién: la noche entrega el área a la mañana y al revés. */
+@Composable
+private fun Handovers(data: ShifterState, pid: Int, start: LocalDate, end: LocalDate, onTop: (TopInfo) -> Unit) {
+    val e = remember(data, pid, start, end) { dev.shifter.mobile.Handover.of(data, pid, start, end) }
+    if (e.recibi.isEmpty() && e.meRecibieron.isEmpty()) {
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Text(
+                "Todavía no hay con quién: hacen falta asignaciones I, K o J (noche) y CD, H o B (mañana) pintadas en el periodo.",
+                Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(12.dp)) {
+            listOf("A quién recibí" to e.recibi, "Quién me recibió" to e.meRecibieron).forEachIndexed { k, (titulo, filas) ->
+                if (k > 0) Spacer(Modifier.height(10.dp))
+                Text(titulo, style = MaterialTheme.typography.labelLarge)
+                if (filas.isEmpty()) {
+                    Text("Nadie todavía.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val max = filas.maxOfOrNull { it.veces }?.takeIf { it > 0 } ?: 1
+                filas.take(6).forEach { f ->
+                    val p = data.people.firstOrNull { it.id == f.personId }
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                            .clickable { onTop(TopInfo("$titulo · ${p?.display ?: "?"}", emptyList(), f.dias,
+                                "Los días en que coincidieron. Cada noche (I, K, J) se encuentra con su mañana (CD, H, B).")) }
+                            .padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(p?.color?.toColor() ?: Color.Gray))
+                        Text(p?.display ?: "?", Modifier.width(100.dp).padding(start = 6.dp), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                        Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                            Box(Modifier.fillMaxWidth(f.veces / max.toFloat()).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+                        }
+                        Text("${f.veces}", Modifier.width(32.dp).padding(start = 6.dp), style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Text(
+                "La noche I releva a la mañana CD, la K a la H y la J a la B. «A quién recibí» es de quien tomé el turno (estaba cuando llegué yo); «quién me recibió», quien lo tomó de mí. Toca una fila para ver los días.",
+                Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

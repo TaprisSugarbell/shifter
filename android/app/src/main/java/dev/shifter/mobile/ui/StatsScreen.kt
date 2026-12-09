@@ -112,6 +112,7 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
     val all = view == 1
     var pickPerson by rememberSaveable { mutableStateOf(false) }
     var panel by remember { mutableStateOf<Panel?>(null) }
+    var detalle by remember { mutableStateOf<TopInfo?>(null) }
     val capture = rememberGraphicsLayer()
     val shareBg = MaterialTheme.colorScheme.background.toArgb()
     val shareFg = MaterialTheme.colorScheme.onBackground.toArgb()
@@ -159,8 +160,10 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
             Column(Modifier.capturable(capture).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 when (view) {
                     1 -> AllStats(idx, ui, vm, onPanel = { panel = it }, onPerson = { vm.setPerson(it); view = 0 })
-                    2 -> YearStats(idx.data, person.id, ui, vm, onPerson = { vm.setPerson(it) })
-                    else -> PersonStats(idx, person.id, ui, onPanel = { panel = it })
+                    2 -> YearStats(idx.data, person.id, ui, vm, onPerson = { vm.setPerson(it) },
+                        onDetalle = { rs, label -> detalle = detalleDe(idx.data, rs, person.id, label) })
+                    else -> PersonStats(idx, person.id, ui, onPanel = { panel = it },
+                        onDetalle = { rs, label -> detalle = detalleDe(idx.data, rs, person.id, label) })
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -173,13 +176,14 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
             onPick = { vm.setPerson(it); pickPerson = false }, onClear = {}, onDismiss = { pickPerson = false })
     }
     if (idx != null && person != null) panel?.let { PanelSheet(it, idx, person.id) { panel = null } }
+    if (data != null && person != null) detalle?.let { TopDialog(data, it, person.id) { detalle = null } }
 }
 
 // --- Individual ---
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PersonStats(idx: StatsIndex, pid: Int, ui: UiState, onPanel: (Panel) -> Unit) {
+private fun PersonStats(idx: StatsIndex, pid: Int, ui: UiState, onPanel: (Panel) -> Unit, onDetalle: (RangeStats, String) -> Unit) {
     val p = idx.data.person(pid) ?: return
     val m = remember(idx, pid) { idx.monthCounts(pid) }
     val asu = remember(idx, pid) { idx.asueto(pid) }
@@ -236,11 +240,49 @@ private fun PersonStats(idx: StatsIndex, pid: Int, ui: UiState, onPanel: (Panel)
     val wd = remember(rs, pid) { rs.weekdays(pid) }
     StatTable("Días trabajados por día de la semana", listOf("Día", "Días"), listOf(150.dp, 64.dp),
         WEEKDAYS.mapIndexed { i, n -> listOf(Cell(n, i.toDouble()), c(wd[i])) }, highlightMax = setOf(1))
-    StatTable("Detalles del mes", listOf("Dato", "Valor"), listOf(190.dp, 80.dp), detailRows(rs, pid))
+    val detalles = remember(rs, pid) { detailRows(rs, pid) }
+    StatTable("Detalles del mes", listOf("Dato", "Valor"), listOf(190.dp, 80.dp), detalles,
+        onRow = { onDetalle(rs, detalles[it][0].text) })
 }
 
 private val WEEKDAYS = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
 private val MONTHS_SHORT = listOf("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+
+/**
+ * Lo que se enseña al tocar una fila de «Detalles»: el top del equipo y, cuando toca, qué días
+ * fueron. Las horas y los días trabajados no abren nada: son el dato en bruto.
+ */
+private fun detalleDe(data: ShifterState, rs: RangeStats, pid: Int, label: String): TopInfo? {
+    val dias: (Int) -> List<String> = when (label) {
+        "Noches" -> { id -> rs.nightDays(id) }
+        "Fines de semana trabajados (días)" -> { id -> rs.weekendDayList(id) }
+        else -> { _ -> emptyList() }
+    }
+    val medida: ((Int) -> Double)? = when (label) {
+        "Noches" -> { id -> rs.nights(id).toDouble() }
+        "Fines de semana trabajados (días)" -> { id -> rs.weekendDays(id).toDouble() }
+        "Asuetos trabajados" -> { id -> rs.asuetosWorked(id).toDouble() }
+        "Libres / descansos" -> { id -> rs.offDays(id).toDouble() }
+        "No trabajado" -> { id -> rs.notWorked(id).toDouble() }
+        "Racha más larga trabajando" -> { id -> rs.longestRun(id, true).toDouble() }
+        "Racha más larga libre" -> { id -> rs.longestRun(id, false).toDouble() }
+        "Cambios de turno" -> { id -> rs.swaps(id).toDouble() }
+        "Saldo de horas anotado" -> { id -> rs.saldo(id).toDouble() }
+        else -> null
+    }
+    val valor = medida ?: return null
+    val escribe: (Double) -> String = when (label) {
+        "Saldo de horas anotado" -> { v -> if (v == 0.0) "0 h" else fmtSaldo(v.toInt()) }
+        "Racha más larga trabajando", "Racha más larga libre" -> { v -> "${v.toInt()} d" }
+        else -> { v -> "${v.toInt()}" }
+    }
+    val filas = data.people.map { it.id to valor(it.id) }.filter { it.second != 0.0 }
+        .sortedByDescending { it.second }.map { (id, v) -> Triple(id, escribe(v), v) }
+    return TopInfo(
+        "Top · $label", filas, dias(pid),
+        if (label == "Cambios de turno") "Los ajustes propios no cuentan: eso lo mueve la jefa, no es un cambio con nadie." else "",
+    )
+}
 
 /** Fines de semana, noches, rachas, asuetos trabajados, cambios y saldo de un rango (mes o año). */
 private fun detailRows(rs: RangeStats, pid: Int): List<List<Cell>> = listOf(
@@ -262,7 +304,7 @@ private fun detailRows(rs: RangeStats, pid: Int): List<List<Cell>> = listOf(
  * récords y la tabla del equipo en el año. El año es el del mes que se ve (‹ › cambian de año).
  */
 @Composable
-private fun YearStats(data: ShifterState, pid: Int, ui: UiState, vm: MainViewModel, onPerson: (Int) -> Unit) {
+private fun YearStats(data: ShifterState, pid: Int, ui: UiState, vm: MainViewModel, onPerson: (Int) -> Unit, onDetalle: (RangeStats, String) -> Unit) {
     val year = ui.month.year
     val p = data.person(pid) ?: return
     val ys = remember(data, year) { RangeStats.year(data, year) }
@@ -315,10 +357,13 @@ private fun YearStats(data: ShifterState, pid: Int, ui: UiState, vm: MainViewMod
     StatTable("Días trabajados por día de la semana en $year", listOf("Día", "Días"), listOf(150.dp, 64.dp),
         WEEKDAYS.mapIndexed { i, n -> listOf(Cell(n, i.toDouble()), c(wd[i])) }, highlightMax = setOf(1))
     val best = mins.indices.maxByOrNull { mins[it] }
-    StatTable("Récords y totales de $year", listOf("Dato", "Valor"), listOf(190.dp, 90.dp),
+    val records = remember(ys, pid, best) {
         detailRows(ys, pid) + listOfNotNull(best?.takeIf { mins[it] > 0 }?.let {
             listOf(Cell("Mes con más horas", 0.0), Cell("${MONTHS_SHORT[it]} (${fmtMinutes(mins[it])})", mins[it].toDouble()))
-        }))
+        })
+    }
+    StatTable("Récords y totales de $year", listOf("Dato", "Valor"), listOf(190.dp, 90.dp), records,
+        onRow = { onDetalle(ys, records[it][0].text) })
 
     val team = remember(ys) {
         data.people.map { q ->

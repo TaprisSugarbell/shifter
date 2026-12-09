@@ -153,7 +153,9 @@ class StatsIndex(val data: ShifterState, val month: YearMonth, val interval: Pai
     private fun merged(c: String) = if (c == "F" || c == "G") "FG" else c
 
     val taskKeys: List<String> by lazy {
-        data.assignments.filter(::isTaskable).flatMap { codesOf(it).map(::merged) }.distinct().sorted()
+        // la CAP es una capacitación, no un puesto: no sale en las estadísticas
+        data.assignments.filter(::isTaskable).flatMap { codesOf(it).map(::merged) }
+            .filter { it != "CAP" }.distinct().sorted()
     }
 
     /** Días en los que la persona no está (permiso, incapacidad, no trabajado): no cuentan. */

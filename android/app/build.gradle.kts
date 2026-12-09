@@ -20,8 +20,26 @@ android {
         applicationId = "dev.shifter.mobile"
         minSdk = 24 // Android 7: cubre móviles de gama baja antiguos
         targetSdk = 35
-        versionCode = 31
-        versionName = "1.29"
+        versionCode = 33
+        versionName = "1.30-1"
+    }
+
+    // Dos APK del mismo código: la completa de siempre y una «receptora», solo para mirar el plan.
+    flavorDimensions += "tipo"
+    productFlavors {
+        create("completa") {
+            dimension = "tipo"
+            isDefault = true
+            resValue("string", "app_name", "Shifter")
+            buildConfigField("boolean", "SOLO_RECEPTOR", "false")
+        }
+        create("receptora") {
+            dimension = "tipo"
+            applicationIdSuffix = ".receptor"   // se puede tener junto a la completa
+            versionNameSuffix = "-receptora"
+            resValue("string", "app_name", "Shifter Receptor")
+            buildConfigField("boolean", "SOLO_RECEPTOR", "true")
+        }
     }
 
     signingConfigs {

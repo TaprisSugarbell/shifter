@@ -1,16 +1,22 @@
 package dev.shifter.mobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,12 +27,18 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -80,17 +92,42 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
     var pickPerson by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Pair<Int, Interinato>?>(null) } // índice (-1 = nuevo) y datos
     var borrar by remember { mutableStateOf(-1) }
+    var tab by rememberSaveable { mutableStateOf(0) } // 0 los suyos, 1 sugerencias, 2 equipo
+    var anio by rememberSaveable { mutableStateOf<Int?>(LocalDate.now().year) }
+
+    val hoy = LocalDate.now().toString()
+    val anios = remember(data) { Interinatos.years(data, data.settings) }
+    // el año elegido, o todos: así una pantalla con veinte periodos y diez personas no se hace larga
+    val year = anio?.takeIf { it in anios }
+    val desde = Interinatos.yearStart(year)
+    val hasta = Interinatos.yearEnd(year)
+    val enRango = { a: String, b: String -> a <= hasta && (b.ifEmpty { "9999-12-31" }) >= desde }
 
     val person = data.people.firstOrNull { it.id == personId }
     val list = Interinatos.of(data.settings, personId)
-    val libres = Interinatos.runs(data, personId).filter { (s, e) -> list.none { it.start == s && it.end == e } }
-    val avisos = Interinatos.issues(data, personId, list)
-    val hoy = LocalDate.now().toString()
-    val vigente = list.firstOrNull { it.start <= hoy && it.end >= hoy }
+    val visibles = list.withIndex().filter { (_, i) -> enRango(i.start, Interinatos.endOr(i, hoy)) }
+    // lo ya guardado no se vuelve a proponer, y a quien tiene vacaciones no se le propone nada:
+    // un interino no tiene vacaciones, así que se asume que es de planilla
+    val libres = Interinatos.freeRuns(data, personId, list).filter { (a, b) -> enRango(a, b) }
+    val conVacacion = libres.filter { (a, b) -> Interinatos.hasVacation(data, personId, a, b) }
+    val proponer = libres - conVacacion.toSet()
+    val tabla = remember(data, desde, hasta, hoy) {
+        Interinatos.ranking(data, data.settings, minOf(hoy, hasta), desde)
+    }
+    val puesto = tabla.indexOfFirst { it.personId == personId }
+    val resumen = Interinatos.summary(data, data.settings, personId, desde, hasta, hoy)
+    val avisos = Interinatos.issues(data, personId, list, hoy)
+        .mapNotNull { a -> recortar(a, desde, hasta) }
+    val vigente = list.firstOrNull { Interinatos.covers(it, hoy) }
     val siguiente = list.firstOrNull { it.start > hoy }
 
     fun guardar(nueva: List<Interinato>) =
         vm.saveSettings(mapOf("interinatos" to Interinatos.with(data.settings, personId, nueva.sortedBy { it.start })))
+
+    fun nuevo() {
+        val primero = Interinatos.paintedDates(data, personId).firstOrNull().orEmpty()
+        editing = -1 to Interinato(start = list.lastOrNull()?.end?.let(Interinatos::dayAfter) ?: primero, end = "")
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -107,90 +144,200 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
             AssistChip(onClick = { pickPerson = true }, label = { Text(person?.display ?: "Elegir persona") },
                 trailingIcon = { Icon(Icons.Filled.KeyboardArrowDown, null) })
             Spacer(Modifier.weight(1f))
-            if (list.isNotEmpty()) {
-                val total = list.sumOf { Interinatos.days(it.start, it.end).size }
-                Text("${list.size} · $total días", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (puesto >= 0) {
+                val fila = tabla[puesto]
+                Text(
+                    "${puesto + 1}.º · ${if (fila.internal) "interno" else "${fila.days} días"}",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        // tres apartados, como el Resumen: así no hay que bajar hasta el final para añadir uno
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
+            listOf("Los suyos" to visibles.size, "Sugerencias" to proponer.size, "Equipo" to tabla.size)
+                .forEachIndexed { k, (texto, n) ->
+                    SegmentedButton(
+                        selected = tab == k, onClick = { tab = k }, icon = {},
+                        shape = SegmentedButtonDefaults.itemShape(k, 3),
+                    ) { Text(if (n > 0) "$texto ($n)" else texto, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
+                }
+        }
+        // y el año: solo lo de ese año, o todo junto
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FilterChip(selected = year == null, onClick = { anio = null }, label = { Text("Todo") })
+            anios.forEach { y ->
+                FilterChip(selected = year == y, onClick = { anio = y }, label = { Text(y.toString()) })
             }
         }
 
-        // dónde está hoy: con contrato (y cuánto le queda) o sin él
-        InterCard(MaterialTheme.colorScheme.secondaryContainer) {
-            when {
-                vigente != null -> {
-                    val quedan = Interinatos.days(hoy, vigente.end).size - 1
-                    Text(Interinatos.TIPOS.firstOrNull { it.first == vigente.kind }?.second ?: "Interinato",
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Text("Hasta el ${Interinatos.fmtDate(vigente.end)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(if (quedan > 0) "Quedan $quedan días" else "Termina hoy",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                }
-                siguiente != null -> {
-                    Text("Sin contrato hoy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("El siguiente empieza el ${Interinatos.fmtDate(siguiente.start)}",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                }
-                list.isNotEmpty() -> {
-                    Text("Sin contrato hoy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("El último terminó el ${Interinatos.fmtDate(list.last().end)}",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                }
-                else -> {
-                    Text("Todavía ningún interinato", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("Añádelo abajo o usa una de las sugerencias",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                }
-            }
-        }
-
-        list.forEachIndexed { k, i ->
-            InterCard(MaterialTheme.colorScheme.surfaceContainer) {
-                InterinatoRow(i, data, hoy, onEdit = { editing = k to i }, onDelete = { borrar = k }, puedeEditar = ui.canEdit)
-            }
-        }
-
-        Button(
-            onClick = {
-                val primero = Interinatos.paintedDates(data, personId).firstOrNull().orEmpty()
-                editing = -1 to Interinato(start = list.lastOrNull()?.end?.let(Interinatos::dayAfter) ?: primero, end = "")
-            },
-            enabled = ui.canEdit,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-        ) { Text("Añadir interinato") }
-        Nota("Esto no cambia el calendario ni las cuentas de Finanzas: solo guarda de cuándo a cuándo estuviste contratada o contratado, y se lo pasa a tu app de finanzas.", 16.dp)
-
-        if (libres.isNotEmpty()) {
-            SectionTitleP("Sugerencias")
-            InterCard(MaterialTheme.colorScheme.surfaceContainer) {
-                libres.forEachIndexed { k, (s, e) ->
-                    if (k > 0) HorizontalDivider(Modifier.padding(vertical = 2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${Interinatos.fmtDate(s)} → ${Interinatos.fmtDate(e)}", style = MaterialTheme.typography.bodyMedium)
-                            Text(Interinatos.duration(s, e), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        when (tab) {
+            0 -> {
+                // dónde está hoy: con contrato (y cuánto le queda) o sin él
+                InterCard(MaterialTheme.colorScheme.secondaryContainer) {
+                    when {
+                        vigente != null && vigente.end.isEmpty() -> {
+                            Text(Interinatos.TIPOS.firstOrNull { it.first == vigente.kind }?.second ?: "Contrato",
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                            Text("Recurso interno", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Desde el ${Interinatos.fmtDate(vigente.start)}, sin fecha de fin",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                         }
-                        TextButton(onClick = { editing = -1 to Interinato(start = s, end = e) }, enabled = ui.canEdit) { Text("Usar") }
+                        vigente != null -> {
+                            val quedan = Interinatos.days(hoy, vigente.end).size - 1
+                            Text(Interinatos.TIPOS.firstOrNull { it.first == vigente.kind }?.second ?: "Interinato",
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                            Text("Hasta el ${Interinatos.fmtDate(vigente.end)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(if (quedan > 0) "Quedan $quedan días" else "Termina hoy",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
+                        siguiente != null -> {
+                            Text("Sin contrato hoy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("El siguiente empieza el ${Interinatos.fmtDate(siguiente.start)}",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
+                        list.isNotEmpty() -> {
+                            Text("Sin contrato hoy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("El último terminó el ${Interinatos.fmtDate(list.maxOf { it.end })}",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
+                        else -> {
+                            Text("Todavía ningún interinato", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Añade uno aquí abajo o mira las sugerencias",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
                     }
                 }
-                Nota("Cada racha de días seguidos con turno (o libre, vacación, permiso o incapacidad) es un interinato posible. Los días «No trabajado» la cortan, y los que solo son asueto no cuentan: ese se le pone a todo el equipo.", 0.dp)
-            }
-        }
+                // el botón va arriba: con veinte periodos no hay que bajar hasta el final
+                Button(
+                    onClick = { nuevo() }, enabled = ui.canEdit,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                ) { Text("Añadir interinato") }
 
-        if (avisos.isNotEmpty()) {
-            SectionTitleP("Lo que no cuadra")
-            InterCard(MaterialTheme.colorScheme.errorContainer) {
-                avisos.forEach { a ->
-                    val texto = when (a) {
-                        is Interinatos.Issue.Falta ->
-                            "Del ${Interinatos.fmtDate(list[a.index].start)} al ${Interinatos.fmtDate(list[a.index].end)} faltan días por pintar: ${Interinatos.dayList(a.days)}."
-                        is Interinatos.Issue.NoTrabajado ->
-                            "Del ${Interinatos.fmtDate(list[a.index].start)} al ${Interinatos.fmtDate(list[a.index].end)} hay días como «No trabajado»: ${Interinatos.dayList(a.days)}."
-                        is Interinatos.Issue.Pisa ->
-                            "El interinato que empieza el ${Interinatos.fmtDate(list[a.index].start)} se pisa con el anterior."
-                        is Interinatos.Issue.Fuera ->
-                            "Hay días con turno fuera de todo interinato: ${Interinatos.rangeList(a.days, Interinatos.neutralDates(data, personId))}."
+                if (resumen.periodos > 0 || resumen.pintados > 0) {
+                    InterCard(MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(if (year == null) "Todo" else year.toString(),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                            Dato("${resumen.dias}", "días", Modifier.weight(1f))
+                            Dato("${resumen.periodos}", if (resumen.periodos == 1) "periodo" else "periodos", Modifier.weight(1f))
+                            Dato("${resumen.pintados}", "pintados", Modifier.weight(1f))
+                            Dato("${resumen.sinRegistrar}", "sin registrar", Modifier.weight(1f))
+                        }
+                        if (resumen.motivos.isNotEmpty()) {
+                            Nota(resumen.motivos.joinToString(" · ") { (r, n) ->
+                                "${Interinatos.MOTIVOS.firstOrNull { it.first == r }?.second?.lowercase() ?: "sin decir"} $n"
+                            })
+                        }
+                        Nota("«Pintados» son los días de contrato que hay en el calendario; «sin registrar», los que no caen en ningún interinato.")
                     }
-                    Text("• $texto", Modifier.padding(vertical = 2.dp), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer)
+                }
+
+                visibles.forEach { (k, i) ->
+                    InterCard(MaterialTheme.colorScheme.surfaceContainer) {
+                        InterinatoRow(i, data, hoy, onEdit = { editing = k to i }, onDelete = { borrar = k }, puedeEditar = ui.canEdit)
+                    }
+                }
+                if (visibles.isEmpty() && list.isNotEmpty()) {
+                    Nota("No hay ninguno en ${year ?: "esas fechas"}. Toca «Todo» para verlos todos.", 16.dp)
+                }
+
+                if (avisos.isNotEmpty()) {
+                    SectionTitleP("Lo que no cuadra")
+                    InterCard(MaterialTheme.colorScheme.errorContainer) {
+                        avisos.forEach { a ->
+                            val texto = when (a) {
+                                is Interinatos.Issue.Falta ->
+                                    "Del ${Interinatos.fmtDate(list[a.index].start)} al ${Interinatos.fmtDate(list[a.index].end)} faltan días por pintar: ${Interinatos.dayList(a.days)}."
+                                is Interinatos.Issue.NoTrabajado ->
+                                    "Del ${Interinatos.fmtDate(list[a.index].start)} al ${Interinatos.fmtDate(list[a.index].end)} hay días como «No trabajado»: ${Interinatos.dayList(a.days)}."
+                                is Interinatos.Issue.Pisa ->
+                                    "El interinato que empieza el ${Interinatos.fmtDate(list[a.index].start)} se pisa con el anterior."
+                                is Interinatos.Issue.Fuera ->
+                                    "Hay días con turno fuera de todo interinato: ${Interinatos.rangeList(a.days, Interinatos.neutralDates(data, personId))}."
+                            }
+                            Text("• $texto", Modifier.padding(vertical = 2.dp), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer)
+                        }
+                    }
+                }
+                Nota("Esto no cambia el calendario ni las cuentas de Finanzas: solo guarda de cuándo a cuándo estuviste contratada o contratado, y se lo pasa a tu app de finanzas.", 16.dp)
+            }
+
+            1 -> {
+                if (proponer.isEmpty() && conVacacion.isEmpty()) {
+                    Nota("Nada que proponer: todos los días pintados de ${if (year == null) "siempre" else year.toString()} ya están registrados.", 16.dp)
+                }
+                if (proponer.isNotEmpty()) {
+                    InterCard(MaterialTheme.colorScheme.surfaceContainer) {
+                        proponer.forEachIndexed { k, (s, e) ->
+                            if (k > 0) HorizontalDivider(Modifier.padding(vertical = 2.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${Interinatos.fmtDate(s)} → ${Interinatos.fmtDate(e)}", style = MaterialTheme.typography.bodyMedium)
+                                    Text(Interinatos.duration(s, e), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = { editing = -1 to Interinatos.guess(data, personId, s, e) }, enabled = ui.canEdit) { Text("Usar") }
+                            }
+                        }
+                        Nota("Cada racha de días seguidos con turno (o libre, vacación, permiso o incapacidad) es un interinato posible. Los días «No trabajado» la cortan, y los que solo son asueto no cuentan: ese se le pone a todo el equipo.", 0.dp)
+                    }
+                }
+                if (conVacacion.isNotEmpty()) {
+                    Nota(
+                        "No se propone " + conVacacion.joinToString(", ") { (a, b) -> "${Interinatos.fmtDate(a)} → ${Interinatos.fmtDate(b)}" } +
+                            ": ahí hay vacaciones, y un interino no tiene, así que se asume que es de planilla.",
+                        16.dp,
+                    )
+                }
+                Button(
+                    onClick = { nuevo() }, enabled = ui.canEdit,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                ) { Text("Añadir a mano") }
+            }
+
+            else -> {
+                if (tabla.isEmpty()) {
+                    Nota("Todavía nadie tiene interinatos en ${if (year == null) "el historial" else year.toString()}.", 16.dp)
+                } else {
+                    InterCard(MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Row(Modifier.fillMaxWidth()) {
+                            Dato("${tabla.size}", "personas", Modifier.weight(1f))
+                            Dato("${tabla.count { it.internal }}", "internos", Modifier.weight(1f))
+                            Dato("${tabla.sumOf { it.days }}", "días", Modifier.weight(1f))
+                        }
+                    }
+                    InterCard(MaterialTheme.colorScheme.surfaceContainer) {
+                        tabla.forEachIndexed { k, fila ->
+                            if (k > 0) HorizontalDivider(Modifier.padding(vertical = 2.dp))
+                            val p = data.people.firstOrNull { it.id == fila.personId }
+                            Row(Modifier.fillMaxWidth().clickable { personId = fila.personId; tab = 0 }.padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text("${k + 1}.", Modifier.width(26.dp), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(Modifier.weight(1f)) {
+                                    Text(p?.display ?: "?", fontWeight = if (fila.personId == personId) FontWeight.Bold else FontWeight.Normal)
+                                    Text(
+                                        if (fila.internal) "Recurso interno desde el ${Interinatos.fmtDate(fila.since)}"
+                                        else "Desde el ${Interinatos.fmtDate(fila.since)}",
+                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    if (fila.days > 0) "${fila.days} días" else "—",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (fila.internal) FontWeight.Normal else FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        Nota(
+                            if (year == null) "Días de interinato hasta hoy. Quien ya es recurso interno va primero, por su fecha de entrada: tiene prioridad para la plaza aunque lleve menos días."
+                            else "Días de interinato en $year. Quien ya es recurso interno va primero, por su fecha de entrada: tiene prioridad para la plaza aunque lleve menos días.",
+                            0.dp,
+                        )
+                    }
                 }
             }
         }
@@ -203,7 +350,9 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
     if (borrar >= 0) {
         val i = list.getOrNull(borrar)
         ConfirmDialog(
-            "Quitar interinato", if (i == null) "" else "${Interinatos.fmtDate(i.start)} → ${Interinatos.fmtDate(i.end)}",
+            "Quitar interinato",
+            if (i == null) "" else if (i.end.isEmpty()) "Desde el ${Interinatos.fmtDate(i.start)}"
+            else "${Interinatos.fmtDate(i.start)} → ${Interinatos.fmtDate(i.end)}",
             "Quitar", danger = true,
             onConfirm = { guardar(list.filterIndexed { k, _ -> k != borrar }); borrar = -1 },
             onDismiss = { borrar = -1 },
@@ -219,6 +368,24 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                 editing = null
             },
         )
+    }
+}
+
+/** Un aviso recortado al año que se está viendo (si no queda nada dentro, se calla). */
+private fun recortar(a: Interinatos.Issue, desde: String, hasta: String): Interinatos.Issue? = when (a) {
+    is Interinatos.Issue.Falta -> a.days.filter { it in desde..hasta }.takeIf { it.isNotEmpty() }?.let { a.copy(days = it) }
+    is Interinatos.Issue.NoTrabajado -> a.days.filter { it in desde..hasta }.takeIf { it.isNotEmpty() }?.let { a.copy(days = it) }
+    is Interinatos.Issue.Fuera -> a.days.filter { it in desde..hasta }.takeIf { it.isNotEmpty() }?.let { a.copy(days = it) }
+    is Interinatos.Issue.Pisa -> a
+}
+
+/** Un número grande con su palabra debajo. */
+@Composable
+private fun Dato(valor: String, texto: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(valor, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(texto, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, softWrap = false)
     }
 }
 
@@ -253,17 +420,20 @@ private fun InterinatoRow(i: Interinato, data: ShifterState, hoy: String, onEdit
         else -> ""
     }
     val estado = when {
-        i.start <= hoy && i.end >= hoy -> "ahora"
-        i.end < hoy -> "terminado"
-        else -> "por venir"
+        Interinatos.covers(i, hoy) -> "ahora"
+        i.start > hoy -> "por venir"
+        else -> "terminado"
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(tipo, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.weight(1f))
         Text(estado, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Text("${Interinatos.fmtDate(i.start)} → ${Interinatos.fmtDate(i.end)}",
-        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Text(
+        if (i.end.isEmpty()) "Desde el ${Interinatos.fmtDate(i.start)}"
+        else "${Interinatos.fmtDate(i.start)} → ${Interinatos.fmtDate(i.end)}",
+        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+    )
     Text(
         listOf(Interinatos.duration(i.start, i.end), cubre).filter { it.isNotEmpty() }.joinToString(" · "),
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -288,9 +458,10 @@ private fun InterinatoDialog(base: Interinato, editando: Boolean, data: ShifterS
     var coversName by remember { mutableStateOf(base.coversName) }
     var note by remember { mutableStateOf(base.note) }
     val fecha = Regex("""^\d{4}-\d{2}-\d{2}$""")
-    val ok = fecha.matches(start) && fecha.matches(end) && end >= start
+    val abierto = kind == "contrato" // un contrato no termina: la fecha de «hasta» no hace falta
+    val ok = fecha.matches(start) && (abierto || (fecha.matches(end) && end >= start))
     // a quién se puede estar cubriendo: quien esté de vacación, permiso, incapacidad o no trabajado
-    val ausentes = if (ok) Interinatos.coverCandidates(data, personId, start, end) else emptyList()
+    val ausentes = if (ok && !abierto) Interinatos.coverCandidates(data, personId, start, end) else emptyList()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -298,15 +469,14 @@ private fun InterinatoDialog(base: Interinato, editando: Boolean, data: ShifterS
         text = {
             // el alto va antes del scroll: al revés el diálogo se corta y no se puede desplazar
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(start, { start = it.filter { c -> c.isDigit() || c == '-' }.take(10) },
-                        label = { Text("Desde") }, placeholder = { Text("2026-09-01") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(end, { end = it.filter { c -> c.isDigit() || c == '-' }.take(10) },
-                        label = { Text("Hasta") }, placeholder = { Text("2026-12-31") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                FechaCampo("Desde", start) { start = it }
+                if (kind == "contrato") {
+                    Nota("Un contrato no lleva fecha de fin: desde ese día la persona es recurso interno.")
+                } else {
+                    Spacer(Modifier.height(8.dp))
+                    FechaCampo("Hasta", end) { end = it }
                 }
-                if (ok) Nota(Interinatos.duration(start, end))
+                if (ok) Nota(Interinatos.duration(start, if (abierto) "" else end))
                 SectionTitle("Qué es")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Interinatos.TIPOS.forEach { (k, l) ->
@@ -339,10 +509,68 @@ private fun InterinatoDialog(base: Interinato, editando: Boolean, data: ShifterS
             TextButton(
                 enabled = ok,
                 onClick = {
-                    onSave(Interinato(start, end, kind, reason, coversId, coversName.trim(), note.trim()))
+                    onSave(Interinato(start, if (abierto) "" else end, kind, reason, coversId, coversName.trim(), note.trim()))
                 },
             ) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
+
+/**
+ * Una fecha en tres trozos: el día, el mes por su nombre y el año. Escribir «2026-05-01» a mano
+ * era engorroso y fácil de equivocar.
+ */
+@Composable
+private fun FechaCampo(label: String, iso: String, onChange: (String) -> Unit) {
+    val hoy = LocalDate.now()
+    val d = runCatching { LocalDate.parse(iso) }.getOrNull()
+    var dia by remember(iso) { mutableStateOf(d?.dayOfMonth?.toString() ?: "") }
+    var anio by remember(iso) { mutableStateOf((d?.year ?: hoy.year).toString()) }
+    var mes by remember(iso) { mutableStateOf(d?.monthValue ?: 0) }
+    var abrirMes by remember { mutableStateOf(false) }
+
+    fun avisar() {
+        val dd = dia.toIntOrNull() ?: return
+        val aa = anio.toIntOrNull() ?: return
+        if (mes !in 1..12 || aa !in 1900..2999) return
+        val max = java.time.YearMonth.of(aa, mes).lengthOfMonth()
+        if (dd !in 1..max) return
+        onChange(LocalDate.of(aa, mes, dd).toString())
+    }
+
+    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            dia, { dia = it.filter(Char::isDigit).take(2); avisar() },
+            label = { Text("Día") }, singleLine = true, modifier = Modifier.width(74.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        // el mes cabe en el medio si se escribe corto; la lista sí lo pone entero
+        Box(Modifier.weight(1f)) {
+            OutlinedButton(
+                onClick = { abrirMes = true }, modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 6.dp),
+            ) {
+                Text(if (mes in 1..12) MESES_CORTOS[mes - 1] else "Mes", maxLines = 1, softWrap = false)
+                Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp))
+            }
+            DropdownMenu(abrirMes, onDismissRequest = { abrirMes = false }) {
+                MESES_LARGOS.forEachIndexed { k, nombre ->
+                    DropdownMenuItem(text = { Text(nombre) }, onClick = { mes = k + 1; abrirMes = false; avisar() })
+                }
+            }
+        }
+        OutlinedTextField(
+            anio, { anio = it.filter(Char::isDigit).take(4); avisar() },
+            label = { Text("Año") }, singleLine = true, modifier = Modifier.width(92.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+    }
+}
+
+private val MESES_CORTOS = listOf("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep",
+    "oct", "nov", "dic")
+
+private val MESES_LARGOS = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+    "agosto", "septiembre", "octubre", "noviembre", "diciembre")

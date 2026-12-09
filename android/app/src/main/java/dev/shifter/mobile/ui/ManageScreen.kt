@@ -82,7 +82,7 @@ private val PALETTE = listOf(
 private fun hex(c: Long) = "#%06x".format(c and 0xFFFFFF)
 
 /** Color para alguien nuevo: uno de la paleta que no tenga nadie, al azar; si están todos, uno cualquiera. */
-private fun colorLibre(gente: List<dev.shifter.mobile.Person>): String {
+fun colorLibre(gente: List<dev.shifter.mobile.Person>): String {
     val usados = gente.map { hex(it.color).lowercase() }.toSet()
     return PALETTE.shuffled().firstOrNull { it.lowercase() !in usados } ?: PALETTE.random()
 }
@@ -101,10 +101,12 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
 
         if (data == null) {
             Text("Conéctate al servidor para gestionar personas, turnos y opciones.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (dev.shifter.mobile.SOLO_RECEPTOR) {
+            // la receptora solo mira el plan: no se añaden turnos ni se tocan las opciones
         } else {
             Caption("Equipo")
-            Group("👥", "Personas", "${data.people.size} personas · fichas, colores y fijados", section == "people") { toggle("people") }
-            if (section == "people") PeopleSection(data, ui, vm)
+
+            // las fichas de las personas viven ahora en la pestaña Equipo → Personas
             Group("🕒", "Turnos", "${data.shifts.size} turnos · nombre, letra, color y horario", section == "shifts") { toggle("shifts") }
             if (section == "shifts") ShiftsSection(data, ui, vm)
 
@@ -117,12 +119,12 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
         Caption("Esta app")
         Group("🎨", "Apariencia y compartir", "Tema, imagen al compartir y widget", section == "look") { toggle("look") }
         if (section == "look") SettingsScreen(ui, vm, part = "look")
-        Group("🧪", "Funciones", listOfNotNull(
+        if (!dev.shifter.mobile.SOLO_RECEPTOR) Group("🧪", "Funciones", listOfNotNull(
             "Finanzas".takeIf { data?.flag("finance_enabled", false) == true },
             "Nuevas estadísticas".takeIf { ui.statsV2 },
             "Patrones (beta)".takeIf { ui.patternsBeta },
                     ).joinToString(" · ").ifEmpty { "Finanzas y nuevas estadísticas (apagadas)" }, section == "features") { toggle("features") }
-        if (section == "features") SettingsScreen(ui, vm, part = "features")
+        if (section == "features" && !dev.shifter.mobile.SOLO_RECEPTOR) SettingsScreen(ui, vm, part = "features")
         Group("🔄", "Conexión con la PC", if (ui.standalone) "Sin PC: los datos viven en este móvil" else ui.serverUrl.removePrefix("http://"), section == "sync") { toggle("sync") }
         if (section == "sync") SettingsScreen(ui, vm, part = "sync")
         if (ui.crashReport != null) {
@@ -155,14 +157,17 @@ private fun ChangelogDialog(onClose: () -> Unit) {
         title = { Text("Novedades") },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                val esta = dev.shifter.mobile.BuildConfig.VERSION_NAME.substringBefore("-receptora")
                 for (r in CHANGELOG) {
+                    val notas = r.visibles
+                    if (notas.isEmpty()) continue   // esa versión solo traía funciones de prueba
                     Text(
-                        "Versión ${r.version}" + if (r.version == dev.shifter.mobile.BuildConfig.VERSION_NAME) " · esta" else "",
+                        "Versión ${r.version}" + if (r.version == esta) " · esta" else "",
                         Modifier.padding(top = 10.dp),
                         style = MaterialTheme.typography.titleSmall,
-                        color = if (r.version == dev.shifter.mobile.BuildConfig.VERSION_NAME) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                        color = if (r.version == esta) MaterialTheme.colorScheme.primary else Color.Unspecified,
                     )
-                    for (n in r.notes) {
+                    for (n in notas) {
                         Text("• $n", Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -241,7 +246,7 @@ private fun Group(icon: String, title: String, subtitle: String, open: Boolean, 
 // --- personas ---
 
 @Composable
-private fun PeopleSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
+fun PeopleSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) } // -1 = nueva
     Column(Modifier.padding(horizontal = 16.dp)) {
@@ -249,7 +254,7 @@ private fun PeopleSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
             OutlinedTextField(query, { query = it }, placeholder = { Text("Buscar persona…") }, singleLine = true,
                 shape = RoundedCornerShape(50), modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { editing = -1 }, enabled = ui.canEdit) { Text("+ Añadir") }
+            if (ui.canEdit) Button(onClick = { editing = -1 }) { Text("+ Añadir") }
         }
         // orden de los fijados (salen primero en el selector de persona): ▲▼ como arrastrar en la web
         val pinned = data.people.filter { it.pinned }.sortedWith(compareBy({ it.pinOrder }, { it.display.lowercase() }))
@@ -297,7 +302,7 @@ private fun PeopleSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
 }
 
 @Composable
-private fun PersonDialog(p: Person?, vm: MainViewModel, nuevoColor: String, onDismiss: () -> Unit) {
+fun PersonDialog(p: Person?, vm: MainViewModel, nuevoColor: String, onDismiss: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(p?.name.orEmpty()) }
     var nick by rememberSaveable { mutableStateOf(p?.nick.orEmpty()) }
     var emoji by rememberSaveable { mutableStateOf(p?.emoji.orEmpty()) }

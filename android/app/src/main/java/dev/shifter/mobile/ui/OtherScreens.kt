@@ -70,7 +70,15 @@ import java.time.YearMonth
 @Composable
 fun TeamScreen(ui: UiState, vm: MainViewModel) {
     var dateText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var apartado by rememberSaveable { mutableStateOf(0) } // 0 día, 1 pendientes, 2 personas
+    var verPersona by rememberSaveable { mutableStateOf<Int?>(null) }
     val date = LocalDate.parse(dateText)
+    // el mes es el mismo en toda la app: si se cambió en otra pestaña, aquí se sigue
+    LaunchedEffect(ui.month) {
+        if (YearMonth.from(LocalDate.parse(dateText)) != ui.month) {
+            dateText = (if (ui.month == YearMonth.now()) LocalDate.now() else ui.month.atDay(1)).toString()
+        }
+    }
     LaunchedEffect(date) { vm.showMonth(YearMonth.from(date)) }
 
     RefreshBox(vm) {
@@ -91,7 +99,7 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
                 IconButton(onClick = { dateText = date.minusDays(1).toString() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Día anterior") }
                 IconButton(onClick = { dateText = date.plusDays(1).toString() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Día siguiente") }
             }
-            Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 SyncPill(ui, Modifier.weight(1f))
                 // desactivado por defecto: se activa en Más → Opciones de la web → Reloj UTC
                 ui.data?.takeIf { it.setting("utc_clock") in setOf("1", "2") }?.let {
@@ -99,22 +107,48 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
                 }
             }
             val data = ui.data
-            Surface(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    if (data == null || YearMonth.from(date) != ui.month) {
-                        Text("Cargando…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        TeamDayList(data, date, highlight = ui.person?.id)
+            // en secciones: el día, lo que falta por pintar y las personas
+            val sinPintar = remember(data, ui.month) {
+                data?.people?.count { p -> (1..ui.month.lengthOfMonth()).any { d -> data.of(p.id, ui.month.atDay(d).toString()).isEmpty() } } ?: 0
+            }
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                listOf("Día" to 0, "Pendientes" to sinPintar, "Personas" to (data?.people?.size ?: 0))
+                    .forEachIndexed { k, (texto, n) ->
+                        SegmentedButton(
+                            selected = apartado == k, onClick = { apartado = k }, icon = {},
+                            shape = SegmentedButtonDefaults.itemShape(k, 3),
+                        ) { Text(if (n > 0) "$texto ($n)" else texto, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
+                    }
+            }
+            when {
+                data == null -> Text("Cargando…", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                apartado == 2 -> PeopleSection(data, ui, vm)
+                apartado == 1 -> PendingCard(data, ui.month, onPerson = { verPersona = it })
+                else -> {
+                    Surface(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
+                            if (YearMonth.from(date) != ui.month) {
+                                Text("Cargando…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                TeamDayList(data, date, highlight = ui.person?.id, onPerson = { verPersona = it.id })
+                            }
+                        }
                     }
                 }
             }
-            if (data != null && YearMonth.from(date) == ui.month) PendingCard(data, ui.month, vm)
             Spacer(Modifier.height(24.dp))
         }
+    }
+    // ver la ficha de alguien no cambia el plan que se está mirando
+    verPersona?.let { id ->
+        val data = ui.data
+        val persona = data?.people?.firstOrNull { it.id == id }
+        if (data == null || persona == null) verPersona = null
+        else PersonDialog(persona, vm, nuevoColor = colorLibre(data.people), onDismiss = { verPersona = null })
     }
 }
 
@@ -145,7 +179,7 @@ private fun UtcClock(mine: Boolean, aheadMin: Int, modifier: Modifier = Modifier
 
 /** Botones "pendientes" de la web: quién tiene días sin pintar este mes. */
 @Composable
-private fun PendingCard(data: dev.shifter.mobile.ShifterState, month: YearMonth, vm: MainViewModel) {
+private fun PendingCard(data: dev.shifter.mobile.ShifterState, month: YearMonth, onPerson: (Int) -> Unit) {
     val rows = remember(data, month) {
         data.people.map { p ->
             p to (1..month.lengthOfMonth()).count { d -> data.of(p.id, month.atDay(d).toString()).isEmpty() }
@@ -161,7 +195,7 @@ private fun PendingCard(data: dev.shifter.mobile.ShifterState, month: YearMonth,
             if (rows.isEmpty()) Text("Todos tienen el mes completo ✓", Modifier.padding(16.dp), color = LocalPalette.current.ok)
             rows.forEach { (p, n) ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { vm.setPerson(p.id) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().clickable { onPerson(p.id) }.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Avatar(p, 26)

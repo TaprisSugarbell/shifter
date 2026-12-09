@@ -20,6 +20,7 @@ class InterinatosTest {
         people = listOf(
             Person(1, "Yansy", "hermana", "", 0, false, false, 0),
             Person(2, "Angela", "", "", 0, true, false, 0),
+            Person(3, "Chamba", "", "", 0, false, false, 0),
         ),
         shifts = shifts,
         // del 1 al 5 y del 8 al 10 de diciembre: dos rachas, porque los días 6 y 7 están sin pintar
@@ -84,11 +85,91 @@ class InterinatosTest {
         assertEquals(2, quienes.first().days)
     }
 
+    @Test fun `lo ya guardado no se vuelve a proponer`() {
+        val lista = listOf(Interinatos.Interinato("2026-12-01", "2026-12-05"))
+        assertEquals(listOf("2026-12-08" to "2026-12-10"), Interinatos.freeRuns(state(), 1, lista))
+        // y un trozo ya ocupado parte la racha en lo que queda libre
+        val medio = listOf(Interinatos.Interinato("2026-12-02", "2026-12-04"))
+        assertEquals(
+            listOf("2026-12-01" to "2026-12-01", "2026-12-05" to "2026-12-05", "2026-12-08" to "2026-12-10"),
+            Interinatos.freeRuns(state(), 1, medio),
+        )
+    }
+
+    @Test fun `un contrato no tiene fin y cubre lo que viene`() {
+        val c = Interinatos.Interinato("2026-12-01", "", "contrato")
+        assertTrue(Interinatos.covers(c, "2027-05-10"))
+        assertEquals("indefinido", Interinatos.duration(c.start, c.end))
+        assertTrue(Interinatos.freeRuns(state(), 1, listOf(c)).isEmpty())
+        val raw = Interinatos.with(emptyMap(), 1, listOf(c))
+        assertEquals(listOf(c), Interinatos.of(mapOf("interinatos" to raw), 1))
+    }
+
+    @Test fun `si tiene vacaciones se asume que no es interino`() {
+        val con = state(a(1, "2026-12-03", 9))
+        assertTrue(Interinatos.hasVacation(con, 1, "2026-12-01", "2026-12-05"))
+        assertTrue(!Interinatos.hasVacation(con, 1, "2026-12-08", "2026-12-10"))
+    }
+
+    @Test fun `una racha sobre la vacacion de alguien se adivina como vacacion cubierta`() {
+        val con = state(a(2, "2026-12-01", 9), a(2, "2026-12-02", 9), a(2, "2026-12-03", 9), a(2, "2026-12-04", 9))
+        val g = Interinatos.guess(con, 1, "2026-12-01", "2026-12-05")
+        assertEquals("vacacion", g.reason)
+        assertEquals(2, g.coversId)
+    }
+
+    @Test fun `el recurso interno va primero aunque lleve menos dias`() {
+        val settings = mapOf("interinatos" to Interinatos.with(
+            Interinatos.with(
+                mapOf("interinatos" to Interinatos.with(emptyMap(), 1, listOf(Interinatos.Interinato("2026-01-01", "2026-06-30")))),
+                2, listOf(Interinatos.Interinato("2026-03-01", "2026-03-10")),
+            ).let { mapOf("interinatos" to it) },
+            3, listOf(Interinatos.Interinato("2026-02-01", "", "contrato")),
+        ))
+        val tabla = Interinatos.ranking(state(), settings, "2026-12-08")
+        assertEquals(listOf(3, 1, 2), tabla.map { it.personId })
+        assertTrue(tabla.first().internal)
+        assertEquals(181, tabla[1].days) // Yansy, del 1 de enero al 30 de junio
+        assertEquals(10, tabla[2].days)
+    }
+
+    @Test fun `a un interino no se le cubre`() {
+        // Angela de vacación, pero con días «No trabajado»: es interina, así que no se propone
+        val con = state(a(2, "2026-12-02", 9), a(2, "2026-12-03", 9), a(2, "2026-11-01", 10))
+        assertEquals(emptyList<Int>(), Interinatos.coverCandidates(con, 1, "2026-12-01", "2026-12-05").map { it.personId })
+        assertEquals(setOf(2), Interinatos.interinos(con))
+        assertEquals(null, Interinatos.guess(con, 1, "2026-12-01", "2026-12-05").coversId)
+    }
+
+    @Test fun `los numeros del ano cuentan hasta hoy`() {
+        val settings = mapOf("interinatos" to Interinatos.with(emptyMap(), 1, listOf(
+            Interinatos.Interinato("2026-12-01", "2026-12-31"),
+            Interinatos.Interinato("2025-11-01", "2025-11-10"),
+        )))
+        val r = Interinatos.summary(state(), settings, 1, "2026-01-01", "2026-12-31", "2026-12-08")
+        assertEquals(8, r.dias)      // del 1 al 8, lo de mañana aún no ha pasado
+        assertEquals(1, r.periodos)  // el de 2025 no sale en 2026
+        assertEquals(8, r.pintados)  // los 8 días pintados de diciembre
+        assertEquals(0, r.sinRegistrar)
+        assertEquals(listOf(2026, 2025), Interinatos.years(state(), settings).filter { it >= 2025 })
+    }
+
+    @Test fun `el ranking se puede mirar solo de un ano`() {
+        val settings = mapOf("interinatos" to Interinatos.with(emptyMap(), 1, listOf(
+            Interinatos.Interinato("2025-01-01", "2025-12-31"),
+            Interinatos.Interinato("2026-01-01", "2026-01-10"),
+        )))
+        assertEquals(10, Interinatos.ranking(state(), settings, "2026-12-08", "2026-01-01").single().days)
+        assertEquals(375, Interinatos.ranking(state(), settings, "2026-12-08").single().days)
+    }
+
     @Test fun `se guardan y se leen de las opciones`() {
+        // guardado como «contrato» pero con fecha de fin: al leerlo es un interinato, que un
+        // contrato no termina (así se arreglan solos los que se guardaron antes)
         val i = Interinatos.Interinato("2026-09-01", "2026-12-31", "contrato", "contrato", null, "", "4 meses")
         val raw = Interinatos.with(emptyMap(), 1, listOf(i))
         val leidos = Interinatos.of(mapOf("interinatos" to raw), 1)
-        assertEquals(listOf(i), leidos)
+        assertEquals(listOf(i.copy(kind = "interinato")), leidos)
         assertEquals("4 meses (122 días)", Interinatos.duration(i.start, i.end))
         // quitar todos borra a esa persona del JSON
         assertEquals("{}", Interinatos.with(mapOf("interinatos" to raw), 1, emptyList()))

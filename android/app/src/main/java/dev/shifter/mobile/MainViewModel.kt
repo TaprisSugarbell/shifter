@@ -101,7 +101,7 @@ data class UiState(
     val standalone: Boolean get() = serverUrl.isEmpty()
     val person: Person? get() = data?.person(personId) ?: data?.primary
     /** Se edita siempre sobre la base del móvil; solo los cambios de turno con otra persona e importar necesitan la PC. */
-    val canEdit: Boolean get() = data != null
+    val canEdit: Boolean get() = data != null && !SOLO_RECEPTOR
     val online: Boolean get() = conn == Conn.Online
     /** Cambios hechos en el móvil que aún no llegaron a la PC. */
     val busy: Boolean get() = pending > 0
@@ -115,8 +115,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             serverUrl = store.serverUrl,
             personId = store.personId,
             theme = store.theme,
-            statsV2 = store.statsV2,
-            patternsBeta = store.patternsBeta,
+            statsV2 = store.statsV2 && !SOLO_RECEPTOR,
+            patternsBeta = store.patternsBeta && !SOLO_RECEPTOR,
             shareAppLook = store.shareAppLook,
             widgetFromToday = store.widgetFromToday,
             compareIds = store.compareIds,

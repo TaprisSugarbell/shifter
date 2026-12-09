@@ -33,8 +33,16 @@ class RangeStats(val data: ShifterState, val start: LocalDate, val endExcl: Loca
 
     fun worked(pid: Int) = days(pid).count { (_, l) -> works(l) }
     fun offDays(pid: Int) = days(pid).count { (_, l) -> off(l) }
-    fun nights(pid: Int) = days(pid).count { (_, l) -> works(l) && l.any { g(it) == "noche" } }
-    fun weekendDays(pid: Int) = days(pid).count { (d, l) -> works(l) && LocalDate.parse(d).dayOfWeek in setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY) }
+    fun nights(pid: Int) = nightDays(pid).size
+    fun weekendDays(pid: Int) = weekendDayList(pid).size
+
+    /** Qué días fueron: para poder verlos, no solo contarlos. */
+    fun nightDays(pid: Int): List<String> =
+        days(pid).filterValues { works(it) && it.any { a -> g(a) == "noche" } }.keys.sorted()
+
+    fun weekendDayList(pid: Int): List<String> =
+        days(pid).filter { (d, l) -> works(l) && LocalDate.parse(d).dayOfWeek in setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY) }
+            .keys.sorted()
     fun asuetosWorked(pid: Int) = days(pid).count { (_, l) -> works(l) && l.any { g(it) == "asueto" } }
     fun notWorked(pid: Int) = days(pid).count { (_, l) -> l.any { g(it) == "notrabajado" } }
 
@@ -60,9 +68,12 @@ class RangeStats(val data: ShifterState, val start: LocalDate, val endExcl: Loca
         return best
     }
 
-    /** Cambios de turno de la persona con algún día en el rango. */
+    /**
+     * Cambios de turno de la persona con algún día en el rango. Un ajuste propio (persona A = B)
+     * no es un cambio: eso lo mueve la jefa, no se cambió con nadie.
+     */
     fun swaps(pid: Int) = data.swaps.count { sw ->
-        (sw.personA == pid || sw.personB == pid) && sw.status != "rechazado" &&
+        sw.personA != sw.personB && (sw.personA == pid || sw.personB == pid) && sw.status != "rechazado" &&
             (sw.itemsA + sw.itemsB + sw.prev).any { it.date >= s && it.date < e }
     }
 

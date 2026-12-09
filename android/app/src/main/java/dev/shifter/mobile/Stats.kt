@@ -114,8 +114,10 @@ fun ShifterState.shiftCounts(personId: Int, month: YearMonth): List<Pair<Shift, 
  * de un cambio: dice de qué iba el turno que se dio), así que no cuenta, igual que en la web.
  */
 fun ShifterState.taskCounts(personId: Int, month: YearMonth): List<Pair<String, Counts>> =
-    countEach(countable(personId).filter { a -> shift(a.shiftId)?.let { !it.isOff && it.group !in MARKER_GROUPS } == true }, month) { taskParts(it.task) }
-        .toList().sortedByDescending { it.second.total }
+    countEach(countable(personId).filter { a -> shift(a.shiftId)?.let { !it.isOff && it.group !in MARKER_GROUPS } == true }, month) {
+        // la CAP es una capacitación, no un puesto: no cuenta en las estadísticas
+        taskParts(it.task).filter { c -> c != "CAP" }
+    }.toList().sortedByDescending { it.second.total }
 
 data class TeamRow(val person: Person, val summary: MonthSummary)
 
