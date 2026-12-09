@@ -296,8 +296,12 @@ private class V2Metrics(val data: ShifterState, val start: LocalDate, val end: L
     val shiftCounts: Map<String, Map<Int, Int>> by lazy {
         val fuera = HashMap<Int, MutableSet<String>>()
         for (a in inRange) if (data.shift(a.shiftId)?.group in AWAY_DAY_GROUPS) fuera.getOrPut(a.personId) { mutableSetOf() } += a.date
+        // el asueto suelto, sin ningún turno ese día, no cuenta: no hubo asignación
+        val solos = inRange.groupBy { it.personId to it.date }
+            .filterValues { rows -> rows.all { data.shift(it.shiftId)?.group == "asueto" } }.keys
         inRange.mapNotNull { a ->
             val s = data.shift(a.shiftId) ?: return@mapNotNull null
+            if (s.group == "asueto" && (a.personId to a.date) in solos) return@mapNotNull null
             if (s.group !in AWAY_DAY_GROUPS && a.date in fuera[a.personId].orEmpty()) null else s.name to a.personId
         }.groupBy({ it.first }, { it.second }).mapValues { (_, l) -> l.groupingBy { it }.eachCount() }
     }
@@ -736,7 +740,7 @@ private fun Handovers(data: ShifterState, pid: Int, start: LocalDate, end: Local
                 }
             }
             Text(
-                "La noche I releva a la mañana CD, la K a la H y la J a la B. «A quién recibí» es de quien tomé el turno (estaba cuando llegué yo); «quién me recibió», quien lo tomó de mí. Toca una fila para ver los días.",
+                "La noche I releva a la mañana CD, la K a la H y la J a la B. Toca una fila para ver los días.",
                 Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

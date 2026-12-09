@@ -248,7 +248,7 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                                 "${Interinatos.MOTIVOS.firstOrNull { it.first == r }?.second?.lowercase() ?: "sin decir"} $n"
                             })
                         }
-                        Nota("«Pintados» son los días de contrato que hay en el calendario; «sin registrar», los que no caen en ningún interinato.")
+                        Nota("«Pintados», los días de contrato del calendario; «sin registrar», los que no caen en ninguno.")
                     }
                 }
 
@@ -280,7 +280,7 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                         }
                     }
                 }
-                Nota("Esto no cambia el calendario ni las cuentas de Finanzas: solo guarda de cuándo a cuándo estuviste contratada o contratado, y se lo pasa a tu app de finanzas.", 16.dp)
+                Nota("Solo guarda de cuándo a cuándo estuviste contratada o contratado. No toca el calendario ni Finanzas.", 16.dp)
             }
 
             1 -> {
@@ -299,13 +299,13 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                                 TextButton(onClick = { editing = -1 to Interinatos.guess(data, personId, s, e) }, enabled = ui.canEdit) { Text("Usar") }
                             }
                         }
-                        Nota("Cada racha de días seguidos con turno (o libre, vacación, permiso o incapacidad) es un interinato posible. Los días «No trabajado» la cortan, y los que solo son asueto no cuentan: ese se le pone a todo el equipo.", 0.dp)
+                        Nota("Cada racha de días pintados seguidos es un interinato posible. Los «No trabajado» la cortan.", 0.dp)
                     }
                 }
                 if (conVacacion.isNotEmpty()) {
                     Nota(
-                        "No se propone " + conVacacion.joinToString(", ") { (a, b) -> "${Interinatos.fmtDate(a)} → ${Interinatos.fmtDate(b)}" } +
-                            ": ahí hay vacaciones, y un interino no tiene, así que se asume que es de planilla.",
+                        "Sin proponer, por llevar vacaciones: " +
+                            conVacacion.joinToString(", ") { (a, b) -> "${Interinatos.fmtDate(a)} → ${Interinatos.fmtDate(b)}" } + ".",
                         16.dp,
                     )
                 }
@@ -316,30 +316,53 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                 // ya tiene plaza pero no se sabe desde cuándo: se marca a mano, con su prioridad
                 val marcados = Interinatos.internos(data.settings)
                 val marcado = marcados[personId]
+                val contrato = list.filter { it.kind == "contrato" }.minByOrNull { it.start }
                 InterCard(MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Ya es recurso interno", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Para cuando no se sabe la fecha de la plaza. No le quita días de interinato: solo le da la prioridad de los internos.",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (contrato != null) {
+                        // sí se sabe el día: el contrato lo dice y no hace falta marcarlo a mano
+                        Text("Ya tiene plaza", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Recurso interno desde el ${Interinatos.fmtDate(contrato.start)}. Los días de antes le siguen contando.",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (marcado != null) {
+                            Nota("También está marcado a mano, y con la fecha ya no hace falta.", 0.dp)
+                            TextButton(
+                                onClick = { vm.saveSettings(mapOf("interinos_internos" to Interinatos.withInterno(data.settings, personId, false))) },
+                                enabled = ui.canEdit,
+                            ) { Text("Quitar la marca a mano") }
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Ya es recurso interno", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Cuando no se sabe la fecha de la plaza. No le quita días: solo le da la prioridad.",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = marcado != null, enabled = ui.canEdit,
+                                onCheckedChange = { on -> vm.saveSettings(mapOf("interinos_internos" to Interinatos.withInterno(data.settings, personId, on, marcado ?: 0))) },
                             )
                         }
-                        Switch(
-                            checked = marcado != null, enabled = ui.canEdit,
-                            onCheckedChange = { on -> vm.saveSettings(mapOf("interinos_internos" to Interinatos.withInterno(data.settings, personId, on, marcado ?: 0))) },
-                        )
-                    }
-                    if (marcado != null) {
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Prioridad", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                            IconButton(onClick = { vm.saveSettings(mapOf("interinos_internos" to Interinatos.withInterno(data.settings, personId, true, (marcado - 1).coerceAtLeast(0)))) },
-                                enabled = ui.canEdit && marcado > 0) { Text("−") }
-                            Text(if (marcado > 0) "$marcado.º" else "sin número", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleSmall)
-                            IconButton(onClick = { vm.saveSettings(mapOf("interinos_internos" to Interinatos.withInterno(data.settings, personId, true, marcado + 1))) },
-                                enabled = ui.canEdit) { Text("+") }
+                        // y para el caso contrario: se sabe el mes en que tomó la plaza
+                        TextButton(
+                            onClick = { editing = -1 to Interinato(start = hoy, end = "", kind = "contrato", reason = "contrato") },
+                            enabled = ui.canEdit,
+                        ) { Text("Sé desde cuándo") }
+                        Nota("Se guarda como contrato: desde ese día es interno y dejó de ser interino.", 0.dp)
+                        if (marcado != null) {
+                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Prioridad", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                IconButton(onClick = { vm.saveSettings(mapOf("interinos_internos" to Interinatos.withInterno(data.settings, personId, true, (marcado - 1).coerceAtLeast(0)))) },
+                                    enabled = ui.canEdit && marcado > 0) { Text("−") }
+                                Text(if (marcado > 0) "$marcado.º" else "sin número", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleSmall)
+                                IconButton(onClick = { vm.saveSettings(mapOf("interinos_internos" to Interinatos.withInterno(data.settings, personId, true, marcado + 1))) },
+                                    enabled = ui.canEdit) { Text("+") }
+                            }
+                            Nota("1 es el primero en la fila para la plaza. Sin número va detrás de los que sí lo tienen.", 0.dp)
                         }
-                        Nota("1 es el primero en la fila para la plaza. Sin número va detrás de los que sí lo tienen.", 0.dp)
                     }
                 }
             }
@@ -420,7 +443,12 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                                         when {
                                             fila.internal && fila.since.isEmpty() ->
                                                 "Recurso interno" + if (fila.orden > 0) " · prioridad ${fila.orden}" else " · sin fecha"
-                                            fila.internal -> "Recurso interno desde el ${Interinatos.fmtDate(fila.since)}"
+                                            // con contrato se sabe el día de la plaza y se dice seguido
+                                            fila.plaza.isNotEmpty() -> "Recurso interno desde el ${Interinatos.fmtDate(fila.plaza)}"
+                                            // marcado a mano: el punto separa las dos cosas, que esa fecha es la de su
+                                            // entrada (su primer día pintado), no la de su plaza, que no se sabe
+                                            fila.internal -> "Recurso interno. Desde el ${Interinatos.fmtDate(fila.since)}" +
+                                                if (fila.orden > 0) " · prioridad ${fila.orden}" else ""
                                             else -> "Desde el ${Interinatos.fmtDate(fila.since)}"
                                         },
                                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -434,8 +462,8 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                             }
                         }
                         Nota(
-                            if (year == null) "Días de interinato hasta hoy. Quien ya es recurso interno va primero, por su fecha de entrada: tiene prioridad para la plaza aunque lleve menos días."
-                            else "Días de interinato en $year. Quien ya es recurso interno va primero, por su fecha de entrada: tiene prioridad para la plaza aunque lleve menos días.",
+                            (if (year == null) "Días hasta hoy. " else "Días en $year. ") +
+                                "Los internos van primero. Con punto, el marcado a mano: esa fecha es su entrada, no su plaza.",
                             0.dp,
                         )
                     }
@@ -502,19 +530,22 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
             )
         }
         Text(
-            "Ritmo medio: ${n1(eq.media)} días de interinato por mes · ${eq.mediaDias} días de media entre ${eq.filas.size}",
+            "Ritmo medio: ${n1(eq.media)} días de interinato por mes · ${eq.mediaDias} días de media entre ${eq.cuentan} sin plaza" +
+                (eq.filas.size - eq.cuentan).let { if (it > 0) " (otros $it no cuentan)" else "" },
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(6.dp))
         eq.filas.forEach { fila ->
             val p = data.people.firstOrNull { it.id == fila.personId }
+            // quien ya tiene plaza o acaba de entrar se ve, pero en pálido: no entra en la nota
+            val cuenta = !fila.internal && fila.meses >= 0.33
             Row(
                 Modifier.fillMaxWidth().let { m -> if (onPerson == null) m else m.clickable { onPerson(fila.personId) } }.padding(vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.width(104.dp)) {
                     Text(
-                        (p?.display ?: "?") + if (fila.internal) " ·interno" else "",
+                        (p?.display ?: "?") + if (fila.internal) " ·interno" else if (!cuenta) " ·nuevo" else "",
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
@@ -526,7 +557,8 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
                 }
                 Box(Modifier.weight(1f).height(12.dp)) {
                     Box(Modifier.fillMaxWidth().fillMaxHeight().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceVariant))
-                    Box(Modifier.fillMaxWidth((fila.rate / max).toFloat().coerceIn(0f, 1f)).fillMaxHeight().clip(MaterialTheme.shapes.small).background(primary))
+                    Box(Modifier.fillMaxWidth((fila.rate / max).toFloat().coerceIn(0f, 1f)).fillMaxHeight().clip(MaterialTheme.shapes.small)
+                        .background(if (cuenta) primary else primary.copy(alpha = 0.3f)))
                 }
                 Text(n1(fila.rate), Modifier.width(44.dp).padding(start = 6.dp), style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold)
@@ -539,11 +571,7 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
                 Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = primary,
             )
         }
-        Nota(
-            "La barra es el ritmo: días de interinato por mes desde que cada quien empezó, así quien entró en octubre no sale perdiendo por llevar menos tiempo. " +
-                "Los contratos no se parten: cada uno dura lo que dura y puede alargarse (los de septiembre se dieron por dos meses y fueron cuatro), así que esto no reparte tiempo, solo enseña cómo va la cuenta.",
-            0.dp,
-        )
+        Nota("La barra es el ritmo: días de interinato por mes. En pálido, quien no entra en la nota.", 0.dp)
     }
 }
 
@@ -632,13 +660,19 @@ private fun InterinatoDialog(base: Interinato, editando: Boolean, data: ShifterS
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (editando) "Editar interinato" else "Nuevo interinato") },
+        // un contrato no es un interinato: es la plaza, y el título lo dice
+        title = {
+            Text(
+                if (abierto) (if (editando) "Editar la plaza" else "Nueva plaza")
+                else (if (editando) "Editar interinato" else "Nuevo interinato"),
+            )
+        },
         text = {
             // el alto va antes del scroll: al revés el diálogo se corta y no se puede desplazar
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                 FechaCampo("Desde", start) { start = it }
                 if (kind == "contrato") {
-                    Nota("Un contrato no lleva fecha de fin: desde ese día la persona es recurso interno.")
+                    Nota("Sin fecha de fin: desde ese día es recurso interno.")
                 } else {
                     Spacer(Modifier.height(8.dp))
                     FechaCampo("Hasta", end) { end = it }
@@ -665,7 +699,7 @@ private fun InterinatoDialog(base: Interinato, editando: Boolean, data: ShifterS
                             label = { Text(if (fuera) "${p.display} ·" else p.display) })
                     }
                 }
-                if (ausentes.isNotEmpty()) Nota("Con · están quienes tienen vacación, permiso, incapacidad o días no trabajados en esas fechas.")
+                if (ausentes.isNotEmpty()) Nota("Con · quienes faltan esos días.")
                 OutlinedTextField(coversName, { coversName = it.take(40) }, label = { Text("Si no está en la lista") },
                     singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                 OutlinedTextField(note, { note = it.take(120) }, label = { Text("Nota") },

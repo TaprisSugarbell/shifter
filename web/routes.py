@@ -1963,10 +1963,13 @@ def set_many():
             return jsonify({"error": "Turno no encontrado"}), 404
         task = "REL" if shift["shift_group"] == "tarde" else ""
         for date in dates:
+            # el asueto, la incapacidad y el permiso se quedan y lo nuevo va encima; lo demas se
+            # sustituye (y si se repite lo mismo, no se duplica)
             conn.execute(
-                "DELETE FROM assignments WHERE person_id = ? AND date = ? "
-                "AND shift_id NOT IN (SELECT id FROM shifts WHERE shift_group IN ('asueto', 'incapacidad', 'permiso'))",
-                (person_id, date),
+                "DELETE FROM assignments WHERE person_id = ? AND date = ? AND (shift_id NOT IN "
+                "(SELECT id FROM shifts WHERE shift_group IN ('asueto', 'incapacidad', 'permiso')) "
+                "OR shift_id IN (SELECT id FROM shifts WHERE shift_group = ?))",
+                (person_id, date, shift["shift_group"]),
             )
             conn.execute(
                 "INSERT INTO assignments (person_id, date, shift_id, task) VALUES (?, ?, ?, ?)",

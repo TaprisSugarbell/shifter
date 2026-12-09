@@ -206,35 +206,6 @@ private fun SyncDot(ui: UiState) {
     Box(Modifier.size(9.dp).clip(CircleShape).background(color))
 }
 
-/** Persona activa: pastilla con su color, avatar y nombre. Al tocarla se elige otra. */
-@Composable
-private fun PersonHeader(person: Person, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val c = person.color.toColor()
-    Surface(
-        onClick = onClick,
-        modifier = modifier.height(48.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = c.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, c.copy(alpha = 0.55f)),
-    ) {
-        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(person, 32)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    person.display + if (person.emoji.isNotEmpty()) " ${person.emoji}" else "",
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (person.nick.isNotBlank() && person.nick != person.name) {
-                    Text(person.name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-            }
-            Icon(Icons.Filled.KeyboardArrowDown, "Cambiar persona", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
 /**
  * Fila compacta sobre el calendario: pago, reunión y saldo de horas como chips pequeños (antes eran tarjetas
  * grandes que empujaban el calendario hacia abajo). Al tocarlos se abre el detalle.
@@ -413,7 +384,7 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 // cabecera compacta: persona (con su color) · comparar · compartir
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (person != null) PersonHeader(person, { pickPerson = true }, Modifier.weight(1f))
+                    if (person != null) PersonButton(person, { pickPerson = true }, Modifier.weight(1f))
                     else Spacer(Modifier.weight(1f))
                     if (data != null && person != null) {
                         val n = ui.compareIds.size

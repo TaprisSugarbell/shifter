@@ -490,7 +490,9 @@ class Engine(state: ShifterState) {
     private fun setMany(pid: Int, dates: List<String>, shiftId: Int) {
         val s = shift(shiftId) ?: throw RuleError("Turno no encontrado")
         for (d in dates) {
-            asg.removeAll { it.personId == pid && it.date == d && groupOf(it) !in markers }
+            // el asueto, la incapacidad y el permiso se quedan y lo nuevo va encima; lo demás se
+            // sustituye (y si se repite lo mismo, no se duplica)
+            asg.removeAll { it.personId == pid && it.date == d && (groupOf(it) !in markers || groupOf(it) == s.group) }
             insert(pid, d, s.id, if (s.group == "tarde") "REL" else "")
             descansoAfterNight(pid, d, s.group)
         }

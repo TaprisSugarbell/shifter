@@ -647,7 +647,7 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
     Column(Modifier.padding(horizontal = 20.dp)) {
         SectionTitle("Plan para compartir (.shifter)")
         Text(
-            "Archivo con el plan de una persona: sus turnos, sus cambios y su saldo. Quien lo abre en la app lo ve sin conectarse a la PC. No lleva apodos, emojis, fichas ni los planes de los demás.",
+            "El plan de una persona: turnos, cambios y saldo. Se abre en la app sin PC.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val who = planPerson?.let(data::person)
@@ -669,7 +669,7 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
 
         SectionTitle("Un mes por QR")
         Text(
-            "Solo los turnos de un mes de esa persona, en un código que cabe en un QR. El otro móvil lo lee con su cámara y Shifter le ofrece ponerlo. No lleva asignaciones, saldo ni cambios.",
+            "Solo los turnos de un mes, en un QR que el otro móvil lee con su cámara.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         MonthPicker(qrMonth, { qrMonth = it }, Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -716,7 +716,7 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
             }, modifier = Modifier.weight(1f)) { Text("Archivo del equipo") }
         }
         Text(
-            "El archivo del equipo lleva el año de las ${data.people.size} personas (~1 KB) y va SIN cifrar, al contrario que el plan .shifter. Se abre con «Abrir un plan».",
+            "El año de las ${data.people.size} personas (~1 KB), SIN cifrar. Se abre con «Abrir un plan».",
             Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 

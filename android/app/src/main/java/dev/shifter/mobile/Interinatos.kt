@@ -357,6 +357,11 @@ object Interinatos {
         val orden: Int = 0,
         /** Meses que lleva disponible (desde su primer interinato, o desde el inicio del periodo). */
         val meses: Double = 0.0,
+        /**
+         * Día en que tomó la plaza, si hay un contrato que lo diga. Vacío cuando está marcado a mano:
+         * ahí se sabe que ya es interno, pero no desde cuándo, así que `since` es solo su entrada.
+         */
+        val plaza: String = "",
     ) {
         /** Días de interinato por mes disponible: así quien entró en octubre no sale perdiendo. */
         val rate: Double get() = if (meses <= 0.0) 0.0 else days / meses
@@ -379,12 +384,13 @@ object Interinatos {
             val marcado = marcados[p.id]
             if (list.isEmpty() && marcado == null) return@mapNotNull null
             val dias = list.filter { it.kind == "interinato" }.sumOf { daysIn(it, desde, hasta, hasta) }
-            val interno = marcado != null || list.any { it.kind == "contrato" && it.start <= hasta }
+            val plaza = list.filter { it.kind == "contrato" && it.start <= hasta }.minOfOrNull { it.start }.orEmpty()
+            val interno = marcado != null || plaza.isNotEmpty()
             val entrada = entryDate(list)
             // desde cuándo ha podido hacer interinatos dentro del periodo que se mira
             val inicio = maxOf(entrada, desde).ifEmpty { entrada }
             val meses = if (inicio.isEmpty()) 0.0 else days(inicio, hasta).size / 30.44
-            Rank(p.id, dias, interno, entrada, marcado ?: 0, meses)
+            Rank(p.id, dias, interno, entrada, marcado ?: 0, meses, plaza)
         }
         return filas.sortedWith(
             compareByDescending<Rank> { it.internal }
@@ -401,25 +407,40 @@ object Interinatos {
      * y puede alargarse (los de septiembre se dieron por dos meses y fueron cuatro), así que esto no
      * reparte tiempo: solo dice cómo va la cuenta y a quién le tocaría el siguiente.
      */
-    data class Equidad(val filas: List<Rank>, val media: Double, val mediaDias: Int, val score: Int, val siguiente: Int?)
+    data class Equidad(
+        val filas: List<Rank>,
+        val media: Double,
+        val mediaDias: Int,
+        val score: Int,
+        val siguiente: Int?,
+        /** Cuántas personas entran en la nota (las demás solo se ven en la lista). */
+        val cuentan: Int = 0,
+    )
 
     /**
      * Se mide el **ritmo**, no el total: días de interinato por mes disponible desde que cada quien
      * empezó. Así, quien entró en octubre con 30 días en dos meses va igualado con quien lleva 200
      * en un año, que es la verdad; con el total a secas salía siempre el último y hundía la nota.
-     * Quien lleva menos de diez días dentro no entra en la nota: todavía no hay de qué medir.
+     *
+     * Dos cosas más para que la nota diga la verdad del reparto de ahora:
+     *  - solo entra quien todavía espera plaza. Quien ya la tiene salió de la fila, y su ritmo viejo
+     *    (bueno o malo) no dice nada de cómo se reparte hoy.
+     *  - cada quien pesa los meses que lleva. Quien entró hace dos meses aún no tiene ritmo, solo
+     *    una racha, y antes esa racha contaba igual que un año entero y hundía la nota sola.
+     * Quien lleva menos de diez días dentro no entra: todavía no hay de qué medir.
      */
     fun equidad(data: ShifterState, settings: Map<String, String>, hasta: String, desde: String = ""): Equidad {
         val filas = ranking(data, settings, hasta, desde).sortedByDescending { it.rate }
-        val base = filas.filter { it.meses >= 0.33 }
-        val ritmos = base.map { it.rate }
-        val media = if (ritmos.isEmpty()) 0.0 else ritmos.average()
-        val sd = if (ritmos.size < 2) 0.0 else sqrt(ritmos.sumOf { (it - media) * (it - media) } / ritmos.size)
+        val base = filas.filter { it.meses >= 0.33 && !it.internal }
+        val peso = base.sumOf { it.meses }
+        val media = if (peso <= 0.0) 0.0 else base.sumOf { it.rate * it.meses } / peso
+        val sd = if (base.size < 2 || peso <= 0.0) 0.0
+        else sqrt(base.sumOf { it.meses * (it.rate - media) * (it.rate - media) } / peso)
         val score = if (media <= 0.0) 100 else (100 * (1 - sd / media)).roundToInt().coerceIn(0, 100)
         // el siguiente: el de menor ritmo entre los que todavía no tienen plaza
-        val siguiente = base.filter { !it.internal }.minByOrNull { it.rate }?.personId
-        val mediaDias = if (filas.isEmpty()) 0 else filas.map { it.days }.average().roundToInt()
-        return Equidad(filas, media, mediaDias, score, siguiente)
+        val siguiente = base.minByOrNull { it.rate }?.personId
+        val mediaDias = if (base.isEmpty()) 0 else base.map { it.days }.average().roundToInt()
+        return Equidad(filas, media, mediaDias, score, siguiente, base.size)
     }
 
     data class Candidate(val personId: Int, val days: Int, val groups: Set<String>)

@@ -59,6 +59,8 @@ fun ShifterState.summary(personId: Int, month: YearMonth): MonthSummary {
         if (list.isEmpty()) continue
         // No trabajado / Permiso: el día no cuenta ni como trabajado ni como libre (igual que la web)
         if (list.any { shift(it.shiftId)?.group in setOf("notrabajado", "permiso", "promocion") }) continue
+        // Asueto suelto, sin turno ese día: no hubo asignación, así que no cuenta ni como libre
+        if (list.all { shift(it.shiftId)?.group == "asueto" }) continue
         // Incapacidad: manda en el día. El turno que cubre no se trabaja, así que no suma horas
         // ni día trabajado; cuenta como libre, igual que en la web y en el Resumen.
         if (list.any { shift(it.shiftId)?.group == "incapacidad" }) { off++; continue }

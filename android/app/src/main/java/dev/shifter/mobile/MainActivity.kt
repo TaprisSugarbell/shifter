@@ -291,7 +291,7 @@ private fun PlanOfferDialog(offer: PlanOffer, ui: UiState, vm: MainViewModel) {
                     if (offer.exportedAt.isNotEmpty()) append("\nCreado el ${offer.exportedAt}")
                     append("\n\n")
                     when {
-                        !ui.standalone -> append("⚠ Este móvil está conectado a una PC. Para añadir el plan sin perder nada, desactiva antes la PC en Más → Ajustes avanzados. «Reemplazar» desactiva la PC y sustituye los datos del móvil" + if (ui.pending > 0) " (se pierden ${ui.pending} cambios sin enviar)." else ".")
+                        !ui.standalone -> append("⚠ Este móvil está conectado a una PC. Desactívala antes en Más → Ajustes avanzados para no perder nada. «Reemplazar» la desactiva y sustituye los datos del móvil" + if (ui.pending > 0) " (se pierden ${ui.pending} cambios sin enviar)." else ".")
                         offer.pristine -> append("Se abre en este móvil y se puede ver y editar sin PC. Los asuetos del plan se aplican a todos.")
                         offer.updates -> append("«Actualizar» sustituye el plan de ${offer.name} que ya hay en este móvil; el resto no se toca. Los asuetos del plan se aplican a todos.")
                         else -> append("«Añadir» suma a ${offer.name} a las personas de este móvil; el resto no se toca. Los asuetos del plan se aplican a todos.")

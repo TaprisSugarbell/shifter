@@ -74,7 +74,7 @@ class PlanFileTest {
         assertEquals(listOf("Yo", "Angela"), st.people.map { it.name })
         assertEquals(1, st.of(1, "2026-12-03").size) // lo de «Yo» sigue
         assertEquals("M", st.shift(st.of(pid, "2026-12-02").single().shiftId)?.abbr) // turno emparejado por letra
-        assertEquals(10, st.shifts.size) // no duplica turnos
+        assertEquals(11, st.shifts.size) // no duplica turnos (11 desde que existe «Promoción»)
         // el asueto del plan se pone a todo el equipo
         assertEquals("asueto", st.shift(st.of(1, "2026-12-25").single().shiftId)?.group)
         assertEquals(1, st.swaps.size)

@@ -160,14 +160,19 @@ fun FinanceScreen(ui: UiState, vm: MainViewModel) {
     val person = ui.person ?: return
     var ymText by rememberSaveable(person.id) { mutableStateOf(Finance.nextPayMonth(data).toString()) }
     var anual by rememberSaveable(person.id) { mutableStateOf(false) }
+    var pickPerson by rememberSaveable { mutableStateOf(false) }
     val ym = YearMonth.parse(ymText)
     val result = remember(data, person.id, ym) { Finance.compute(data, person.id, ym) }
     val year = remember(data, person.id, ym.year, anual) { if (anual) Finance.computeYear(data, person.id, ym.year) else null }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        // la misma barra de Mes y Resumen: el recurso elegido es el mismo en toda la app
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            PersonButton(person, { pickPerson = true }, Modifier.weight(1f))
+        }
         // el separador Mes / Año: el pago de un mes o el desglose de todo el año
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Finanzas · ${person.display}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Finanzas", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             FilterChip(selected = !anual, onClick = { anual = false }, label = { Text("Mes") })
             Spacer(Modifier.width(6.dp))
             FilterChip(selected = anual, onClick = { anual = true }, label = { Text("Año") })
@@ -191,6 +196,10 @@ fun FinanceScreen(ui: UiState, vm: MainViewModel) {
         }
         FinCard { BaseEditor(ui, vm, person.id, person.display) }
         FinCard { RatesEditor(ui, vm) }
+    }
+    if (pickPerson) {
+        PersonSheet(data, person.id, ui.recents, multi = false, selected = emptySet(),
+            onPick = { vm.setPerson(it); pickPerson = false }, onClear = {}, onDismiss = { pickPerson = false })
     }
 }
 

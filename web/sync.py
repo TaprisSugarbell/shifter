@@ -72,6 +72,7 @@ END;
 ALLOWED = {
     "api.set_assignment", "api.set_task", "api.toggle_lead", "api.create_assignment", "api.update_assignment",
     "api.delete_assignment", "api.set_sequence", "api.set_task_sequence", "api.fill_month", "api.clear_month",
+    "api.set_many",  # pintar varios dias de una vez: los huecos grandes de un mes
     "api.toggle_manual_change", "api.update_settings", "api.create_person", "api.update_person",
     "api.delete_person", "api.toggle_pin", "api.reorder_people", "api.create_shift", "api.update_shift",
     "api.delete_shift", "api.ensure_asuetos",

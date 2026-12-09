@@ -72,6 +72,7 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
     var dateText by rememberSaveable { mutableStateOf("") }
     var apartado by rememberSaveable { mutableStateOf(0) } // 0 día, 1 pendientes, 2 personas
     var verPersona by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pickPerson by rememberSaveable { mutableStateOf(false) }
     // el mes manda, que es el mismo en toda la app: si el día guardado es de otro mes se deja el
     // día 1 de ese mes (hoy solo cuando el mes que se mira es el de hoy). Se calcula aquí, sin
     // efectos: con ellos el mes elegido y el día se pisaban al entrar en la pestaña.
@@ -85,7 +86,11 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
 
     RefreshBox(vm) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // la misma barra de Mes y Resumen: el recurso elegido es el mismo en toda la app
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                ui.person?.let { PersonButton(it, { pickPerson = true }, Modifier.weight(1f)) } ?: Spacer(Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (date == LocalDate.now()) "Hoy" else dayName(date.dayOfWeek),
@@ -113,14 +118,11 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
             val sinPintar = remember(data, ui.month) {
                 data?.people?.count { p -> (1..ui.month.lengthOfMonth()).any { d -> data.of(p.id, ui.month.atDay(d).toString()).isEmpty() } } ?: 0
             }
-            // con los interinatos encendidos hay un apartado más: cómo va su reparto
-            val conInterinatos = data != null && dev.shifter.mobile.Interinatos.enabled(data.settings)
-            if (apartado == 3 && !conInterinatos) apartado = 0
-            val secciones = listOfNotNull(
+            // los interinatos viven en Contratos: aquí estorbaban
+            val secciones = listOf(
                 "Día" to 0,
                 "Pendientes" to sinPintar,
                 "Personas" to (data?.people?.size ?: 0),
-                ("Interinatos" to 0).takeIf { conInterinatos },
             )
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 secciones.forEachIndexed { k, (texto, n) ->
@@ -132,7 +134,6 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
             }
             when {
                 data == null -> Text("Cargando…", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                apartado == 3 -> EquidadInterinatos(data, LocalDate.now().toString(), onPerson = { verPersona = it })
                 apartado == 2 -> PeopleSection(data, ui, vm)
                 apartado == 1 -> PendingCard(data, ui.month, onPerson = { verPersona = it })
                 else -> {
@@ -153,6 +154,11 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+    val datos = ui.data
+    if (pickPerson && datos != null) {
+        PersonSheet(datos, ui.person?.id, ui.recents, multi = false, selected = emptySet(),
+            onPick = { vm.setPerson(it); pickPerson = false }, onClear = {}, onDismiss = { pickPerson = false })
     }
     // ver la ficha de alguien no cambia el plan que se está mirando
     verPersona?.let { id ->
@@ -351,7 +357,7 @@ private fun SaldoSection(data: dev.shifter.mobile.ShifterState, ui: UiState, vm:
         }
         if (rows.isEmpty()) {
             Text(
-                "Nadie debe horas ni se le deben. Se anotan solas con «Crear cambio → Solo yo» cuando se añade o quita un turno (cubrir una Noche = 2 Mañanas), o a mano con «+ Anotar».",
+                "Nadie debe horas ni se le deben. Se anotan con «Crear cambio → Solo yo» o con «+ Anotar».",
                 Modifier.padding(start = 4.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -715,7 +721,7 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, 
             )
             FeatureSwitch(
                 "Pintar con patrones (beta)",
-                "En la barra de edición añade la pestaña «Patrones»: los bloques de turnos que más repite el equipo (N·D·L, M·M·L…), de día y de noche. Eliges uno y tocas el día en que empieza. Solo en este móvil.",
+                "Pestaña «Patrones» en la barra de edición: los bloques que más repite el equipo (N·D·L, M·M·L…). Solo en este móvil.",
                 ui.patternsBeta, true, vm::setPatternsBeta,
             )
             FeatureSwitch(
@@ -724,7 +730,7 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, 
             ) { vm.saveSettings(mapOf("finance_enabled" to if (it) "1" else "0")) }
             FeatureSwitch(
                 "Interinatos (beta)",
-                "Añade la pestaña «Contratos», entre Resumen y Cambios: de cuándo a cuándo estuvo contratada cada persona, a quién cubre y qué días faltan por pintar. No cambia el calendario ni las cuentas de Finanzas; se comparte con la PC.",
+                "Pestaña «Contratos»: de cuándo a cuándo estuvo contratada cada persona y a quién cubre. Se comparte con la PC.",
                 ui.data?.flag("interinatos_beta", false) == true, ui.canEdit,
             ) { vm.saveSettings(mapOf("interinatos_beta" to if (it) "1" else "0")) }
         }

@@ -63,6 +63,7 @@ import dev.shifter.mobile.fmtSaldo
 import dev.shifter.mobile.ownAdjustDelta
 import dev.shifter.mobile.saldoPhrase
 import java.time.LocalDate
+import java.time.YearMonth
 
 /** Barra de edición rápida (como la de la web). Se abre con el lápiz y se cierra con ▼. */
 @Composable
@@ -201,11 +202,8 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                         ActionChip("Marcar día ✎", ui.tool == Tool.Manual) { vm.pickTool(Tool.Manual) }
                         ActionChip("Secuencia…", false) { sequence = true }
                         ActionChip("Rellenar mes", false) {
-                            // un hueco grande casi nunca son Libres: se pregunta qué pasó
-                            val vacios = person?.let { p ->
-                                (1..ui.month.lengthOfMonth()).map { ui.month.atDay(it) }
-                                    .filter { d -> data.of(p.id, d.toString()).isEmpty() }
-                            }.orEmpty()
+                            // un hueco grande casi nunca son Libres de verdad: se pregunta qué pasó
+                            val vacios = person?.let { huecoLargo(data, it.id, ui.month) }.orEmpty()
                             if (vacios.size > 10) huecoTxt = vacios.joinToString(",") else confirm = "fill"
                         }
                         ActionChip("Borrar mes", false, danger = true) { confirm = "clear" }
@@ -236,9 +234,10 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
             onDismissRequest = { huecoTxt = null },
             title = { Text("¿Qué pasó esos ${vacios.size} días?") },
             text = {
-                Column {
+                // con el móvil acostado no caben las cinco: la lista se desplaza
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "${person?.display ?: ""} tiene ${vacios.size} días sin pintar en ${monthName(ui.month.month).lowercase()}" +
+                        "${person?.display ?: ""} tiene ${vacios.size} días seguidos sin turno en ${monthName(ui.month.month).lowercase()}" +
                             if (todoElMes) " (el mes entero)." else ", del ${vacios.first().dayOfMonth} al ${vacios.last().dayOfMonth}.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -289,7 +288,7 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                             // los 21 días, saltándose lo que ya tiene turno (un Libre o un Descanso sí se tapa)
                             val dias = (0 until 21).map { d0.plusDays(it.toLong()) }.filter { d ->
                                 val rows = data.of(p.id, d.toString())
-                                rows.isEmpty() || rows.all { data.shift(it.shiftId)?.group in setOf("libre", "descanso") }
+                                rows.isEmpty() || rows.all { data.shift(it.shiftId)?.group in setOf("libre", "descanso", "asueto") }
                             }
                             vm.paintDays(p.id, dias, vac.id, "Vacación de ${dias.size} días")
                             vm.fillMonth()
@@ -301,6 +300,29 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
             dismissButton = { TextButton(onClick = { vacDesde = null }) { Text("Cancelar") } },
         )
     }
+}
+
+/**
+ * La racha más larga de días sin turno de verdad de ese mes: los vacíos y también los Libres y
+ * Descansos, que son relleno. Un mes normal nunca encadena más de tres, así que una racha larga es
+ * que esa persona no estuvo: una vacación, un permiso, una promoción…
+ */
+private fun huecoLargo(data: ShifterState, personId: Int, mes: YearMonth): List<LocalDate> {
+    // el asueto suelto también es relleno: si no trabajó el mes, ese día tampoco estuvo
+    val relleno = setOf("libre", "descanso", "asueto")
+    var mejor = emptyList<LocalDate>()
+    var actual = mutableListOf<LocalDate>()
+    for (d in 1..mes.lengthOfMonth()) {
+        val day = mes.atDay(d)
+        val rows = data.of(personId, day.toString())
+        if (rows.isEmpty() || rows.all { data.shift(it.shiftId)?.group in relleno }) {
+            actual += day
+        } else {
+            if (actual.size > mejor.size) mejor = actual.toList()
+            actual = mutableListOf()
+        }
+    }
+    return if (actual.size > mejor.size) actual.toList() else mejor
 }
 
 /** Lo que suele haber detrás de un hueco grande en el mes. */
@@ -424,7 +446,7 @@ private fun SwapPanel(ui: UiState, data: ShifterState, vm: MainViewModel) {
         }
         if (sw.noReceiver) {
             Text(
-                "Mueve, añade o quita tus turnos: elige el turno que queda y toca el día (p. ej. M y toca el 2, L y toca el 3). Si suma o resta horas queda en el saldo.",
+                "Elige el turno que queda y toca el día. Lo que sume o reste va al saldo.",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {

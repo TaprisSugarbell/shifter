@@ -12,6 +12,20 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.32", listOf(
+        "Menos texto por todas partes: las explicaciones largas de Contratos, Saldo, Patrones, Compartir y las estadísticas se quedaron en una línea.",
+        "Un asueto suelto, sin ningún turno ese día, ya no cuenta en las estadísticas: no sale como día libre en el resumen del mes ni como turno en las tablas, porque no hubo asignación.",
+        "Equipo pierde el apartado de Interinatos: ese reparto vive en Contratos y aquí estorbaba.",
+        "Todas las barras del recurso se ven igual que la de Mes: la pastilla con el color de la persona.",
+        "La barra del recurso está también en Equipo y en Finanzas, la misma de Mes y Resumen: se elige una vez y queda elegido en toda la app.",
+        "Al rellenar, el asueto (y la incapacidad y el permiso) se queda y lo nuevo se pinta encima, en vez de borrar el día entero.",
+        "La PC ya acepta el pintado de varios días: la operación nueva no estaba en su lista de permitidas y la descartaba sin avisar, así que el «no trabajado» de un mes entero se perdía al sincronizar. Hace falta reiniciar la web una vez.",
+        "«Rellenar mes» ahora mira la racha más larga de días sin turno de verdad, contando los Libres y Descansos que puso el propio rellenado: así se puede decir «no trabajó» en un mes que ya quedó lleno de Libres. Un mes normal no encadena más de tres, así que no pregunta de más.",
+    ), beta = listOf(
+        "Contratos: a quien está marcado a mano como recurso interno ya no se le lee «Recurso interno desde el…», que hacía creer que ese día tomó la plaza. Ahora dice «Recurso interno. Desde el…»: esa fecha es la de su entrada, no la de su plaza.",
+        "Contratos: botón «Sé desde cuándo» para cuando sí se sabe el mes en que alguien tomó su plaza y dejó de ser interino. Se guarda como contrato.",
+        "La equidad de interinatos se mide solo entre quienes esperan plaza, y cada quien pesa los meses que lleva: dos meses ya no valen lo que un año.",
+    )),
     Release("1.31", listOf(
         "Turno nuevo «Promoción» (PM): para cuando alguien se va a otra plaza. Se pinta como la Vacación o el Permiso y, al rellenar el mes, se extiende solo hasta el siguiente turno, igual que el «No trabajado». Sus días no cuentan como trabajados ni para la equidad. Hace falta reiniciar la web una vez para que aparezca.",
         "Un Libre al lado de una vacación ya no se rechaza: la vacación no es un libre, así que no cuenta para la regla de los cinco seguidos (el 5 de mayo de Amílcar). Igual en la web.",

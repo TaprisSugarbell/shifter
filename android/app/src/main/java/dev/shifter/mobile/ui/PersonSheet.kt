@@ -37,6 +37,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
@@ -48,31 +50,34 @@ import dev.shifter.mobile.ShifterState
 import java.text.Normalizer
 import java.time.LocalDate
 
-/** Botón compacto con la persona activa; abre la hoja de selección. */
+/**
+ * Persona activa: la misma pastilla en todas las pestañas (la de Mes), con su color, avatar y
+ * nombre. Al tocarla se elige otra.
+ */
 @Composable
 fun PersonButton(person: Person, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = person.color.toColor()
     Surface(
         onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = c.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, c.copy(alpha = 0.55f)),
     ) {
-        Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(person, 30)
+        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(person, 32)
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f, fill = false)) {
+            Column(Modifier.weight(1f)) {
                 Text(
                     person.display + if (person.emoji.isNotEmpty()) " ${person.emoji}" else "",
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (person.nick.isNotBlank() && person.nick != person.name) {
                     Text(person.name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
-            Icon(Icons.Filled.ArrowDropDown, "Cambiar persona")
+            Icon(Icons.Filled.KeyboardArrowDown, "Cambiar persona", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
