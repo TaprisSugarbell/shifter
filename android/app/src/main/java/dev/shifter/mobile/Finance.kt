@@ -374,14 +374,15 @@ object Finance {
             }
         }
 
-        // bono del 31 de diciembre: se paga el 8 de enero, solo a quien trabajó ese día, también sin descuentos
+        // bono del 31 de diciembre: se paga el 8 de enero a todos menos a quien tenga «no trabajado»
+        // ese día; como la Quincena 25, va con este pago pero sin descuentos
         if (ym.monthValue == 1) {
             val pct = bonoPct(settings, personId)
             val d = "${ym.year - 1}-12-31"
-            if (pct != 0.0 && data.byDate[d].orEmpty().any(data::isWork)) {
-                line("Bono del 31 de diciembre", "${num(pct)} % de la base ${fmt(base)} · trabajó el 31 de diciembre",
+            if (pct != 0.0 && data.byDate[d].orEmpty().none { data.group(it) == "notrabajado" }) {
+                line("Bono del 31 de diciembre", "${num(pct)} % de la base ${fmt(base)} · sin «No trabajado» el 31 de diciembre",
                     r2(base * pct / 100), code = "bono31")
-                notes += "El bono del 31 de diciembre se paga el 8 de enero y no lleva renta, ISSS ni AFP."
+                notes += "El bono del 31 de diciembre se paga el 8 de enero y no lleva renta, ISSS ni AFP. No lo cobra quien ese día tenga «No trabajado»."
             }
         }
 

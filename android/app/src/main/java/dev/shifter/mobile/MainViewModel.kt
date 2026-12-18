@@ -769,6 +769,12 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         refresh()
     }
 
+    /** Busca la PC sola en la red del móvil (el puerto, el de la dirección guardada o el de siempre). */
+    suspend fun findServer(): String? {
+        val port = _ui.value.serverUrl.substringAfterLast(':', "5050").toIntOrNull() ?: 5050
+        return Api.findServer(port) ?: if (port != 5050) Api.findServer(5050) else null
+    }
+
     suspend fun testServer(input: String): String? = try {
         Api(Api.normalize(input)).snapshot(null)
         null

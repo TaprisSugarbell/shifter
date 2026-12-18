@@ -15,8 +15,8 @@ Reglas (salario de interinato, cuadradas con boletas reales):
 - Prima en junio: base × días de contrato de junio a mayo / 365 × 70 %.
 - Quincena 25 en enero: 50 % de la base para quien gana hasta $1,500, proporcional con menos de un
   año trabajado y sin descuentos (Ley Especial Quincena 25, enero de 2026).
-- Bono del 31 de diciembre: se paga el 8 de enero, solo a quien trabajó el 31. Es un porcentaje de la
-  base (50 % de serie) y cada persona puede tener el suyo.
+- Bono del 31 de diciembre: se paga el 8 de enero a todo el mundo menos a quien ese día tenga
+  «No trabajado». Es un porcentaje de la base (50 % de serie) y cada persona puede tener el suyo.
 - Sin fecha de entrada se da por hecho que lleva más de un año; al marcado como interino se le
   cuenta desde el primer día pintado.
 - Base por persona: base general (o la suya) + los aumentos desde su mes.
@@ -225,19 +225,19 @@ def bono_pct(cfg, person_id):
 
 
 def bono31(cfg, person_id, y, data):
-    """Bono del 31 de diciembre: lo pagan el 8 de enero y solo a quien trabajó ese 31 (el del año
-    anterior al pago). Es un porcentaje de la base de enero y cambia según la persona (50 % o 60 %).
-    No le quitan renta, ISSS ni AFP, igual que la Quincena 25."""
+    """Bono del 31 de diciembre: lo pagan el 8 de enero. Lo cobra todo el mundo menos quien ese día
+    (el 31 del año anterior al pago) tenga «No trabajado». Es un porcentaje de la base de enero y
+    cambia según la persona (50 % o 60 %). No le quitan renta, ISSS ni AFP, igual que la Quincena 25."""
     pct = bono_pct(cfg, person_id)
     if not pct:
         return None
     d = f"{y - 1:04d}-12-31"
-    if not any(data.is_work(a) for a in data.by_date.get(d, [])):
+    if any(data.group(a) == "notrabajado" for a in data.by_date.get(d, [])):
         return None
     base = base_for(cfg, person_id, y, 1)
     return {"code": "bono31", "label": "Bono del 31 de diciembre", "kind": "ingreso",
             "amount": r2(base * pct / 100),
-            "detail": f"{num(pct)} % de la base {fmt(base)} · trabajó el 31 de diciembre"}
+            "detail": f"{num(pct)} % de la base {fmt(base)} · sin «No trabajado» el 31 de diciembre"}
 
 
 def compute(settings, shifts, assignments, person_id, y, m):
@@ -314,7 +314,7 @@ def compute(settings, shifts, assignments, person_id, y, m):
         bono = bono31(cfg, person_id, y, data)
         if bono:
             line(bono["label"], bono["detail"], bono["amount"], code=bono["code"])
-            notes.append("El bono del 31 de diciembre se paga el 8 de enero y no lleva renta, ISSS ni AFP.")
+            notes.append("El bono del 31 de diciembre se paga el 8 de enero y no lleva renta, ISSS ni AFP. No lo cobra quien ese día tenga «No trabajado».")
 
     gravado = r2(sueldo + noct + asueto)
     afp = r2(gravado * cfg["afp"] / 100)

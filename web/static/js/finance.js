@@ -162,6 +162,8 @@
     const pc = (c.people || {})[String(pid)] || {};
     const raises = Array.isArray(pc.raises) ? [...pc.raises].sort((a, b) => String(a.from).localeCompare(String(b.from))) : [];
     const general = Number(c.base ?? 527.72);
+    // el bono del 31 de diciembre solo puede ser del 50 % o del 60 %
+    const bonoPct = Number(pc.bono ?? c.bono31 ?? 50);
     let acc = pc.base !== undefined && pc.base !== "" ? Number(pc.base) : general;
     const rows = raises.map((r, i) => {
       acc += Number(r.amount) || 0;
@@ -190,10 +192,9 @@
           <button class="btn" onclick="financeSaveSince(${pid})">Guardar fecha</button>
         </div>
         <div class="row fin-row">
-          <label>Bono del 31 de diciembre % (vacío = el general)
-            <input type="number" step="1" min="0" id="finBono" value="${esc(pc.bono ?? "")}">
-          </label>
-          <button class="btn" onclick="financeSaveBono(${pid})">Guardar bono</button>
+          <label>Bono del 31 de diciembre</label>
+          <button class="btn${bonoPct === 50 ? " primary" : ""}" onclick="financeSaveBono(${pid}, 50)">50 %</button>
+          <button class="btn${bonoPct === 60 ? " primary" : ""}" onclick="financeSaveBono(${pid}, 60)">60 %</button>
         </div>
         <div class="row fin-row">
           <label class="fin-check"><input type="checkbox" id="finInterino" ${pc.interino ? "checked" : ""}
@@ -235,12 +236,11 @@
     saveCfg(c, "Fecha guardada");
   };
 
-  window.financeSaveBono = function (pid) {
+  window.financeSaveBono = function (pid, pct) {
     const c = cfg();
     c.people = c.people || {};
     const pc = c.people[String(pid)] || {};
-    const v = $("#finBono").value.trim();
-    if (v === "") delete pc.bono; else pc.bono = Number(v);
+    pc.bono = Number(pct);
     c.people[String(pid)] = pc;
     saveCfg(c, "Bono guardado");
   };

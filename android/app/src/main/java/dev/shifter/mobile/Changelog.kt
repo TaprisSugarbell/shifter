@@ -12,6 +12,13 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.38", emptyList(), beta = listOf(
+        "Finanzas: el bono del 31 de diciembre se elige con dos botones, 50 % o 60 %, en vez de escribir el número. De serie es el 50 %.",
+        "Finanzas: el bono del 31 de diciembre lo cobra todo el mundo menos quien ese día tenga «No trabajado». Antes hacía falta tener turno ese 31, y con el asueto de fin de año casi nadie lo tiene.",
+    )),
+    Release("1.37", listOf(
+        "Botón «Buscar la PC en esta red» en Más → Conexión con la PC: prueba las direcciones de la red en la que está el móvil y guarda la de la PC sola. Hace falta al compartir datos desde el teléfono, porque ahí la PC cae en un tramo distinto cada vez y la dirección guardada deja de valer.",
+    )),
     Release("1.36", listOf(
         "Sin PC puesta, la app ya no mira el reloj de sincronizar cada minuto: ese reloj solo corre si hay una PC a la que enviar.",
     ), beta = listOf(

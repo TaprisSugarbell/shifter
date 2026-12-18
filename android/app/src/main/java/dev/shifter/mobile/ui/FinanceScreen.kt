@@ -22,6 +22,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -243,22 +246,20 @@ private fun BaseEditor(ui: UiState, vm: MainViewModel, pid: Int, name: String) {
     Text("Para el aguinaldo y la Quincena 25. Sin fecha se da por hecho que lleva más de un año.",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-    // bono del 31 de diciembre: el porcentaje puede ser distinto en cada persona
-    val bono = Finance.ownBono(settings, pid)
-    var bonoText by rememberSaveable(pid, bono) { mutableStateOf(bono?.let(Finance::num) ?: "") }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-        OutlinedTextField(
-            bonoText, { bonoText = decimal(it) }, Modifier.weight(1f), singleLine = true,
-            label = { Text("Bono del 31 de diciembre %") }, placeholder = { Text("General: ${Finance.num(rates.getValue("bono31"))} %") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        )
-        Spacer(Modifier.width(8.dp))
-        OutlinedButton(
-            onClick = { vm.saveSettings(mapOf("finance" to Finance.withBono(settings, pid, bonoText.toDoubleOrNull()))) },
-            enabled = ui.canEdit,
-        ) { Text("Guardar") }
+    // bono del 31 de diciembre: solo hay dos porcentajes posibles, 50 % o 60 %
+    val bono = Finance.bonoPct(settings, pid)
+    Text("Bono del 31 de diciembre", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium)
+    SingleChoiceSegmentedButtonRow(Modifier.padding(top = 4.dp)) {
+        listOf(50.0, 60.0).forEachIndexed { i, pct ->
+            SegmentedButton(
+                selected = bono == pct,
+                onClick = { vm.saveSettings(mapOf("finance" to Finance.withBono(settings, pid, pct))) },
+                enabled = ui.canEdit,
+                shape = SegmentedButtonDefaults.itemShape(i, 2),
+            ) { Text("${Finance.num(pct)} %") }
+        }
     }
-    Text("Se paga el 8 de enero y solo si trabajó el 31 de diciembre.",
+    Text("Se paga el 8 de enero. No lo cobra quien tenga «No trabajado» el 31 de diciembre.",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     // interino: sin fecha de entrada no se le da por hecho el año, se cuenta desde su primer día pintado

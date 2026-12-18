@@ -2,6 +2,8 @@ package dev.shifter.mobile
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -193,6 +195,56 @@ class Api(private val baseUrl: String) {
             val hostPart = s.substringAfter("://")
             if (!hostPart.contains(':')) s += ":5050"
             return s
+        }
+
+        /** Las direcciones IPv4 del propio móvil (wifi, datos compartidos…), sin la de loopback. */
+        private fun misDirecciones(): List<String> =
+            runCatching {
+                java.net.NetworkInterface.getNetworkInterfaces().toList()
+                    .filter { it.isUp && !it.isLoopback }
+                    .flatMap { it.inetAddresses.toList() }
+                    .filterIsInstance<java.net.Inet4Address>()
+                    .mapNotNull { it.hostAddress }
+            }.getOrElse { emptyList() }
+
+        /** ¿En esa dirección hay un Shifter? Se mira solo el principio de la página, no se baja entera. */
+        private fun esShifter(host: String, port: Int): Boolean = try {
+            java.net.Socket().use { sock ->
+                sock.connect(java.net.InetSocketAddress(host, port), 400)
+            }
+            val conn = (URL("http://$host:$port/").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 1500; readTimeout = 1500; requestMethod = "GET"
+            }
+            try {
+                conn.responseCode == 200 && CharArray(300).let { buf ->
+                    val n = conn.inputStream.reader().read(buf)
+                    n > 0 && String(buf, 0, n).contains("<title>Shifter")
+                }
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            false
+        }
+
+        /**
+         * Busca la PC en la red en la que esté el móvil: prueba todas las direcciones del tramo con
+         * ese puerto y se queda con la primera que conteste como Shifter. Al compartir datos desde el
+         * teléfono la PC cae en un tramo distinto cada vez, así que escribirla a mano no sirve.
+         */
+        suspend fun findServer(port: Int = 5050): String? = withContext(Dispatchers.IO) {
+            for (mia in misDirecciones()) {
+                val tramo = mia.substringBeforeLast('.')
+                val encontrada = coroutineScope {
+                    val pruebas = (1..254).map { n ->
+                        val host = "$tramo.$n"
+                        async { if (host != mia && esShifter(host, port)) host else null }
+                    }
+                    pruebas.mapNotNull { it.await() }.firstOrNull()
+                }
+                if (encontrada != null) return@withContext "http://$encontrada:$port"
+            }
+            null
         }
     }
 }

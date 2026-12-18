@@ -628,6 +628,21 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, 
             enabled = input.isNotBlank() && !testing,
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(48.dp),
         ) { Text(if (testing) "Probando…" else "Probar y guardar") }
+        // al compartir datos desde el móvil la PC cae en otro tramo cada vez: así no hay que escribirla
+        OutlinedButton(
+            onClick = {
+                testing = true
+                result = null
+                scope.launch {
+                    val url = vm.findServer()
+                    testing = false
+                    if (url == null) result = "No encontré ninguna PC con Shifter en esta red"
+                    else { input = url.removePrefix("http://"); vm.setServer(url); result = "Conectado ✓ ($input)" }
+                }
+            },
+            enabled = !testing,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp),
+        ) { Text(if (testing) "Buscando…" else "Buscar la PC en esta red") }
         result?.let {
             Text(
                 it,
@@ -759,7 +774,7 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, 
                         }
                     }
                     Text(
-                        "Además se envía unos segundos después de cada cambio y al cerrar la app. Si la PC está apagada, se reintenta después.",
+                        "Además se envía unos segundos después de cada cambio. Abrir o cerrar la app no envía nada. Si la PC está apagada, se reintenta después.",
                         Modifier.padding(top = 6.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
