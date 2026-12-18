@@ -166,8 +166,9 @@
     const teamWd = [0, 1, 2, 3, 4, 5, 6].map((i) => active.reduce((t, q) => t + per.get(q.id).wd[i], 0) / n);
     const allTasks = {};
     for (const q of active) for (const [t, c] of Object.entries(per.get(q.id).tasks)) allTasks[t] = (allTasks[t] || 0) + c;
+    // salen todas las asignaciones: las que se usan poco quedan abajo, pero salen
     const taskRows = Object.keys(allTasks).map((t) => [t, me.tasks[t] || 0, allTasks[t] / n])
-      .sort((a, b) => b[1] + b[2] - a[1] - a[2]).slice(0, 10);
+      .sort((a, b) => b[1] + b[2] - a[1] - a[2]);
 
     const fm = { hours: ["Horas", "minutes"], nights: ["Noches", "nights"], weekend: ["Findes", "weekend"] };
     const fk = fm[fairMetric][1];

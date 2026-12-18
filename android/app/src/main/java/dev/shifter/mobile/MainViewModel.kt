@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -469,6 +470,8 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
     /** Sincroniza cada [UiState.syncSeconds] mientras la app está abierta (lo controla la Activity). */
     suspend fun syncLoop() {
         while (true) {
+            // sin PC no hay nada que sincronizar: el reloj ni corre, se queda esperando a que se ponga una
+            _ui.first { it.serverUrl.isNotEmpty() }
             // la espera va primero: abrir la app no es motivo para enviar nada a la PC
             delay(_ui.value.syncSeconds * 1000L)
             sync()

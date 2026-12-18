@@ -278,11 +278,11 @@ private class V2Metrics(val data: ShifterState, val start: LocalDate, val end: L
             .mapValues { (_, l) -> l.groupingBy { it }.eachCount() }
     }
 
-    /** Asignación → (tuyas, media del equipo). */
+    /** Asignación → (tuyas, media del equipo). Salen todas: las raras quedan abajo, pero salen. */
     fun tasks(pid: Int): List<Triple<String, Double, Double>> {
         val n = active.size.coerceAtLeast(1)
         return taskCounts.map { (t, m) -> Triple(t, (m[pid] ?: 0).toDouble(), m.values.sum().toDouble() / n) }
-            .sortedByDescending { it.second + it.third }.take(10)
+            .sortedByDescending { it.second + it.third }
     }
 
     /** Quién lleva más de esa asignación. */

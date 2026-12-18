@@ -12,6 +12,11 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.36", listOf(
+        "Sin PC puesta, la app ya no mira el reloj de sincronizar cada minuto: ese reloj solo corre si hay una PC a la que enviar.",
+    ), beta = listOf(
+        "Nuevas estadísticas: «Asignaciones» enseña todas las que hay, no solo las diez más repetidas. Las que salen poco (REL, MT, HD, CE…) se veían fuera de la lista. La CAP sigue sin contar y la F y la G siguen juntas.",
+    )),
     Release("1.35", listOf(
         "Abrir y cerrar la app ya no habla con la PC, ni para enviar ni para recibir. Se sincroniza cada tanto mientras la app está abierta, y para hacerlo en el momento están «deslizar para refrescar» y el botón de Más → Conexión con la PC. La única excepción es un móvil recién conectado, sin nada guardado todavía.",
         "Al volver de otra app (WhatsApp, por ejemplo) ya no se vuelve al mes de hoy: el sistema mata la app en cuanto se va al fondo y al abrirla otra vez se sigue en el mes que se estaba viendo.",
