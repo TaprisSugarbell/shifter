@@ -17,6 +17,7 @@
     ["prima", "Prima de junio %", 70, 1],
     ["q25", "Quincena 25 de enero %", 50, 1],
     ["q25_tope", "Quincena 25: salario máximo (0 = sin tope)", 1500, 1],
+    ["bono31", "Bono del 31 de diciembre %", 50, 1],
   ];
   const money = (n) => `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const ymOf = (y, m) => `${y}-${String(m).padStart(2, "0")}`;
@@ -189,6 +190,12 @@
           <button class="btn" onclick="financeSaveSince(${pid})">Guardar fecha</button>
         </div>
         <div class="row fin-row">
+          <label>Bono del 31 de diciembre % (vacío = el general)
+            <input type="number" step="1" min="0" id="finBono" value="${esc(pc.bono ?? "")}">
+          </label>
+          <button class="btn" onclick="financeSaveBono(${pid})">Guardar bono</button>
+        </div>
+        <div class="row fin-row">
           <label class="fin-check"><input type="checkbox" id="finInterino" ${pc.interino ? "checked" : ""}
             onchange="financeSaveInterino(${pid})"> Interina o interino</label>
         </div>
@@ -226,6 +233,16 @@
     if (v === "") delete pc.since; else pc.since = v;
     c.people[String(pid)] = pc;
     saveCfg(c, "Fecha guardada");
+  };
+
+  window.financeSaveBono = function (pid) {
+    const c = cfg();
+    c.people = c.people || {};
+    const pc = c.people[String(pid)] || {};
+    const v = $("#finBono").value.trim();
+    if (v === "") delete pc.bono; else pc.bono = Number(v);
+    c.people[String(pid)] = pc;
+    saveCfg(c, "Bono guardado");
   };
 
   window.financeSaveInterino = function (pid) {

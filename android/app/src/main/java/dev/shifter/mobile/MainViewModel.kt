@@ -2,6 +2,7 @@ package dev.shifter.mobile
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -108,10 +109,13 @@ data class UiState(
     val syncEvery: Int get() = syncSeconds
 }
 
-class MainViewModel(app: Application) : AndroidViewModel(app) {
+class MainViewModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
     private val store = Store(app)
     private val _ui = MutableStateFlow(
         UiState(
+            // el mes que se estaba viendo: si el sistema mata la app al pasar a otra (HyperOS lo hace
+            // en cuanto se va al fondo), al volver se sigue en el mismo mes y no salta al de hoy
+            month = saved.get<String>("month")?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: YearMonth.now(),
             serverUrl = store.serverUrl,
             personId = store.personId,
             theme = store.theme,
@@ -159,7 +163,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             _ui.update { it.copy(syncedAt = store.lastSync.takeIf { t -> t > 0 }, conn = if (b == null) Conn.Syncing else Conn.Offline, ready = true) }
             dailySnapshot()
-            sync()
+            // solo cuando no hay nada que enseñar: abrir la app no es motivo para hablar con la PC
+            if (base == null) sync()
         }
     }
 
@@ -464,8 +469,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Sincroniza cada [UiState.syncSeconds] mientras la app está abierta (lo controla la Activity). */
     suspend fun syncLoop() {
         while (true) {
-            sync()
+            // la espera va primero: abrir la app no es motivo para enviar nada a la PC
             delay(_ui.value.syncSeconds * 1000L)
+            sync()
         }
     }
 
@@ -669,6 +675,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showMonth(ym: YearMonth) {
         _ui.update { it.copy(month = ym) } // la base local tiene todos los meses: cambiar de mes no pide nada
+        saved["month"] = ym.toString()
         // los asuetos nacionales de ese año se ponen al abrirlo; con PC la op viaja también a ella
         val data = _ui.value.data
         if (data != null && data.needsNationalAsuetos(ym.year)) {

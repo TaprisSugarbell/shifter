@@ -243,6 +243,24 @@ private fun BaseEditor(ui: UiState, vm: MainViewModel, pid: Int, name: String) {
     Text("Para el aguinaldo y la Quincena 25. Sin fecha se da por hecho que lleva más de un año.",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+    // bono del 31 de diciembre: el porcentaje puede ser distinto en cada persona
+    val bono = Finance.ownBono(settings, pid)
+    var bonoText by rememberSaveable(pid, bono) { mutableStateOf(bono?.let(Finance::num) ?: "") }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+        OutlinedTextField(
+            bonoText, { bonoText = decimal(it) }, Modifier.weight(1f), singleLine = true,
+            label = { Text("Bono del 31 de diciembre %") }, placeholder = { Text("General: ${Finance.num(rates.getValue("bono31"))} %") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        )
+        Spacer(Modifier.width(8.dp))
+        OutlinedButton(
+            onClick = { vm.saveSettings(mapOf("finance" to Finance.withBono(settings, pid, bonoText.toDoubleOrNull()))) },
+            enabled = ui.canEdit,
+        ) { Text("Guardar") }
+    }
+    Text("Se paga el 8 de enero y solo si trabajó el 31 de diciembre.",
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
     // interino: sin fecha de entrada no se le da por hecho el año, se cuenta desde su primer día pintado
     val interino = Finance.interino(settings, pid)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {

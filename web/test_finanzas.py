@@ -53,6 +53,14 @@ assert finance.aguinaldo(cfg_i, 1, 2026, "2026-05-01")["detail"].count("proporci
 assert "15 días" in finance.aguinaldo(finance.config({}), 1, 2026, "2026-05-01")["detail"], "sin fecha: un año o más"
 assert any("Quincena 25" in n for n in ene["notes"])
 assert amount(case[(1, 2027, 6)], "Quincena 25") is None, "solo en enero"
+# bono del 31 de diciembre: la 2 trabajó esa noche y tiene su propio 60 % (base 625.50)
+b2 = case[(2, 2027, 1)]
+assert amount(b2, "Bono del 31") == finance.r2(625.50 * 0.6), b2["lines"]
+assert any("8 de enero" in n for n in b2["notes"])
+assert amount(ene, "Bono del 31") is None, "la 1 libró el 31 de diciembre"
+assert amount(case[(2, 2027, 3)], "Bono del 31") is None, "solo en enero"
+cfg_b = finance.config({"finance": json.dumps({"bono31": 0})})
+assert finance.bono_pct(cfg_b, 2) == 0, "0 % general = sin bono"
 # quien no trabajó enero no la cobra, y tampoco quien gana más del tope
 assert amount(case[(2, 2027, 1)], "Quincena 25") is None, "sin días en enero"
 cfg_q = finance.config({"finance": json.dumps({"q25_tope": 500})})

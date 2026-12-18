@@ -45,7 +45,7 @@ object Finance {
     val DEFAULTS = linkedMapOf(
         "base" to 527.72, "alim" to 1.25, "transp" to 2.0, "noche" to 4.75, "tarde" to 1.0, "asueto" to 2.0,
         "afp" to 7.25, "isss" to 3.0, "isss_tope" to 1000.0, "fondo" to 1.2, "retraso" to 3.0, "prima" to 70.0,
-        "q25" to 50.0, "q25_tope" to 1500.0,
+        "q25" to 50.0, "q25_tope" to 1500.0, "bono31" to 50.0,
     )
     val LABELS = mapOf(
         "base" to "Sueldo base general", "alim" to "Alimentación por día", "transp" to "Transporte por día",
@@ -53,6 +53,7 @@ object Finance {
         "afp" to "AFP %", "isss" to "ISSS %", "isss_tope" to "ISSS: tope (0 = sin tope)", "fondo" to "Fondo de protección %",
         "retraso" to "Meses de retraso de extras", "prima" to "Prima de junio %",
         "q25" to "Quincena 25 de enero %", "q25_tope" to "Quincena 25: salario máximo (0 = sin tope)",
+        "bono31" to "Bono del 31 de diciembre %",
     )
     private val MARKERS = setOf("asueto", "incapacidad", "permiso")
     private val MONTHS = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
@@ -107,6 +108,22 @@ object Finance {
         val p = people.optJSONObject(personId.toString()) ?: JSONObject()
         if (base == null) p.remove("base") else p.put("base", base)
         p.put("raises", JSONArray(raises.sortedBy { it.from }.map { JSONObject().put("from", it.from).put("amount", it.amount) }))
+        people.put(personId.toString(), p)
+        return o.toString()
+    }
+
+    /** Porcentaje del bono del 31 de diciembre de esa persona (el suyo o el general). */
+    fun bonoPct(settings: Map<String, String>, personId: Int): Double =
+        numOf(personObj(settings, personId)?.opt("bono")) ?: rates(settings).getValue("bono31")
+
+    /** El suyo, o null si usa el general. */
+    fun ownBono(settings: Map<String, String>, personId: Int): Double? = numOf(personObj(settings, personId)?.opt("bono"))
+
+    fun withBono(settings: Map<String, String>, personId: Int, pct: Double?): String {
+        val o = raw(settings)
+        val people = o.optJSONObject("people") ?: JSONObject().also { o.put("people", it) }
+        val p = people.optJSONObject(personId.toString()) ?: JSONObject()
+        if (pct == null) p.remove("bono") else p.put("bono", pct)
         people.put(personId.toString(), p)
         return o.toString()
     }
@@ -220,7 +237,7 @@ object Finance {
 
     private val YEAR_LABELS = linkedMapOf(
         "sueldo" to "Sueldo", "nocturnidad" to "Nocturnidad", "asueto" to "Asueto", "alimentacion" to "Alimentación",
-        "transporte" to "Transporte", "prima" to "Prima", "quincena25" to "Quincena 25", "aguinaldo" to "Aguinaldo",
+        "transporte" to "Transporte", "prima" to "Prima", "quincena25" to "Quincena 25", "bono31" to "Bono del 31 de diciembre", "aguinaldo" to "Aguinaldo",
         "afp" to "AFP", "isss" to "ISSS", "fondo" to "Fondo de protección",
     )
 
@@ -354,6 +371,17 @@ object Finance {
             quincena25(st, personId, ym.year)?.let {
                 line(it.label, it.detail, it.amount, code = it.code)
                 notes += "La Quincena 25 se paga entre el 15 y el 25 de enero y no lleva renta, ISSS ni AFP."
+            }
+        }
+
+        // bono del 31 de diciembre: se paga el 8 de enero, solo a quien trabajó ese día, también sin descuentos
+        if (ym.monthValue == 1) {
+            val pct = bonoPct(settings, personId)
+            val d = "${ym.year - 1}-12-31"
+            if (pct != 0.0 && data.byDate[d].orEmpty().any(data::isWork)) {
+                line("Bono del 31 de diciembre", "${num(pct)} % de la base ${fmt(base)} · trabajó el 31 de diciembre",
+                    r2(base * pct / 100), code = "bono31")
+                notes += "El bono del 31 de diciembre se paga el 8 de enero y no lleva renta, ISSS ni AFP."
             }
         }
 

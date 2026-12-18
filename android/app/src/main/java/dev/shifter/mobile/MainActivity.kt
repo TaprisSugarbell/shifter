@@ -77,9 +77,9 @@ class MainActivity : ComponentActivity() {
         // si la app se cierra sola, el error queda anotado para poder verlo en Más
         dev.shifter.mobile.Crash.install(this) { "Cambios sin enviar: ${vm.ui.value.pending}" }
         enableEdgeToEdge()
-        // Sincroniza solo con la app visible (sin trabajo en segundo plano) y una última vez al salir.
+        // Sincroniza cada tanto con la app visible, sin trabajo en segundo plano. Ni al entrar ni al
+        // salir: eso enviaba a la PC cada vez que se abría o se cerraba. Para enviar ya: deslizar.
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { vm.syncLoop() } }
-        lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.syncNow() })
         if (savedInstanceState == null) handlePlanIntent(intent)
         setContent {
             val ui by vm.ui.collectAsStateWithLifecycle()
@@ -89,7 +89,12 @@ class MainActivity : ComponentActivity() {
                 ui.planCodeOffer?.let { plan -> PlanCodeOfferDialog(plan, vm) }
                 dev.shifter.mobile.ui.SharePreviewDialog() // vista previa antes de compartir una imagen
                 if (ui.askAsueto != null) AsuetoKindDialog(vm)
-                if (!ui.ready) return@ShifterTheme
+                // mientras se lee la base del disco (al volver, si el sistema mató la app) se pinta el
+                // fondo del tema: antes no se pintaba nada y se veía una pantalla gris, como colgada
+                if (!ui.ready) {
+                    androidx.compose.material3.Surface(Modifier.fillMaxSize()) {}
+                    return@ShifterTheme
+                }
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 val snack = remember { SnackbarHostState() }
                 // el aviso se borra DESPUÉS de enseñarlo: borrarlo antes cambiaba la clave del efecto,

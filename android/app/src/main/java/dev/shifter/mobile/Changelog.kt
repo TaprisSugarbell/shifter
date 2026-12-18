@@ -12,6 +12,13 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.35", listOf(
+        "Abrir y cerrar la app ya no habla con la PC, ni para enviar ni para recibir. Se sincroniza cada tanto mientras la app está abierta, y para hacerlo en el momento están «deslizar para refrescar» y el botón de Más → Conexión con la PC. La única excepción es un móvil recién conectado, sin nada guardado todavía.",
+        "Al volver de otra app (WhatsApp, por ejemplo) ya no se vuelve al mes de hoy: el sistema mata la app en cuanto se va al fondo y al abrirla otra vez se sigue en el mes que se estaba viendo.",
+        "Mientras se cargan los datos al volver se ve el fondo de la app y no una pantalla gris, que parecía que se había colgado.",
+    ), beta = listOf(
+        "Finanzas: bono del 31 de diciembre, que se paga el 8 de enero y solo a quien trabajó esa noche. Es un porcentaje del sueldo base (50 % de serie, en Tarifas para todos) y cada persona puede tener el suyo (60 %, por ejemplo) en su ficha. No lleva renta, ISSS ni AFP, igual que la Quincena 25.",
+    )),
     Release("1.34", emptyList(), beta = listOf(
         "La equidad de interinatos lleva una pastilla con el color de a quien le tocaría el siguiente interinato. Al tocarla se abre la cola entera, en orden y con el ritmo de cada quien; se toca a alguien y se abre esa persona.",
     )),

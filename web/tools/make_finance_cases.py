@@ -76,7 +76,8 @@ def team():
 SETTINGS = {
     "pay_day": "22",
     "pay_day_2026-11": "20",
-    "finance": json.dumps({"people": {"2": {"base": 600, "raises": [{"from": "2026-12", "amount": 25.5}]}}}),
+    # la 2 trabaja la noche del 31 de diciembre: le toca el bono del 8 de enero, con su propio 60 %
+    "finance": json.dumps({"people": {"2": {"base": 600, "bono": 60, "raises": [{"from": "2026-12", "amount": 25.5}]}}}),
 }
 CASES = [(1, 2026, 6), (1, 2026, 9), (1, 2026, 10), (1, 2026, 11), (1, 2026, 12), (1, 2027, 1), (1, 2027, 2),
          (1, 2027, 3), (1, 2027, 6), (2, 2026, 12), (2, 2027, 1), (2, 2027, 3), (3, 2026, 12)]
