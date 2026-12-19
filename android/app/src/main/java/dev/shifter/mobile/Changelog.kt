@@ -12,6 +12,11 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.39", listOf(
+        "Al abrir un día ya no salen las personas que ese mes solo tienen asuetos pintados: el asueto lo lleva todo el equipo y llenaban la lista de gente que no está.",
+    ), beta = listOf(
+        "Finanzas: el bono del 31 de diciembre ahora se llama «Bono al empleado». Lo cobra quien estuvo en diciembre y no tenga «No trabajado» el 31; un diciembre con solo asuetos pintados no cuenta.",
+    )),
     Release("1.38", emptyList(), beta = listOf(
         "Finanzas: el bono del 31 de diciembre se elige con dos botones, 50 % o 60 %, en vez de escribir el número. De serie es el 50 %.",
         "Finanzas: el bono del 31 de diciembre lo cobra todo el mundo menos quien ese día tenga «No trabajado». Antes hacía falta tener turno ese 31, y con el asueto de fin de año casi nadie lo tiene.",

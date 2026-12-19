@@ -1986,7 +1986,15 @@ async function goToMonth(y, m) {
 
 function popoverRows(date, map) {
   const rows = [];
+  // quien ese mes solo tiene asuetos pintados no es del equipo ese mes: no sale en la lista
+  const ym = date.slice(0, 7);
+  const enElMes = new Set(
+    state.assignments
+      .filter((a) => a.date.startsWith(ym) && !["asueto", "notrabajado"].includes((shiftById(a.shift_id) || {}).shift_group || ""))
+      .map((a) => a.person_id),
+  );
   for (const p of state.people) {
+    if (!enElMes.has(p.id)) continue;
     for (const a of map.get(p.id)?.get(date) || []) {
       const s = shiftById(a.shift_id);
       rows.push({ person: p, assignment: a, shift: s });

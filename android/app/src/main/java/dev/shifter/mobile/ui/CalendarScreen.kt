@@ -1357,6 +1357,8 @@ fun TeamDayList(data: ShifterState, date: LocalDate, highlight: Int? = null, onP
     val hidden = remember(data, key) {
         data.on(key).mapNotNull { a -> data.shift(a.shiftId)?.takeIf { it.group in HIDDEN_GROUPS }?.let { s -> data.person(a.personId)?.let { it to s } } }
             .filter { (p, _) -> rows.none { it.third.id == p.id && it.second.group !in setOf("descanso") } }
+            // quien ese mes solo tiene asuetos pintados no es del equipo ese mes: no sale en la lista
+            .filter { (p, _) -> data.enElMes(p.id, key.take(7)) }
             .distinctBy { it.first.id }
             .sortedWith(compareBy({ ShifterState.GROUP_ORDER[it.second.group] ?: 9 }, { it.first.display.lowercase() }))
     }

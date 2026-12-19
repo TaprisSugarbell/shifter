@@ -97,6 +97,7 @@ data class ShifterState(
     private val shiftById = shifts.associateBy { it.id }
     private val byPersonDate = assignments.groupBy { it.personId to it.date }
     private val byDate = assignments.groupBy { it.date }
+    private val mesPropio = mutableMapOf<Pair<Int, String>, Boolean>()
 
     /**
      * Resumen de todo lo que contiene el plan, sin los ids de las filas: dos estados con el mismo
@@ -122,6 +123,14 @@ data class ShifterState(
     fun shift(id: Int): Shift? = shiftById[id]
     fun person(id: Int): Person? = people.firstOrNull { it.id == id }
     fun of(personId: Int, date: String): List<Assignment> = byPersonDate[personId to date].orEmpty()
+
+    /** ¿Tiene esa persona algo suyo pintado ese mes? El asueto lo lleva todo el equipo, así que no cuenta. */
+    fun enElMes(personId: Int, ym: String): Boolean = mesPropio.getOrPut(personId to ym) {
+        assignments.any {
+            it.personId == personId && it.date.startsWith(ym) &&
+                (shift(it.shiftId)?.group ?: "") !in setOf("asueto", "notrabajado")
+        }
+    }
     fun on(date: String): List<Assignment> = byDate[date].orEmpty()
     val primary: Person? get() = people.firstOrNull { it.isPrimary } ?: people.firstOrNull()
 

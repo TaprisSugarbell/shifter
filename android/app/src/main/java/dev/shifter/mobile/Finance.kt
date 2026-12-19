@@ -53,7 +53,7 @@ object Finance {
         "afp" to "AFP %", "isss" to "ISSS %", "isss_tope" to "ISSS: tope (0 = sin tope)", "fondo" to "Fondo de protección %",
         "retraso" to "Meses de retraso de extras", "prima" to "Prima de junio %",
         "q25" to "Quincena 25 de enero %", "q25_tope" to "Quincena 25: salario máximo (0 = sin tope)",
-        "bono31" to "Bono del 31 de diciembre %",
+        "bono31" to "Bono al empleado %",
     )
     private val MARKERS = setOf("asueto", "incapacidad", "permiso")
     private val MONTHS = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
@@ -237,7 +237,7 @@ object Finance {
 
     private val YEAR_LABELS = linkedMapOf(
         "sueldo" to "Sueldo", "nocturnidad" to "Nocturnidad", "asueto" to "Asueto", "alimentacion" to "Alimentación",
-        "transporte" to "Transporte", "prima" to "Prima", "quincena25" to "Quincena 25", "bono31" to "Bono del 31 de diciembre", "aguinaldo" to "Aguinaldo",
+        "transporte" to "Transporte", "prima" to "Prima", "quincena25" to "Quincena 25", "bono31" to "Bono al empleado", "aguinaldo" to "Aguinaldo",
         "afp" to "AFP", "isss" to "ISSS", "fondo" to "Fondo de protección",
     )
 
@@ -374,15 +374,15 @@ object Finance {
             }
         }
 
-        // bono del 31 de diciembre: se paga el 8 de enero a todos menos a quien tenga «no trabajado»
-        // ese día; como la Quincena 25, va con este pago pero sin descuentos
+        // bono al empleado: por haber estado en diciembre (un mes de solo asuetos no cuenta) y no
+        // tener «no trabajado» el 31; como la Quincena 25, va con este pago pero sin descuentos
         if (ym.monthValue == 1) {
             val pct = bonoPct(settings, personId)
             val d = "${ym.year - 1}-12-31"
-            if (pct != 0.0 && data.byDate[d].orEmpty().none { data.group(it) == "notrabajado" }) {
-                line("Bono del 31 de diciembre", "${num(pct)} % de la base ${fmt(base)} · sin «No trabajado» el 31 de diciembre",
+            if (pct != 0.0 && data.inContract(d.take(7)) && data.byDate[d].orEmpty().none { data.group(it) == "notrabajado" }) {
+                line("Bono al empleado", "${num(pct)} % de la base ${fmt(base)} · estuvo en diciembre",
                     r2(base * pct / 100), code = "bono31")
-                notes += "El bono del 31 de diciembre se paga el 8 de enero y no lleva renta, ISSS ni AFP. No lo cobra quien ese día tenga «No trabajado»."
+                notes += "El bono al empleado se paga el 8 de enero y no lleva renta, ISSS ni AFP. No lo cobra quien tenga «No trabajado» el 31 ni quien ese diciembre solo tenga asuetos pintados."
             }
         }
 

@@ -53,18 +53,24 @@ assert finance.aguinaldo(cfg_i, 1, 2026, "2026-05-01")["detail"].count("proporci
 assert "15 días" in finance.aguinaldo(finance.config({}), 1, 2026, "2026-05-01")["detail"], "sin fecha: un año o más"
 assert any("Quincena 25" in n for n in ene["notes"])
 assert amount(case[(1, 2027, 6)], "Quincena 25") is None, "solo en enero"
-# bono del 31 de diciembre: lo cobra todo el mundo menos quien tenga «No trabajado» ese día.
+# bono al empleado: lo cobra quien estuvo en diciembre y no tenga «No trabajado» el 31.
 # La 2 tiene su propio 60 % (base 625.50) y la 1 el 50 % general aunque librara el 31.
 b2 = case[(2, 2027, 1)]
-assert amount(b2, "Bono del 31") == finance.r2(625.50 * 0.6), b2["lines"]
+assert amount(b2, "Bono al empleado") == finance.r2(625.50 * 0.6), b2["lines"]
 assert any("8 de enero" in n for n in b2["notes"])
-assert amount(ene, "Bono del 31") == finance.r2(527.72 * 0.5), "libre el 31 también lo cobra"
-assert amount(case[(2, 2027, 3)], "Bono del 31") is None, "solo en enero"
+assert amount(ene, "Bono al empleado") == finance.r2(527.72 * 0.5), "libre el 31 también lo cobra"
+assert amount(case[(2, 2027, 3)], "Bono al empleado") is None, "solo en enero"
 # con «No trabajado» el 31 no hay bono
-nt = [a for a in data["assignments"] if a["person_id"] == 1 and a["date"] != "2026-12-31"]
-nt.append({"id": 99999, "person_id": 1, "date": "2026-12-31", "shift_id": 9, "custom_start": None, "custom_end": None})
+dic = [a for a in data["assignments"] if a["person_id"] == 1 and a["date"] != "2026-12-31"]
+nt = dic + [{"id": 99999, "person_id": 1, "date": "2026-12-31", "shift_id": 9, "custom_start": None, "custom_end": None}]
 sin_bono = finance.compute(data["settings"], data["shifts"], nt, 1, 2027, 1)
-assert amount(sin_bono, "Bono del 31") is None, "con NT el 31 no hay bono"
+assert amount(sin_bono, "Bono al empleado") is None, "con NT el 31 no hay bono"
+# un diciembre con solo asuetos pintados tampoco da bono: el asueto lo lleva todo el equipo
+solo_a = [a for a in data["assignments"] if a["person_id"] == 1 and not a["date"].startswith("2026-12")]
+solo_a += [{"id": 99900 + d, "person_id": 1, "date": f"2026-12-{d:02d}", "shift_id": 6,
+            "custom_start": None, "custom_end": None} for d in (24, 25, 31)]
+assert amount(finance.compute(data["settings"], data["shifts"], solo_a, 1, 2027, 1), "Bono al empleado") is None, \
+    "solo asuetos en diciembre = sin bono"
 cfg_b = finance.config({"finance": json.dumps({"bono31": 0})})
 assert finance.bono_pct(cfg_b, 2) == 0, "0 % general = sin bono"
 # quien no trabajó enero no la cobra, y tampoco quien gana más del tope

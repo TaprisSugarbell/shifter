@@ -3128,8 +3128,8 @@
      "code": "quincena25"
     },
     {
-     "label": "Bono del 31 de diciembre",
-     "detail": "50 % de la base 527.72 · sin «No trabajado» el 31 de diciembre",
+     "label": "Bono al empleado",
+     "detail": "50 % de la base 527.72 · estuvo en diciembre",
      "amount": 263.86,
      "kind": "ingreso",
      "code": "bono31"
@@ -3161,7 +3161,7 @@
    "net": 881.2,
    "notes": [
     "La Quincena 25 se paga entre el 15 y el 25 de enero y no lleva renta, ISSS ni AFP.",
-    "El bono del 31 de diciembre se paga el 8 de enero y no lleva renta, ISSS ni AFP. No lo cobra quien ese día tenga «No trabajado».",
+    "El bono al empleado se paga el 8 de enero y no lleva renta, ISSS ni AFP. No lo cobra quien tenga «No trabajado» el 31 ni quien ese diciembre solo tenga asuetos pintados.",
     "Estimado. La nocturnidad y el asueto llegan con 3 meses de retraso; a veces se juntan dos meses o se atrasan uno más."
    ],
    "person_id": 1
@@ -3445,8 +3445,8 @@
      "code": "transporte"
     },
     {
-     "label": "Bono del 31 de diciembre",
-     "detail": "60 % de la base 625.50 · sin «No trabajado» el 31 de diciembre",
+     "label": "Bono al empleado",
+     "detail": "60 % de la base 625.50 · estuvo en diciembre",
      "amount": 375.3,
      "kind": "ingreso",
      "code": "bono31"
@@ -3457,7 +3457,7 @@
    "net": 443.55,
    "notes": [
     "Enero no tiene días en el calendario: se toma como fuera de contrato.",
-    "El bono del 31 de diciembre se paga el 8 de enero y no lleva renta, ISSS ni AFP. No lo cobra quien ese día tenga «No trabajado».",
+    "El bono al empleado se paga el 8 de enero y no lleva renta, ISSS ni AFP. No lo cobra quien tenga «No trabajado» el 31 ni quien ese diciembre solo tenga asuetos pintados.",
     "Estimado. La nocturnidad y el asueto llegan con 3 meses de retraso; a veces se juntan dos meses o se atrasan uno más."
    ],
    "person_id": 2

@@ -246,9 +246,9 @@ private fun BaseEditor(ui: UiState, vm: MainViewModel, pid: Int, name: String) {
     Text("Para el aguinaldo y la Quincena 25. Sin fecha se da por hecho que lleva más de un año.",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-    // bono del 31 de diciembre: solo hay dos porcentajes posibles, 50 % o 60 %
+    // bono al empleado: solo hay dos porcentajes posibles, 50 % o 60 %
     val bono = Finance.bonoPct(settings, pid)
-    Text("Bono del 31 de diciembre", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium)
+    Text("Bono al empleado", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium)
     SingleChoiceSegmentedButtonRow(Modifier.padding(top = 4.dp)) {
         listOf(50.0, 60.0).forEachIndexed { i, pct ->
             SegmentedButton(
@@ -259,7 +259,7 @@ private fun BaseEditor(ui: UiState, vm: MainViewModel, pid: Int, name: String) {
             ) { Text("${Finance.num(pct)} %") }
         }
     }
-    Text("Se paga el 8 de enero. No lo cobra quien tenga «No trabajado» el 31 de diciembre.",
+    Text("Se paga el 8 de enero a quien estuvo en diciembre. No lo cobra quien tenga «No trabajado» el 31 ni quien solo tenga asuetos pintados.",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     // interino: sin fecha de entrada no se le da por hecho el año, se cuenta desde su primer día pintado
