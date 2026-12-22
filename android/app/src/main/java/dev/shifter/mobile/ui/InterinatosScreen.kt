@@ -121,8 +121,11 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
     val libres = Interinatos.freeRuns(data, personId, list).filter { (a, b) -> enRango(a, b) }
     val conVacacion = libres.filter { (a, b) -> Interinatos.hasVacation(data, personId, a, b) }
     val proponer = libres - conVacacion.toSet()
-    val tabla = remember(data, desde, hasta, hoy) {
-        Interinatos.ranking(data, data.settings, minOf(hoy, hasta), desde)
+    // se cuenta hasta donde llega lo registrado (si hay interinatos apuntados para más adelante,
+    // mirar ese año tiene que enseñarlos), nunca más allá del año que se está viendo
+    val tope = minOf(hasta, Interinatos.horizonte(data.settings, hoy))
+    val tabla = remember(data, desde, tope) {
+        Interinatos.ranking(data, data.settings, tope, desde)
     }
     val puesto = tabla.indexOfFirst { it.personId == personId }
     val resumen = Interinatos.summary(data, data.settings, personId, desde, hasta, hoy)
@@ -400,7 +403,7 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                             )
                         }
                     }
-                    EquidadInterinatos(data, minOf(hoy, hasta), desde) { vm.setPerson(it); tab = 0 }
+                    EquidadInterinatos(data, tope, desde) { vm.setPerson(it); tab = 0 }
                     // quiénes se ven y en qué orden
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 2.dp),

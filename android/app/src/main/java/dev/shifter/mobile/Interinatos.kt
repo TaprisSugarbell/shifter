@@ -248,6 +248,19 @@ object Interinatos {
         return out.sortedDescending()
     }
 
+    /**
+     * Hasta dónde se cuenta: hoy, o el último día ya registrado si hay interinatos más adelante.
+     * Sin esto, lo apuntado para el año que viene cuenta cero y el ritmo sale vacío al mirar ese año.
+     */
+    fun horizonte(settings: Map<String, String>, hoy: String): String {
+        var tope = hoy
+        for (k in raw(settings).keys()) {
+            val pid = k.toIntOrNull() ?: continue
+            for (i in of(settings, pid)) if (i.end > tope) tope = i.end
+        }
+        return tope
+    }
+
     fun yearStart(year: Int?) = if (year == null) "" else "$year-01-01"
     fun yearEnd(year: Int?) = if (year == null) "9999-12-31" else "$year-12-31"
 

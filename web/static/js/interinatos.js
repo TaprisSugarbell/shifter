@@ -239,6 +239,13 @@
     return [...out].filter(Boolean).sort((a, b) => b - a);
   }
 
+  /** Hasta dónde se cuenta: hoy, o el último día ya registrado si hay interinatos más adelante. */
+  function horizonte(hoy) {
+    let tope = hoy;
+    for (const p of state.people) for (const i of listOf(p.id)) if (i.end && i.end > tope) tope = i.end;
+    return tope;
+  }
+
   const yearStart = (y) => (y ? `${y}-01-01` : "");
   const yearEnd = (y) => (y ? `${y}-12-31` : "9999-12-31");
 
@@ -253,8 +260,9 @@
   /** Los números de una persona en esa ventana: lo registrado frente a lo que está pintado. */
   function summary(pid, desde, hasta, hoy) {
     const list = listOf(pid);
-    // los días se cuentan hasta hoy: lo de mañana aún no lo ha hecho nadie
-    const tope = hasta < hoy ? hasta : hoy;
+    // se cuenta hasta donde llega lo registrado, sin pasar del año que se mira
+    const fin = horizonte(hoy);
+    const tope = hasta < fin ? hasta : fin;
     const dentro = list.filter((i) => i.start <= hasta && endOr(i, hoy) >= desde);
     const pintados = paintedDates(pid).filter((d) => d >= desde && d <= hasta);
     const porMotivo = new Map();
@@ -411,7 +419,8 @@
     const todas = freeRuns(pid, list).filter((r) => enRango(r.start, r.end));
     const conVacacion = todas.filter((r) => hasVacation(pid, r.start, r.end));
     const libres = todas.filter((r) => !conVacacion.includes(r));
-    const tabla = ranking(hoy < hasta ? hoy : hasta, desde);
+    const fin = horizonte(hoy);
+    const tabla = ranking(fin < hasta ? fin : hasta, desde);
     const puesto = tabla.findIndex((f) => f.id === pid);
     const res = summary(pid, desde, hasta, hoy);
     const faltan = issues(pid, list).map((f) => recortar(f, desde, hasta)).filter(Boolean);

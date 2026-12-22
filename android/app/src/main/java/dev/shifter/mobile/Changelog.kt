@@ -12,6 +12,9 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.40", emptyList(), beta = listOf(
+        "Interinatos: lo apuntado para más adelante ya cuenta. Al mirar 2027, la equidad y el ritmo salían en cero porque todo se contaba solo hasta hoy; ahora se cuenta hasta el último día registrado, sin pasar del año que se está viendo.",
+    )),
     Release("1.39", listOf(
         "Al abrir un día ya no salen las personas que ese mes solo tienen asuetos pintados: el asueto lo lleva todo el equipo y llenaban la lista de gente que no está.",
     ), beta = listOf(

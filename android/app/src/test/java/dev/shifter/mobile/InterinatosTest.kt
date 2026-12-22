@@ -163,6 +163,23 @@ class InterinatosTest {
         assertEquals(375, Interinatos.ranking(state(), settings, "2026-12-08").single().days)
     }
 
+    @Test fun `lo apuntado para el ano que viene se cuenta al mirar ese ano`() {
+        val settings = mapOf("interinatos" to Interinatos.with(emptyMap(), 1, listOf(
+            Interinatos.Interinato("2026-01-01", "2026-01-10"),
+            Interinatos.Interinato("2027-01-01", "2027-03-31"),
+        )))
+        val hoy = "2026-12-08"
+        assertEquals("2027-03-31", Interinatos.horizonte(settings, hoy))
+        // mirando 2027: el tope es el último día registrado, así que los 90 días salen y hay ritmo
+        val tope = minOf("2027-12-31", Interinatos.horizonte(settings, hoy))
+        val eq = Interinatos.equidad(state(), settings, tope, "2027-01-01")
+        assertEquals(90, eq.filas.single { it.personId == 1 }.days)
+        assertTrue("el ritmo no puede salir en cero", eq.filas.single { it.personId == 1 }.rate > 0)
+        // sin interinatos por delante, el tope sigue siendo hoy
+        assertEquals(hoy, Interinatos.horizonte(mapOf("interinatos" to Interinatos.with(
+            emptyMap(), 1, listOf(Interinatos.Interinato("2026-01-01", "2026-01-10")))), hoy))
+    }
+
     @Test fun `se guardan y se leen de las opciones`() {
         // guardado como «contrato» pero con fecha de fin: al leerlo es un interinato, que un
         // contrato no termina (así se arreglan solos los que se guardaron antes)
