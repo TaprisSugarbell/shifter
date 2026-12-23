@@ -12,6 +12,9 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.44", emptyList(), beta = listOf(
+        "Interinatos → Equipo: orden nuevo por «Ganancias». Ordenando así, cada fila enseña lo que cobró por esos interinatos en vez de los días.",
+    )),
     Release("1.43", emptyList(), beta = listOf(
         "Equidad de interinatos: la nota y la cola vuelven a contar lo cobrado, mezclado a partes iguales con los días por mes. El ritmo de la lista sigue siendo solo días: el dinero no mueve la barra.",
     )),

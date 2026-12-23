@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import dev.shifter.mobile.Finance
 import dev.shifter.mobile.Interinatos
 import dev.shifter.mobile.Interinatos.Interinato
 import dev.shifter.mobile.MainViewModel
@@ -103,7 +104,7 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
     var borrar by remember { mutableStateOf(-1) }
     var tab by rememberSaveable { mutableStateOf(0) } // 0 los suyos, 1 sugerencias, 2 equipo
     var filtro by rememberSaveable { mutableStateOf(0) } // equipo: 0 todos, 1 sin plaza, 2 internos
-    var orden by rememberSaveable { mutableStateOf(0) }  // 0 plaza, 1 ritmo, 2 días, 3 nombre, 4 entrada
+    var orden by rememberSaveable { mutableStateOf(0) }  // 0 plaza, 1 ritmo, 2 días, 3 nombre, 4 entrada, 5 ganancias
     var anio by rememberSaveable { mutableStateOf<Int?>(LocalDate.now().year) }
 
     val hoy = LocalDate.now().toString()
@@ -419,7 +420,7 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                     ) {
                         Text("Orden", Modifier.padding(end = 2.dp, top = 8.dp), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        listOf("Plaza", "Ritmo", "Días", "Nombre", "Entrada").forEachIndexed { k, texto ->
+                        listOf("Plaza", "Ritmo", "Días", "Nombre", "Entrada", "Ganancias").forEachIndexed { k, texto ->
                             FilterChip(selected = orden == k, onClick = { orden = k }, label = { Text(texto) })
                         }
                     }
@@ -431,6 +432,7 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                                 2 -> l.sortedByDescending { it.days }
                                 3 -> l.sortedBy { f -> data.people.firstOrNull { it.id == f.personId }?.display?.lowercase().orEmpty() }
                                 4 -> l.sortedBy { it.since.ifEmpty { "9999-12-31" } }
+                                5 -> l.sortedByDescending { it.pago }
                                 else -> l
                             }
                         }
@@ -461,14 +463,19 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                                     )
                                 }
                                 Text(
-                                    if (fila.days > 0) "${fila.days} días" else "—",
+                                    // ordenando por ganancias se enseña lo cobrado, que es por lo que se ordena
+                                    if (orden == 5) Finance.money(fila.pago)
+                                    else if (fila.days > 0) "${fila.days} días" else "—",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = if (fila.internal) FontWeight.Normal else FontWeight.SemiBold,
                                 )
                             }
                         }
                         Nota(
-                            (if (year == null) "Días hasta hoy. " else "Días en $year. ") +
+                            (if (orden == 5) {
+                                (if (year == null) "Lo cobrado por esos interinatos hasta hoy. " else "Lo cobrado en $year. ") +
+                                    "Sale de Finanzas: los ingresos de cada mes por la parte que cubre el interinato. "
+                            } else if (year == null) "Días hasta hoy. " else "Días en $year. ") +
                                 "Los internos van primero. Con punto, el marcado a mano: esa fecha es su entrada, no su plaza.",
                             0.dp,
                         )
