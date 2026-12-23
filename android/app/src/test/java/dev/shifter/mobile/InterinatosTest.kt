@@ -180,6 +180,30 @@ class InterinatosTest {
             emptyMap(), 1, listOf(Interinatos.Interinato("2026-01-01", "2026-01-10")))), hoy))
     }
 
+    @Test fun `la nota mezcla los dias con lo cobrado pero el ritmo no`() {
+        // los dos hacen el mismo interinato, pero la 2 cobra el doble: mismo ritmo, y en la cola
+        // le toca antes a la 1 porque la nota sí mira el dinero
+        val uno = mapOf("interinatos" to Interinatos.with(
+            emptyMap(), 1, listOf(Interinatos.Interinato("2026-06-01", "2026-08-31"))))
+        val ints = Interinatos.with(uno, 2, listOf(Interinatos.Interinato("2026-06-01", "2026-08-31")))
+        val fechas = Interinatos.days("2026-06-01", "2026-08-31")
+        val st = ShifterState(
+            people = listOf(Person(1, "Yansy", "", "", 0, false, false, 0), Person(2, "Angela", "", "", 0, true, false, 0)),
+            shifts = shifts,
+            assignments = fechas.flatMap { listOf(a(1, it), a(2, it)) },
+            swaps = emptyList(),
+            firstDayMonday = true,
+            settings = mapOf("interinatos" to ints, "finance" to """{"people":{"1":{"base":500},"2":{"base":1000}}}"""),
+        )
+        val eq = Interinatos.equidad(st, st.settings, "2026-12-31", "2026-01-01")
+        val f1 = eq.filas.single { it.personId == 1 }
+        val f2 = eq.filas.single { it.personId == 2 }
+        assertEquals("el mismo ritmo de días", f1.rate, f2.rate, 0.001)
+        assertTrue("la 2 tiene que haber cobrado más", f2.pago > f1.pago)
+        assertTrue("y por eso va por delante en la nota", eq.mezcla.getValue(1) < eq.mezcla.getValue(2))
+        assertEquals(1, eq.siguiente)
+    }
+
     @Test fun `los meses esperando con NT cuentan en el total pero no en un ano`() {
         // puso «No trabajado» en enero porque estuvo esperando y no le tocó: en el total ese mes
         // no se borra, pero al mirar 2026 se cuenta desde su primer interinato

@@ -375,6 +375,8 @@ object Interinatos {
          * ahí se sabe que ya es interno, pero no desde cuándo, así que `since` es solo su entrada.
          */
         val plaza: String = "",
+        /** Lo que le han pagado por esos días de interinato. */
+        val pago: Double = 0.0,
     ) {
         /**
          * Días de interinato por mes disponible, desde su primer interinato (y en el total, también
@@ -382,6 +384,27 @@ object Interinatos {
          * cuenta de siempre no se le borran los meses a quien lleva esperando sin que le toque nada.
          */
         val rate: Double get() = if (meses <= 0.0) 0.0 else days / meses
+
+        /** Lo mismo con el dinero: lo cobrado por mes disponible. Esto no se ve en el ritmo. */
+        val ratePago: Double get() = if (meses <= 0.0) 0.0 else pago / meses
+    }
+
+    /**
+     * Lo que le han pagado por sus interinatos dentro de la ventana: de cada mes con días de
+     * interinato se toman los ingresos de ese pago (sueldo, nocturnidad, asueto, alimentación…)
+     * por la parte del mes que cubren. Un interino solo cobra los meses que trabaja, así que esto
+     * es casi todo su pago; lo que se queda corto es la nocturnidad, que se paga tres meses después.
+     */
+    fun pagado(data: ShifterState, settings: Map<String, String>, personId: Int, desde: String, hasta: String): Double {
+        val porMes = of(settings, personId).filter { it.kind == "interinato" }
+            .flatMap { i -> days(maxOf(i.start, desde), minOf(endOr(i, hasta), hasta)) }
+            .groupingBy { it.take(7) }.eachCount()
+        var total = 0.0
+        for ((ym, dias) in porMes) {
+            val m = runCatching { java.time.YearMonth.parse(ym) }.getOrNull() ?: continue
+            total += Finance.compute(data, personId, m).ingresos * dias / m.lengthOfMonth()
+        }
+        return total
     }
 
     /**
@@ -418,7 +441,8 @@ object Interinatos {
             else maxOf(llegada, listOfNotNull(entrada.ifEmpty { null }, esperaDesde[p.id]).minOrNull().orEmpty())
             val inicio = maxOf(espera, desde).ifEmpty { espera }
             val meses = if (inicio.isEmpty()) 0.0 else days(inicio, hasta).size / 30.44
-            Rank(p.id, dias, interno, entrada, marcado ?: 0, meses, plaza)
+            val pago = if (dias == 0) 0.0 else pagado(data, settings, p.id, desde, hasta)
+            Rank(p.id, dias, interno, entrada, marcado ?: 0, meses, plaza, pago)
         }
         return filas.sortedWith(
             compareByDescending<Rank> { it.internal }
@@ -441,6 +465,10 @@ object Interinatos {
         val mediaDias: Int,
         val score: Int,
         val siguiente: Int?,
+        /** Dinero de interinato por mes: la otra mitad de la nota, que no entra en el ritmo. */
+        val mediaPago: Double = 0.0,
+        /** Índice de cada quien para la nota y la cola: 1 es llevar justo lo que le toca. */
+        val mezcla: Map<Int, Double> = emptyMap(),
         /** Cuántas personas entran en la nota (las demás solo se ven en la lista). */
         val cuentan: Int = 0,
     )
@@ -462,13 +490,24 @@ object Interinatos {
         val base = filas.filter { it.meses >= 0.33 && !it.internal }
         val peso = base.sumOf { it.meses }
         val media = if (peso <= 0.0) 0.0 else base.sumOf { it.rate * it.meses } / peso
+        val mediaPago = if (peso <= 0.0) 0.0 else base.sumOf { it.ratePago * it.meses } / peso
+        // la nota y la cola mezclan a partes iguales los días por mes y el dinero por mes; el
+        // ritmo que se ve en la lista no lleva dinero. Cada parte se mide contra su media, así que
+        // el índice no tiene unidades: 1 es llevar justo lo que toca.
+        fun mezcla(r: Rank): Double {
+            val d = if (media <= 0.0) 0.0 else r.rate / media
+            val p = if (mediaPago <= 0.0) 0.0 else r.ratePago / mediaPago
+            // sin finanzas puestas no hay dinero que comparar: manda lo de siempre, los días
+            return if (mediaPago <= 0.0) d else (d + p) / 2
+        }
+        val mix = base.associate { it.personId to mezcla(it) }
         val sd = if (base.size < 2 || peso <= 0.0) 0.0
-        else sqrt(base.sumOf { it.meses * (it.rate - media) * (it.rate - media) } / peso)
-        val score = if (media <= 0.0) 100 else (100 * (1 - sd / media)).roundToInt().coerceIn(0, 100)
-        // el siguiente: el de menor ritmo entre los que todavía no tienen plaza
-        val siguiente = base.minByOrNull { it.rate }?.personId
+        else sqrt(base.sumOf { it.meses * (mezcla(it) - 1) * (mezcla(it) - 1) } / peso)
+        val score = if (media <= 0.0) 100 else (100 * (1 - sd)).roundToInt().coerceIn(0, 100)
+        // el siguiente: el que va por detrás en la mezcla, entre los que todavía no tienen plaza
+        val siguiente = base.minByOrNull { mezcla(it) }?.personId
         val mediaDias = if (base.isEmpty()) 0 else base.map { it.days }.average().roundToInt()
-        return Equidad(filas, media, mediaDias, score, siguiente, base.size)
+        return Equidad(filas, media, mediaDias, score, siguiente, mediaPago, mix, base.size)
     }
 
     data class Candidate(val personId: Int, val days: Int, val groups: Set<String>)

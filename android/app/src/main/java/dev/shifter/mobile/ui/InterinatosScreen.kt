@@ -528,8 +528,9 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
     val max = eq.filas.maxOf { it.rate }.coerceAtLeast(0.1)
     var verCola by remember { mutableStateOf(false) }
     fun n1(v: Double) = String.format(java.util.Locale.getDefault(), "%.1f", v)
-    // la cola: a quién le tocarían los siguientes interinatos, del de menos ritmo al de más
-    val cola = eq.filas.filter { !it.internal && it.meses >= 0.33 }.sortedBy { it.rate }
+    // la cola va por la nota, que mezcla días y dinero; la lista de arriba sigue por ritmo de días
+    val cola = eq.filas.filter { !it.internal && it.meses >= 0.33 }.sortedBy { eq.mezcla[it.personId] ?: 0.0 }
+    fun dinero(x: Double) = "$" + String.format(java.util.Locale.US, "%,.0f", x)
     val primary = MaterialTheme.colorScheme.primary
     InterCard(MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -540,7 +541,8 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
             )
         }
         Text(
-            "Ritmo medio: ${n1(eq.media)} días de interinato por mes · ${eq.mediaDias} días de media entre ${eq.cuentan} sin plaza" +
+            "Ritmo medio: ${n1(eq.media)} días de interinato por mes · la nota mezcla eso con lo cobrado " +
+                "(${dinero(eq.mediaPago)} por mes de media) entre ${eq.cuentan} sin plaza" +
                 (eq.filas.size - eq.cuentan).let { if (it > 0) " (otros $it no cuentan)" else "" },
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -603,12 +605,13 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
         Nota(
             "La barra es el ritmo: días de interinato por mes desde el primer interinato de cada quien. " +
                 "En «Todo» cuentan además los meses que esperó con «No trabajado», nunca antes de su " +
-                "fecha de entrada. En pálido, quien no entra en la nota.",
+                "fecha de entrada. La nota y la cola mezclan ese ritmo con lo cobrado; el dinero no " +
+                "mueve la barra. En pálido, quien no entra en la nota.",
             0.dp,
         )
     }
     if (verCola) {
-        ColaDialog(cola, data, n1 = { n1(it) }, onPerson = onPerson) { verCola = false }
+        ColaDialog(cola, data, eq.mezcla, n1 = { n1(it) }, onPerson = onPerson) { verCola = false }
     }
 }
 
@@ -617,6 +620,7 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
 private fun ColaDialog(
     cola: List<Interinatos.Rank>,
     data: ShifterState,
+    mezcla: Map<Int, Double>,
     n1: (Double) -> String,
     onPerson: ((Int) -> Unit)?,
     onDismiss: () -> Unit,
@@ -627,7 +631,8 @@ private fun ColaDialog(
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                 Text(
-                    "De menos ritmo a más: el primero es a quien le tocaría el siguiente interinato.",
+                    "Del que va más por detrás al que menos, mezclando días y dinero: el primero es a " +
+                        "quien le tocaría el siguiente interinato. El índice es 1 cuando lleva justo lo que toca.",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -647,10 +652,14 @@ private fun ColaDialog(
                         Column(Modifier.weight(1f)) {
                             Text(p.display, style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (k == 0) FontWeight.SemiBold else FontWeight.Normal)
-                            Text("${fila.days} d en ${n1(fila.meses)} m", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "${fila.days} d · $" + String.format(java.util.Locale.US, "%,.0f", fila.pago) +
+                                    " en ${n1(fila.meses)} m · ritmo ${n1(fila.rate)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        Text(n1(fila.rate), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(n1(mezcla[fila.personId] ?: 0.0), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
