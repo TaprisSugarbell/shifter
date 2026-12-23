@@ -235,7 +235,7 @@ private fun BaseEditor(ui: UiState, vm: MainViewModel, pid: Int, name: String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
         OutlinedTextField(
             sinceText, { sinceText = it.filter { c -> c.isDigit() || c == '-' }.take(10) }, Modifier.weight(1f), singleLine = true,
-            label = { Text("En la empresa desde") }, placeholder = { Text("AAAA-MM-DD") },
+            label = { Text("Fecha de entrada") }, placeholder = { Text("AAAA-MM-DD") },
         )
         Spacer(Modifier.width(8.dp))
         OutlinedButton(
@@ -243,7 +243,8 @@ private fun BaseEditor(ui: UiState, vm: MainViewModel, pid: Int, name: String) {
             enabled = ui.canEdit && (sinceText.isBlank() || Regex("""^\d{4}-\d{2}-\d{2}$""").matches(sinceText)),
         ) { Text("Guardar") }
     }
-    Text("Para el aguinaldo y la Quincena 25. Sin fecha se da por hecho que lleva más de un año.",
+    Text("El día que entró. Para el aguinaldo, la Quincena 25 y los meses que lleva esperando plaza. " +
+        "Sin fecha se da por hecho que lleva más de un año.",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     // bono al empleado: solo hay dos porcentajes posibles, 50 % o 60 %

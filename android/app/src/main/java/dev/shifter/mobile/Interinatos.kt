@@ -376,7 +376,11 @@ object Interinatos {
          */
         val plaza: String = "",
     ) {
-        /** Días de interinato por mes disponible: así quien entró en octubre no sale perdiendo. */
+        /**
+         * Días de interinato por mes disponible, desde su primer interinato (y en el total, también
+         * desde su primer «No trabajado»): así quien entró en octubre no sale perdiendo, y en la
+         * cuenta de siempre no se le borran los meses a quien lleva esperando sin que le toque nada.
+         */
         val rate: Double get() = if (meses <= 0.0) 0.0 else days / meses
     }
 
@@ -392,6 +396,10 @@ object Interinatos {
         desde: String = "",
     ): List<Rank> {
         val marcados = internos(settings)
+        // el primer «No trabajado» de cada quien: ese día ya estaba esperando plaza aunque no
+        // trabajara, así que sus meses disponibles empiezan ahí y no en su primer interinato
+        val esperaDesde = data.assignments.filter { data.shift(it.shiftId)?.group == "notrabajado" }
+            .groupBy { it.personId }.mapValues { (_, l) -> l.minOf { it.date } }
         val filas = data.people.mapNotNull { p ->
             val list = of(settings, p.id)
             val marcado = marcados[p.id]
@@ -400,8 +408,15 @@ object Interinatos {
             val plaza = list.filter { it.kind == "contrato" && it.start <= hasta }.minOfOrNull { it.start }.orEmpty()
             val interno = marcado != null || plaza.isNotEmpty()
             val entrada = entryDate(list)
-            // desde cuándo ha podido hacer interinatos dentro del periodo que se mira
-            val inicio = maxOf(entrada, desde).ifEmpty { entrada }
+            // desde cuándo ha podido hacer interinatos dentro del periodo que se mira. En el total
+            // cuentan también los meses que estuvo esperando sin trabajar («No trabajado»), que son
+            // parte del reparto; al mirar un año suelto no, que ahí lo que se ve es ese año. Quien
+            // entró después no arrastra esos meses: manda su fecha de entrada de Finanzas, porque
+            // el «No trabajado» está pintado desde el principio del plan para todo el que no está.
+            val llegada = Finance.since(settings, p.id).take(10)
+            val espera = if (desde.isNotEmpty()) entrada
+            else maxOf(llegada, listOfNotNull(entrada.ifEmpty { null }, esperaDesde[p.id]).minOrNull().orEmpty())
+            val inicio = maxOf(espera, desde).ifEmpty { espera }
             val meses = if (inicio.isEmpty()) 0.0 else days(inicio, hasta).size / 30.44
             Rank(p.id, dias, interno, entrada, marcado ?: 0, meses, plaza)
         }

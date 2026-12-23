@@ -180,6 +180,23 @@ class InterinatosTest {
             emptyMap(), 1, listOf(Interinatos.Interinato("2026-01-01", "2026-01-10")))), hoy))
     }
 
+    @Test fun `los meses esperando con NT cuentan en el total pero no en un ano`() {
+        // puso «No trabajado» en enero porque estuvo esperando y no le tocó: en el total ese mes
+        // no se borra, pero al mirar 2026 se cuenta desde su primer interinato
+        val settings = mapOf("interinatos" to Interinatos.with(
+            emptyMap(), 1, listOf(Interinatos.Interinato("2026-07-01", "2026-07-30"))))
+        val conNT = state(a(1, "2026-01-15", 10))
+        val sin = Interinatos.ranking(state(), settings, "2026-12-31").single { it.personId == 1 }
+        val con = Interinatos.ranking(conNT, settings, "2026-12-31").single { it.personId == 1 }
+        assertEquals("los mismos días de interinato", sin.days, con.days)
+        assertTrue("esperando desde enero son más meses", con.meses > sin.meses)
+        assertTrue("y por eso el ritmo baja", con.rate < sin.rate)
+        // mirando solo 2026 el NT de enero no alarga nada
+        val anio = Interinatos.ranking(conNT, settings, "2026-12-31", "2026-01-01").single { it.personId == 1 }
+        val anioSin = Interinatos.ranking(state(), settings, "2026-12-31", "2026-01-01").single { it.personId == 1 }
+        assertEquals("en un año suelto el NT no cuenta", anioSin.rate, anio.rate, 0.001)
+    }
+
     @Test fun `se guardan y se leen de las opciones`() {
         // guardado como «contrato» pero con fecha de fin: al leerlo es un interinato, que un
         // contrato no termina (así se arreglan solos los que se guardaron antes)

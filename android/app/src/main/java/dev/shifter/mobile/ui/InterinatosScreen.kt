@@ -600,7 +600,12 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
                 }
             }
         }
-        Nota("La barra es el ritmo: días de interinato por mes. En pálido, quien no entra en la nota.", 0.dp)
+        Nota(
+            "La barra es el ritmo: días de interinato por mes desde el primer interinato de cada quien. " +
+                "En «Todo» cuentan además los meses que esperó con «No trabajado», nunca antes de su " +
+                "fecha de entrada. En pálido, quien no entra en la nota.",
+            0.dp,
+        )
     }
     if (verCola) {
         ColaDialog(cola, data, n1 = { n1(it) }, onPerson = onPerson) { verCola = false }

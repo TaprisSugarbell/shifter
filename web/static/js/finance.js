@@ -186,7 +186,7 @@
           ${rows || `<tr><td class="muted">Sin aumentos: cobra la base.</td></tr>`}
         </tbody></table>
         <div class="row fin-row">
-          <label>En la empresa desde (para el aguinaldo y la Quincena 25)
+          <label>Fecha de entrada (aguinaldo, Quincena 25 y meses esperando plaza)
             <input type="date" id="finSince" value="${esc(pc.since || "")}">
           </label>
           <button class="btn" onclick="financeSaveSince(${pid})">Guardar fecha</button>

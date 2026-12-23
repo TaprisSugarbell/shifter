@@ -12,6 +12,14 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.42", listOf(
+        "Finanzas: «En la empresa desde» ahora se llama «Fecha de entrada», que también manda en los meses que lleva esperando plaza.",
+    ), beta = listOf(
+        "Equidad de interinatos: los meses esperando con «No trabajado» cuentan en «Todo», no al mirar un año suelto. Un año enseña el reparto de ese año; el total, lo que lleva cada quien desde que espera plaza.",
+    )),
+    Release("1.41", emptyList(), beta = listOf(
+        "Equidad de interinatos: los meses esperando cuentan. El ritmo se mide desde el primer interinato o el primer «No trabajado», lo que sea antes, así que los meses en los que alguien esperó sin que le tocara ya no desaparecen. A quien entró después no se le cuentan: para eso manda su «Fecha de entrada» de Finanzas, que antes se llamaba «En la empresa desde».",
+    )),
     Release("1.40", emptyList(), beta = listOf(
         "Interinatos: lo apuntado para más adelante ya cuenta. Al mirar 2027, la equidad y el ritmo salían en cero porque todo se contaba solo hasta hoy; ahora se cuenta hasta el último día registrado, sin pasar del año que se está viendo.",
     )),
