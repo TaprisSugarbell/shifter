@@ -12,6 +12,12 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.47", listOf(
+        "Fuera «Marcar día ✎» y «Secuencia…» de la barra de edición, y el interruptor de marcar día de la hoja del día. La marca ✎ que ya esté puesta se sigue viendo y sigue llegando de la web.",
+    )),
+    Release("1.46", listOf(
+        "Cambios: la app se cerraba al elegir «2. Con: <persona>» sin haber tocado antes ningún turno tuyo en el calendario. Ahora sus turnos cercanos salen en cuanto tocas el primero.",
+    )),
     Release("1.45", listOf(
         "La barra de abajo estrena iconos propios: Finanzas tenía un «$» escrito y Cambios la flecha de recargar, que era la de otra cosa. Las etiquetas se leen un poco más grandes.",
     ), beta = listOf(

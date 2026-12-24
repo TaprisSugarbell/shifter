@@ -1122,14 +1122,6 @@ private fun DaySheet(date: LocalDate, data: ShifterState, person: Person, ui: Ui
                 onSet = { vm.setSpecialDay("pay_day", ym, date) }, onReset = { vm.setSpecialDay("pay_day", ym, null) })
             SpecialRow("⚑", MeetColor, "Reunión", data.meetingDay(ym), date, data.hasCustom("meeting_day", ym), ui.canEdit,
                 onSet = { vm.setSpecialDay("meeting_day", ym, date) }, onReset = { vm.setSpecialDay("meeting_day", ym, null) })
-
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("Marcar día ✎ (${person.display})", style = MaterialTheme.typography.bodyLarge)
-                    Text("Solo pone la marca de cambiado a mano", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = (person.id to date.toString()) in data.manualChanges, onCheckedChange = { vm.toggleManual(person.id, date) }, enabled = ui.canEdit)
-            }
         }
     }
 }

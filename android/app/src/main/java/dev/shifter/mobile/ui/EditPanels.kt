@@ -70,7 +70,6 @@ import java.time.YearMonth
 fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
-    var sequence by rememberSaveable { mutableStateOf(false) }
     var taskGroup by rememberSaveable { mutableStateOf<String?>(null) } // Asignac.: turno elegido (mañana/noche)
     // los huecos grandes al rellenar: se guardan en texto para que girar el móvil no cierre el diálogo
     var huecoTxt by rememberSaveable { mutableStateOf<String?>(null) }
@@ -125,7 +124,6 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                     }
                     Tool.Clear -> "Toca los días que quieres borrar"
                     Tool.Lead -> "Toca un día para marcar o quitar jefe de turno"
-                    Tool.Manual -> "Toca días para poner/quitar la marca ✎ (no cambia turnos ni horas)"
                     Tool.Swap -> ""
                     is Tool.ShiftTool -> "Toca días para poner ${data.shift(t.shiftId)?.name ?: ""} (otra vez = quitar)"
                     is Tool.TaskTool -> "Toca días para poner la asignación ${t.code}"
@@ -199,8 +197,6 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                     }
                     else -> {
                         ActionChip("Crear cambio", ui.tool == Tool.Swap) { vm.pickTool(Tool.Swap) }
-                        ActionChip("Marcar día ✎", ui.tool == Tool.Manual) { vm.pickTool(Tool.Manual) }
-                        ActionChip("Secuencia…", false) { sequence = true }
                         ActionChip("Rellenar mes", false) {
                             // un hueco grande casi nunca son Libres de verdad: se pregunta qué pasó
                             val vacios = person?.let { huecoLargo(data, it.id, ui.month) }.orEmpty()
@@ -224,7 +220,6 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
             onDismiss = { confirm = null },
         )
     }
-    if (sequence) SequenceDialog(ui, vm) { sequence = false }
 
     // --- el hueco grande: qué pasó esos días ---
     huecoTxt?.let { txt ->
@@ -382,35 +377,6 @@ fun ConfirmDialog(title: String, text: String, confirmText: String, danger: Bool
     )
 }
 
-/** "Secuencia desde": M M M L … (o asignaciones A B REL …) a partir de una fecha. */
-@Composable
-private fun SequenceDialog(ui: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
-    var start by rememberSaveable { mutableStateOf(ui.month.atDay(1).toString()) }
-    var text by rememberSaveable { mutableStateOf("") }
-    val date = runCatching { LocalDate.parse(start) }.getOrNull()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Secuencia") },
-        text = {
-            Column {
-                Text(
-                    "Turnos (M T N L D…) o asignaciones (A B REL J…) separados por espacios, desde la fecha. Sigue hasta fin de mes.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(start, { start = it }, label = { Text("Desde (AAAA-MM-DD)") }, singleLine = true,
-                    isError = date == null, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-                OutlinedTextField(text, { text = it }, label = { Text("Secuencia") }, placeholder = { Text("M M M L L N D") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { date?.let { vm.applySequence(it, text); onDismiss() } }, enabled = date != null && text.isNotBlank()) { Text("Aplicar") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
-    )
-}
-
 /** Panel "Cambio de turno": tus turnos ↔ los de otra persona, con búsqueda de sugerencias. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -490,8 +456,9 @@ private fun SwapPanel(ui: UiState, data: ShifterState, vm: MainViewModel) {
             Spacer(Modifier.weight(1f))
             Button(onClick = vm::swapSearch, enabled = sw.mine.isNotEmpty() && !sw.searching) { Text("Buscar cambios") }
         }
-        // turnos de la otra persona (±15 días) para elegir a mano
-        sw.personB?.let { b ->
+        // turnos de la otra persona (±15 días) para elegir a mano. Sin turnos míos tocados no hay
+        // ventana que mirar: la lista salía vacía y near.min() cerraba la app al elegir a alguien
+        sw.personB?.takeIf { sw.mine.isNotEmpty() }?.let { b ->
             val near = sw.mine.flatMap { a -> (-15..15).map { LocalDate.parse(a.date).plusDays(it.toLong()).toString() } }.toSet()
             // solo turnos de verdad, y nada de los días en los que no está (permiso, incapacidad, vacación)
             val fuera = data.awayDates(b, near.min(), near.max())

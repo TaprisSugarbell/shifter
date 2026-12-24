@@ -32,8 +32,6 @@ sealed interface Tool {
     /** Beta: un bloque de turnos (N·D·L…) que se pinta desde el día que se toque. */
     data class PatternTool(val codes: List<String>) : Tool
     data object Lead : Tool
-    /** "Marcar día" de la web: solo pone/quita la marca de cambiado a mano (no cambia turnos ni horas). */
-    data object Manual : Tool
     /** Crear cambio: los toques eligen tus turnos (o los días, si es sin receptor). */
     data object Swap : Tool
 }
@@ -831,7 +829,6 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
                     ?.firstOrNull { !it.isOff && it.group in setOf("mañana", "tarde", "noche") }?.group
                 if (group == null) toast("Ese día no tiene turno de trabajo") else toggleLead(pid, date, group)
             }
-            Tool.Manual -> local("/api/manual-changes/toggle", dayBody(pid, date))
             Tool.Swap -> swapPickDay(pid, date)
         }
         return true
@@ -993,8 +990,6 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
             .put("custom_start", start ?: JSONObject.NULL).put("custom_end", end ?: JSONObject.NULL).put("is_lead", lead), method = "PUT")
 
     fun deleteAssignment(id: Int) = local("/api/assignments/$id", method = "DELETE")
-
-    fun toggleManual(personId: Int, date: LocalDate) = local("/api/manual-changes/toggle", dayBody(personId, date))
 
     // --- personas, turnos y opciones ---
 
