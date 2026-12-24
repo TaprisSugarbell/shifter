@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,6 +82,31 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+
+/** Iconos de la barra de abajo que material-icons-core no trae. Rellenos, como los que sí trae. */
+val MoneyIcon: ImageVector by lazy {
+    ImageVector.Builder("money", 24.dp, 24.dp, 24f, 24f).path(
+        // billete con la moneda calada en medio: con relleno normal el círculo se pintaría encima
+        // del billete y el icono salía como un ladrillo
+        fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd,
+    ) {
+        moveTo(3f, 6.5f); horizontalLineTo(21f); verticalLineTo(17.5f); horizontalLineTo(3f); close()
+        moveTo(12f, 8.6f); curveTo(13.9f, 8.6f, 15.4f, 10.1f, 15.4f, 12f)
+        curveTo(15.4f, 13.9f, 13.9f, 15.4f, 12f, 15.4f)
+        curveTo(10.1f, 15.4f, 8.6f, 13.9f, 8.6f, 12f)
+        curveTo(8.6f, 10.1f, 10.1f, 8.6f, 12f, 8.6f); close()
+    }.build()
+}
+
+val SwapIcon: ImageVector by lazy {
+    ImageVector.Builder("swap", 24.dp, 24.dp, 24f, 24f).path(fill = SolidColor(Color.Black)) {
+        // dos flechas opuestas: lo mismo que la marca ⇄ de los cambios en el calendario
+        moveTo(15.5f, 3.5f); lineTo(21f, 8.2f); lineTo(15.5f, 12.9f); verticalLineTo(9.7f)
+        horizontalLineTo(4f); verticalLineTo(6.7f); horizontalLineTo(15.5f); close()
+        moveTo(8.5f, 11.1f); verticalLineTo(14.3f); horizontalLineTo(20f); verticalLineTo(17.3f)
+        horizontalLineTo(8.5f); verticalLineTo(20.5f); lineTo(3f, 15.8f); close()
+    }.build()
+}
 
 /** Icono de barras (material-icons-core no trae uno de gráfico). */
 val BarsIcon: ImageVector by lazy {

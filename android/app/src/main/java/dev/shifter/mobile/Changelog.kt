@@ -12,6 +12,11 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.45", listOf(
+        "La barra de abajo estrena iconos propios: Finanzas tenía un «$» escrito y Cambios la flecha de recargar, que era la de otra cosa. Las etiquetas se leen un poco más grandes.",
+    ), beta = listOf(
+        "Interinatos → Equipo: la tarjeta de arriba pasa de seis números a cuatro (los dos que sobraban ya los decía la frase de debajo) y la explicación de la equidad cabe en una línea.",
+    )),
     Release("1.44", emptyList(), beta = listOf(
         "Interinatos → Equipo: orden nuevo por «Ganancias». Ordenando así, cada fila enseña lo que cobró por esos interinatos en vez de los días.",
     )),

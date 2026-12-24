@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -58,6 +57,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.mutableLongStateOf
 import dev.shifter.mobile.ui.BarsIcon
+import dev.shifter.mobile.ui.MoneyIcon
+import dev.shifter.mobile.ui.SwapIcon
 import dev.shifter.mobile.ui.ContractIcon
 import dev.shifter.mobile.ui.CalendarScreen
 import dev.shifter.mobile.ui.ManageScreen
@@ -142,12 +143,12 @@ class MainActivity : ComponentActivity() {
                                 tab == 2, { tab = 2 },
                                 {
                                     BadgedBox(badge = { if (pending > 0) Badge { Text("$pending") } }) {
-                                        Icon(Icons.Filled.Refresh, null)
+                                        Icon(SwapIcon, null)
                                     }
                                 },
                                 label = { NavLabel("Cambios", pestanas) },
                             )
-                            if (finance) NavigationBarItem(tab == 5, { tab = 5 }, { Text("$", fontWeight = androidx.compose.ui.text.font.FontWeight.Black) }, label = { NavLabel("Finanzas", pestanas) })
+                            if (finance) NavigationBarItem(tab == 5, { tab = 5 }, { Icon(MoneyIcon, null) }, label = { NavLabel("Finanzas", pestanas) })
                             NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Filled.Settings, null) }, label = { NavLabel("Más", pestanas) })
                         }
                     },
@@ -323,7 +324,7 @@ private fun PlanOfferDialog(offer: PlanOffer, ui: UiState, vm: MainViewModel) {
 private fun NavLabel(text: String, pestanas: Int) = Text(
     text, maxLines = 1, softWrap = false,
     style = when {
-        pestanas >= 7 -> MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.sp)
+        pestanas >= 7 -> MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.sp)
         pestanas == 6 -> MaterialTheme.typography.labelSmall
         else -> MaterialTheme.typography.labelMedium
     },

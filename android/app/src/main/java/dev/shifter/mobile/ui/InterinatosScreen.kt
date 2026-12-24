@@ -64,8 +64,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.foundation.BorderStroke
@@ -75,16 +74,16 @@ import java.time.LocalDate
 
 /** Icono de la pestaña: una hoja de contrato con la esquina doblada y sus renglones. */
 val ContractIcon: ImageVector by lazy {
+    // relleno, como los demás de la barra: los renglones son huecos del propio relleno (EvenOdd),
+    // que un segundo trazo blanco se teñiría igual que el papel y no se vería
     ImageVector.Builder("contract", 24.dp, 24.dp, 24f, 24f).path(
-        stroke = SolidColor(Color.Black), strokeLineWidth = 1.7f,
-        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+        fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd,
     ) {
-        moveTo(6f, 2.9f); horizontalLineTo(14f); lineTo(18.6f, 7.5f); verticalLineTo(21.1f)
+        moveTo(6f, 2.9f); horizontalLineTo(13.6f); lineTo(18.6f, 7.9f); verticalLineTo(21.1f)
         horizontalLineTo(6f); close()
-        moveTo(13.8f, 3.1f); verticalLineTo(7.7f); horizontalLineTo(18.4f)
-        moveTo(8.8f, 12.2f); horizontalLineTo(15.6f)
-        moveTo(8.8f, 15.4f); horizontalLineTo(15.6f)
-        moveTo(8.8f, 18.1f); horizontalLineTo(12.6f)
+        moveTo(8.6f, 11.6f); horizontalLineTo(16f); verticalLineTo(13.1f); horizontalLineTo(8.6f); close()
+        moveTo(8.6f, 14.8f); horizontalLineTo(16f); verticalLineTo(16.3f); horizontalLineTo(8.6f); close()
+        moveTo(8.6f, 18f); horizontalLineTo(13f); verticalLineTo(19.5f); horizontalLineTo(8.6f); close()
     }.build()
 }
 
@@ -385,18 +384,14 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                         Row(Modifier.fillMaxWidth()) {
                             Dato("${tabla.size}", "personas", Modifier.weight(1f))
                             Dato("${tabla.count { it.internal }}", "internos", Modifier.weight(1f))
-                            Dato("${tabla.sumOf { it.days }}", "días", Modifier.weight(1f))
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(Modifier.fillMaxWidth()) {
                             Dato("${numeros.cuantos}", "interinatos", Modifier.weight(1f))
-                            Dato("${numeros.media}", "días de media", Modifier.weight(1f))
-                            Dato("${numeros.masLargo?.let { Interinatos.length(it.second, hoy) } ?: 0}", "el más largo", Modifier.weight(1f))
+                            Dato("${tabla.sumOf { it.days }}", "días", Modifier.weight(1f))
                         }
                         numeros.masLargo?.let { (pid, i) ->
                             val quien = data.people.firstOrNull { it.id == pid }?.display ?: "?"
                             Nota(
-                                "El más largo: $quien, ${Interinatos.duration(i.start, i.end)} (del ${Interinatos.fmtDate(i.start)} al ${Interinatos.fmtDate(Interinatos.endOr(i, hoy))})." +
+                                "${numeros.media} días de media. El más largo: $quien, ${Interinatos.duration(i.start, i.end)} " +
+                                    "(del ${Interinatos.fmtDate(i.start)} al ${Interinatos.fmtDate(Interinatos.endOr(i, hoy))})." +
                                     (numeros.masCorto?.let { (pid2, c) ->
                                         " El más corto: ${data.people.firstOrNull { it.id == pid2 }?.display ?: "?"}, ${Interinatos.length(c, hoy)} días."
                                     } ?: ""),
@@ -441,7 +436,8 @@ fun InterinatosScreen(ui: UiState, vm: MainViewModel) {
                         filtrada.forEachIndexed { k, fila ->
                             if (k > 0) HorizontalDivider(Modifier.padding(vertical = 2.dp))
                             val p = data.people.firstOrNull { it.id == fila.personId }
-                            Row(Modifier.fillMaxWidth().clickable { vm.setPerson(fila.personId); tab = 0 }.padding(vertical = 4.dp),
+                            Row(Modifier.fillMaxWidth().clickable { vm.setPerson(fila.personId); tab = 0 }
+                                .heightIn(min = 48.dp).padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text("${k + 1}.", Modifier.width(26.dp), style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -548,9 +544,8 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
             )
         }
         Text(
-            "Ritmo medio: ${n1(eq.media)} días de interinato por mes · la nota mezcla eso con lo cobrado " +
-                "(${dinero(eq.mediaPago)} por mes de media) entre ${eq.cuentan} sin plaza" +
-                (eq.filas.size - eq.cuentan).let { if (it > 0) " (otros $it no cuentan)" else "" },
+            "Media de ${n1(eq.media)} días y ${dinero(eq.mediaPago)} por mes, entre ${eq.cuentan} sin plaza" +
+                (eq.filas.size - eq.cuentan).let { if (it > 0) " · $it fuera de la cuenta" else "" },
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(6.dp))
@@ -559,12 +554,13 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
             // quien ya tiene plaza o acaba de entrar se ve, pero en pálido: no entra en la nota
             val cuenta = !fila.internal && fila.meses >= 0.33
             Row(
-                Modifier.fillMaxWidth().let { m -> if (onPerson == null) m else m.clickable { onPerson(fila.personId) } }.padding(vertical = 3.dp),
+                Modifier.fillMaxWidth().let { m -> if (onPerson == null) m else m.clickable { onPerson(fila.personId) } }
+                    .heightIn(min = 48.dp).padding(vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.width(104.dp)) {
                     Text(
-                        (p?.display ?: "?") + if (fila.internal) " ·interno" else if (!cuenta) " ·nuevo" else "",
+                        (p?.display ?: "?") + if (fila.internal) " · interno" else if (!cuenta) " · nuevo" else "",
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
@@ -610,10 +606,9 @@ fun EquidadInterinatos(data: ShifterState, hasta: String, desde: String = "", on
             }
         }
         Nota(
-            "La barra es el ritmo: días de interinato por mes desde el primer interinato de cada quien. " +
-                "En «Todo» cuentan además los meses que esperó con «No trabajado», nunca antes de su " +
-                "fecha de entrada. La nota y la cola mezclan ese ritmo con lo cobrado; el dinero no " +
-                "mueve la barra. En pálido, quien no entra en la nota.",
+            "La barra es el ritmo: días de interinato por mes. En «Todo» los meses cuentan desde que " +
+                "cada quien espera plaza; en un año, desde su primer interinato. La nota y la cola suman " +
+                "a eso lo cobrado. En pálido, quien no entra en la nota.",
             0.dp,
         )
     }

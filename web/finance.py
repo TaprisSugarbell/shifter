@@ -318,7 +318,8 @@ def compute(settings, shifts, assignments, person_id, y, m):
         bono = bono31(cfg, person_id, y, data)
         if bono:
             line(bono["label"], bono["detail"], bono["amount"], code=bono["code"])
-            notes.append("El bono al empleado se paga el 8 de enero y no lleva renta, ISSS ni AFP. No lo cobra quien tenga «No trabajado» el 31 ni quien ese diciembre solo tenga asuetos pintados.")
+            notes.append("El bono al empleado se paga el 8 de enero y no lleva renta, ISSS ni AFP. "
+                         "Se queda sin él quien tenga «No trabajado» el 31 o solo asuetos en diciembre.")
 
     gravado = r2(sueldo + noct + asueto)
     afp = r2(gravado * cfg["afp"] / 100)

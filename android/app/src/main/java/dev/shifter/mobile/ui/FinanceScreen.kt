@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -131,7 +132,8 @@ fun FinanceYearBreakdown(r: FinanceYear, onMonth: (Int) -> Unit) {
         for (m in r.months) {
             HorizontalDivider()
             Row(
-                Modifier.fillMaxWidth().clickable { onMonth(m.ym.monthValue) }.padding(vertical = 4.dp),
+                Modifier.fillMaxWidth().clickable { onMonth(m.ym.monthValue) }
+                    .heightIn(min = 48.dp).padding(vertical = 4.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -260,7 +262,7 @@ private fun BaseEditor(ui: UiState, vm: MainViewModel, pid: Int, name: String) {
             ) { Text("${Finance.num(pct)} %") }
         }
     }
-    Text("Se paga el 8 de enero a quien estuvo en diciembre. No lo cobra quien tenga «No trabajado» el 31 ni quien solo tenga asuetos pintados.",
+    Text("Se paga el 8 de enero. Se queda sin él quien tenga «No trabajado» el 31 o solo asuetos en diciembre.",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     // interino: sin fecha de entrada no se le da por hecho el año, se cuenta desde su primer día pintado
