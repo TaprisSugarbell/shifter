@@ -32,7 +32,10 @@ object Updates {
     const val EVERY_MS = 24 * 60 * 60 * 1000L
 
     /** La versión publicada más alta si es mayor que [actual]; null si no hay nada nuevo o falla la red. */
-    suspend fun newerThan(actual: String): String? = withContext(Dispatchers.IO) {
+    suspend fun newerThan(actual: String): String? = ultima()?.takeIf { isNewer(it, actual) }
+
+    /** La versión publicada más alta, o null si no se pudo preguntar (sin red, GitHub caído…). */
+    suspend fun ultima(): String? = withContext(Dispatchers.IO) {
         val body = runCatching {
             (URL(TAGS).openConnection() as HttpURLConnection).run {
                 connectTimeout = 8000
@@ -47,10 +50,10 @@ object Updates {
             }
         }.getOrNull() ?: return@withContext null
         val tags = runCatching { JSONArray(body) }.getOrNull() ?: return@withContext null
-        val best = (0 until tags.length()).mapNotNull { tags.optJSONObject(it)?.optString("name") }
+        (0 until tags.length()).mapNotNull { tags.optJSONObject(it)?.optString("name") }
             .filter { it.matches(Regex("v?\\d+(\\.\\d+)*")) }
-            .maxByOrNull(::key) ?: return@withContext null
-        if (key(best) > key(actual)) best.removePrefix("v") else null
+            .maxByOrNull(::key)
+            ?.removePrefix("v")
     }
 
     /** ¿[nueva] es posterior a [actual]? */

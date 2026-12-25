@@ -93,14 +93,19 @@ fun colorLibre(gente: List<dev.shifter.mobile.Person>): String {
 @Composable
 fun ManageScreen(ui: UiState, vm: MainViewModel) {
     val data = ui.data
-    var section by rememberSaveable { mutableStateOf<String?>(null) }
+    // las secciones abiertas, separadas por comas (así se guardan al girar y caben varias)
+    var abiertas by rememberSaveable { mutableStateOf("") }
+    fun abierta(clave: String) = clave in abiertas.split(",")
     var verNovedades by rememberSaveable { mutableStateOf(false) }
     var ajustesOcultos by rememberSaveable { mutableStateOf(false) }
-    fun toggle(key: String) { section = if (section == key) null else key }
+    fun toggle(key: String) {
+        val ahora = abiertas.split(",")
+        abiertas = (if (key in ahora) ahora - key else ahora + key).filter { it.isNotEmpty() }.joinToString(",")
+    }
     // la receptora, y un móvil al que un plan dejó en «solo mirar», no editan turnos ni opciones
     val soloRecibe = dev.shifter.mobile.SOLO_RECEPTOR || ui.locked
     // Atás cierra la sección abierta antes de volver al mes
-    BackHandler(enabled = section != null) { section = null }
+    BackHandler(enabled = abiertas.isNotEmpty()) { abiertas = "" }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Text("Más", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 20.dp, top = 16.dp))
         SyncPill(ui, vm, Modifier.padding(start = 20.dp, top = 4.dp, bottom = 4.dp))
@@ -113,37 +118,37 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
             Caption("Equipo")
 
             // las fichas de las personas viven ahora en la pestaña Equipo → Personas
-            Group("🕒", "Turnos", "${data.shifts.size} turnos · nombre, letra, color y horario", section == "shifts") { toggle("shifts") }
-            if (section == "shifts") ShiftsSection(data, ui, vm)
+            Group("🕒", "Turnos", "${data.shifts.size} turnos · nombre, letra, color y horario", abierta("shifts")) { toggle("shifts") }
+            if (abierta("shifts")) ShiftsSection(data, ui, vm)
 
 
             Caption("Calendario")
-            Group("📅", "Calendario, pago y reunión", "Primer día, semanas, fines de semana, día de pago, reloj y cambios", section == "options") { toggle("options") }
-            if (section == "options") OptionsSection(data, ui, vm)
+            Group("📅", "Calendario, pago y reunión", "Primer día, semanas, fines de semana, día de pago, reloj y cambios", abierta("options")) { toggle("options") }
+            if (abierta("options")) OptionsSection(data, ui, vm)
         }
 
         Caption("Esta app")
-        Group("🎨", "Apariencia y compartir", "Tema, Equipo, imagen al compartir y widget", section == "look") { toggle("look") }
-        if (section == "look") SettingsScreen(ui, vm, part = "look")
+        Group("🎨", "Apariencia y compartir", "Tema, Equipo, imagen al compartir y widget", abierta("look")) { toggle("look") }
+        if (abierta("look")) SettingsScreen(ui, vm, part = "look")
         if (!soloRecibe) Group("🧪", "Funciones", listOfNotNull(
             "Finanzas".takeIf { data?.flag("finance_enabled", false) == true },
             "Nuevas estadísticas".takeIf { ui.statsV2 },
             "Patrones (beta)".takeIf { ui.patternsBeta },
-                    ).joinToString(" · ").ifEmpty { "Finanzas y nuevas estadísticas (apagadas)" }, section == "features") { toggle("features") }
-        if (section == "features" && !soloRecibe) SettingsScreen(ui, vm, part = "features")
-        Group("🔄", "Conexión con la PC", if (ui.standalone) "Sin PC: los datos viven en este móvil" else ui.serverUrl.removePrefix("http://"), section == "sync") { toggle("sync") }
-        if (section == "sync") SettingsScreen(ui, vm, part = "sync")
+                    ).joinToString(" · ").ifEmpty { "Finanzas y nuevas estadísticas (apagadas)" }, abierta("features")) { toggle("features") }
+        if (abierta("features") && !soloRecibe) SettingsScreen(ui, vm, part = "features")
+        Group("🔄", "Conexión con la PC", if (ui.standalone) "Sin PC: los datos viven en este móvil" else ui.serverUrl.removePrefix("http://"), abierta("sync")) { toggle("sync") }
+        if (abierta("sync")) SettingsScreen(ui, vm, part = "sync")
         if (ui.crashReport != null) {
-            Group("🩺", "La app se cerró sola", "Informe del último cierre inesperado: míralo o mándalo", section == "crash") { toggle("crash") }
-            if (section == "crash") CrashSection(ui.crashReport, vm)
+            Group("🩺", "La app se cerró sola", "Informe del último cierre inesperado: míralo o mándalo", abierta("crash")) { toggle("crash") }
+            if (abierta("crash")) CrashSection(ui.crashReport, vm)
         }
 
         if (data != null) {
             Caption("Datos")
             val datos = if (dev.shifter.mobile.LocalReceptor.current) "Recibir un plan" to "Abrir un plan (.shifter) o pegar un código"
                 else "Importar / exportar" to "Compartir plan (.shifter) · copias JSON, CSV y SQLite"
-            Group("📦", datos.first, datos.second, section == "data") { toggle("data") }
-            if (section == "data") DataSection(data, ui, vm)
+            Group("📦", datos.first, datos.second, abierta("data")) { toggle("data") }
+            if (abierta("data")) DataSection(data, ui, vm)
         }
 
         if (ui.entregasOn && !soloRecibe) {
@@ -151,10 +156,22 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
                 "📒", "Planes entregados",
                 if (ui.entregas.isEmpty()) "Nadie apuntado todavía"
                 else ui.entregas.joinToString(" · ") { it.nombre },
-                section == "entregas",
+                abierta("entregas"),
             ) { toggle("entregas") }
-            if (section == "entregas") EntregasSection(ui, vm)
+            if (abierta("entregas")) EntregasSection(ui, vm)
         }
+
+        // el huevo de pascua pide la combinación: todas las secciones de esta pantalla abiertas
+        // (la suya no, y la del cierre inesperado tampoco, que casi nunca está) y después mantener
+        // pulsada la versión. Una pulsación larga suelta no abre nada.
+        val combinacion = buildList {
+            if (data != null && !soloRecibe) { add("shifts"); add("options") }
+            add("look")
+            if (!soloRecibe) add("features")
+            add("sync")
+            if (data != null) add("data")
+        }
+        val secreto = combinacion.all { abierta(it) }
 
         ui.update?.let { v ->
             val ctx = LocalContext.current
@@ -171,11 +188,17 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
             )
         }
         Text(
+            "Buscar versión nueva",
+            Modifier.fillMaxWidth().clickable { vm.buscarVersion() }.padding(top = 18.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
             "Shifter móvil ${dev.shifter.mobile.BuildConfig.VERSION_NAME} · ver novedades",
             Modifier.fillMaxWidth()
                 // mantener pulsada la versión enciende (o apaga) la lista de planes entregados
-                .combinedClickable(onClick = { verNovedades = true }, onLongClick = { ajustesOcultos = true })
-                .padding(top = 20.dp, bottom = 4.dp),
+                .combinedClickable(onClick = { verNovedades = true }, onLongClick = { if (secreto) ajustesOcultos = true })
+                .padding(top = 6.dp, bottom = 4.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
         )
@@ -197,7 +220,7 @@ private fun OcultoDialog(ui: UiState, vm: MainViewModel, onClose: () -> Unit) {
         text = {
             Column {
                 Text(
-                    "Solo se llega aquí manteniendo pulsada la versión.",
+                    "Solo se llega aquí con todas las secciones de Más abiertas y manteniendo pulsada la versión.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OcultoSwitch(

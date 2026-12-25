@@ -23,6 +23,10 @@ data class Release(
 }
 
 val CHANGELOG = listOf(
+    Release("1.55", listOf(
+        "«Buscar versión nueva» al final de Más: pregunta a GitHub en el momento y dice si hay una más nueva o si ya tienes la última.",
+        "En Más se pueden tener varias secciones abiertas a la vez.",
+    )),
     Release("1.54", listOf(
         "Más arreglos por dentro.",
     )),
@@ -35,7 +39,7 @@ val CHANGELOG = listOf(
         "En la app de solo mirar, el Resumen nuevo (comparación con el equipo, equidad, cobertura y mapa del año) deja de ser una prueba: es el que trae de serie.",
     )),
     Release("1.51", listOf(
-        "La versión de solo mirar y la completa son ya la misma app: la de solo mirar se instala encima como una actualización normal, sin perder el plan. Lo malo: ya no se pueden tener las dos a la vez en un móvil.",
+        "La versión de solo mirar y la completa son ya la misma app: la de solo mirar se instala encima como una actualización normal, sin perder el plan.",
         "El aviso de versión nueva descarga la que le toca a cada móvil: al que está en solo mirar le baja la de solo mirar, y al resto la completa.",
         "Un móvil en solo mirar que instale la completa a mano sigue sin lápiz: el candado del plan se queda puesto.",
     )),
@@ -46,7 +50,7 @@ val CHANGELOG = listOf(
     ), base = listOf(
         "Con la PC encendida los cambios ya no se cuentan ni se avisan: van solos en segundo plano y abajo solo dice «Guardando en la PC…».",
         "Si la PC lleva tres días apagada, el móvil se declara el original: deja de avisar en ámbar y dice «Este móvil es el original». Los cambios siguen en la cola y se envían cuando la enciendas.",
-        "Añadir el plan de alguien ya no obliga a desactivar la PC: sus días entran como cambios normales y viajan a la PC. Para sustituirlo todo sigue haciendo falta desconectarla.",
+        "Añadir el plan de alguien ya no obliga a desactivar la PC: sus días entran como cambios normales y viajan a la PC.",
         "Al compartir el calendario sale de serie «como se ve en la app». Se cambia en Más → Apariencia y compartir.",
         "Al compartir un plan viene puesta la casilla «Solo mirar» (se puede quitar): el móvil que lo abra se queda sin lápiz, aunque tuviera la app completa. Se le devuelve mandándole otro plan sin la casilla; desde ese móvil no se puede quitar.",
     )),

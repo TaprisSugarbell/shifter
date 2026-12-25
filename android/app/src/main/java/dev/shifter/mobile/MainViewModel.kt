@@ -544,6 +544,25 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         _ui.update { it.copy(update = nueva) }
     }
 
+    /**
+     * Más → «Buscar versión nueva»: pregunta a GitHub en el momento, sin esperar a que pase el día.
+     * Dice siempre cómo fue, que para eso lo toca uno.
+     */
+    fun buscarVersion() {
+        viewModelScope.launch {
+            val ultima = Updates.ultima()
+            if (ultima == null) {
+                toast("No se pudo preguntar a GitHub", error = true)
+                return@launch
+            }
+            val nueva = ultima.takeIf { Updates.isNewer(it, BuildConfig.VERSION_NAME) }
+            store.updateChecked = System.currentTimeMillis()
+            store.updateLatest = nueva ?: ""
+            _ui.update { it.copy(update = nueva) }
+            toast(if (nueva != null) "Hay una versión nueva: $nueva" else "Ya tienes la última: $ultima")
+        }
+    }
+
     /** Copia del día de la base del móvil si la última automática tiene más de 24 h. */
     private suspend fun dailySnapshot() {
         if (!_ui.value.standalone) return
