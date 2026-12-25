@@ -136,7 +136,9 @@ class MainActivity : ComponentActivity() {
                 // con muchas pestañas las etiquetas se escriben más pequeñas para que quepan enteras
                 val pestanas = 4 + (if (cambios) 1 else 0) + (if (finance) 1 else 0) + (if (interinatos) 1 else 0)
                 androidx.compose.runtime.CompositionLocalProvider(
-                    LocalReceptor provides (ui.receptor && !ui.shareUnlocked),
+                    // nadie comparte ni exporta mientras no se encienda en los ajustes ocultos: al
+                    // reinstalar (o al borrar los datos) vuelve a quedar apagado, no se activa solo
+                    LocalReceptor provides !ui.shareUnlocked,
                     LocalTurnoHoy provides !ui.hideTodayShift,
                 ) {
                 Scaffold(

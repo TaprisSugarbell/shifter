@@ -12,8 +12,10 @@ package dev.shifter.mobile
 val SOLO_RECEPTOR: Boolean = BuildConfig.SOLO_RECEPTOR
 
 /**
- * true en un móvil receptor (la APK receptora, o uno al que un plan «solo mirar» dejó así): no
- * exporta ni comparte nada. Lo reparte MainActivity para no pasarlo pantalla por pantalla.
+ * true mientras este móvil no comparta ni exporte nada, que es como vienen los dos: hay que
+ * encenderlo en los ajustes ocultos (mantener pulsada la versión en Más), y en la APK de solo mirar
+ * ni eso. Así, al reinstalar o al borrar los datos, vuelve a quedar apagado. Lo reparte
+ * MainActivity para no pasarlo pantalla por pantalla.
  */
 val LocalReceptor = androidx.compose.runtime.compositionLocalOf { false }
 

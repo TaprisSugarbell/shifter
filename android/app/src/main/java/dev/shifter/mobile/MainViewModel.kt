@@ -126,7 +126,7 @@ data class UiState(
     /** Lista de planes entregados encendida (se enciende pulsando largo en la versión). */
     val entregasOn: Boolean = false,
     val entregas: List<Entrega> = emptyList(),
-    /** Ajustes ocultos: este móvil vuelve a compartir y exportar aunque haya sido receptor. */
+    /** Ajustes ocultos: este móvil comparte y exporta. Apagado de serie, también en la completa. */
     val shareUnlocked: Boolean = false,
     val widgetFromToday: Boolean = true,
     /** Día esperando a que se elija si el asueto es nacional o institucional. */
@@ -978,8 +978,8 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
     }
 
     /**
-     * Ajustes ocultos: devolver compartir y exportar a un móvil que recibió un plan «solo mirar».
-     * Solo en la app completa; la de solo mirar no comparte aunque se toque esto.
+     * Ajustes ocultos: encender compartir y exportar, que vienen apagados. Solo en la app completa;
+     * la de solo mirar no comparte aunque se toque esto.
      */
     fun setShareUnlocked(on: Boolean) {
         store.shareUnlocked = on

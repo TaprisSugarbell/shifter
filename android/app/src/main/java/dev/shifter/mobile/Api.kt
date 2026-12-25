@@ -331,7 +331,7 @@ class Store(context: Context) {
         get() = prefs.getBoolean("entregas_on", false)
         set(v) = prefs.edit().putBoolean("entregas_on", v).apply()
 
-    /** Ajustes ocultos: devolver compartir y exportar a un móvil que recibió un plan «solo mirar». */
+    /** Ajustes ocultos: encender compartir y exportar. Apagado de serie y al reinstalar. */
     var shareUnlocked: Boolean
         get() = prefs.getBoolean("share_unlocked", false)
         set(v) = prefs.edit().putBoolean("share_unlocked", v).apply()

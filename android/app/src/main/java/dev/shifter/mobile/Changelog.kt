@@ -23,6 +23,9 @@ data class Release(
 }
 
 val CHANGELOG = listOf(
+    Release("1.54", listOf(
+        "Más arreglos por dentro.",
+    )),
     Release("1.53", listOf(
         "Arreglos por dentro, nada que se vea.",
     )),

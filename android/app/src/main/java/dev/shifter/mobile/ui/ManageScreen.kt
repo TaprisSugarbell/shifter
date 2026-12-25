@@ -207,7 +207,8 @@ private fun OcultoDialog(ui: UiState, vm: MainViewModel, onClose: () -> Unit) {
                 )
                 if (!dev.shifter.mobile.SOLO_RECEPTOR) OcultoSwitch(
                     "Compartir y exportar",
-                    "Se los devuelve a un móvil que abrió un plan «solo mirar». Los cambios y los contratos no vuelven.",
+                    "Vienen apagados, y al reinstalar vuelven a quedar así. Enciéndelos para compartir el " +
+                        "calendario, mandar planes y códigos y sacar copias. Los cambios y los contratos no vuelven.",
                     ui.shareUnlocked, vm::setShareUnlocked,
                 )
             }
