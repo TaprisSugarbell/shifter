@@ -133,7 +133,9 @@ class MainActivity : ComponentActivity() {
                 val cambios = !ui.receptor
                 // la pestaña de los planes entregados solo existe si se encendió en los ajustes ocultos
                 val entregas = ui.entregasOn && !ui.receptor
-                val porMandar = if (entregas) dev.shifter.mobile.Entregas.pendientes(ui.entregas, java.time.LocalDate.now()).size else 0
+                val porMandar = if (!entregas) 0 else java.time.LocalDate.now().let { hoy ->
+                    dev.shifter.mobile.Entregas.pendientes(ui.entregas, hoy).sumOf { dev.shifter.mobile.Entregas.pendientes(it, hoy).size }
+                }
                 if (tab == 5 && !finance) tab = 0
                 if (tab == 6 && !interinatos) tab = 0
                 if (tab == 2 && !cambios) tab = 0

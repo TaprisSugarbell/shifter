@@ -7,18 +7,23 @@ import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
 /**
- * Un plan entregado: de quién es, hasta qué mes lo tiene pagado y cuándo se le mandó el último.
+ * Los planes que se le entregan a alguien: desde qué mes, hasta cuál los tiene pagados y cuáles ya
+ * se le mandaron.
  *
  * El plan de un mes se entrega el mes anterior, así que lo que se cuenta son planes, no días: quien
- * tiene pagado «hasta junio» recibe el de junio el 25 de mayo, y ahí se acaba.
+ * tiene pagado «hasta junio» recibe el de junio el 25 de mayo, y ahí se acaba. Se puede empezar
+ * antes del mes que toca, para quien también quiere los de meses pasados, y marcar uno por uno los
+ * que ya se mandaron, para que el aviso hable solo de los que faltan de verdad.
  */
 data class Entrega(
     /** La persona, la misma del plan que se le manda. */
     val personId: Int,
+    /** Primer mes que le toca recibir, «2027-01». */
+    val desde: String = "",
     /** Último mes que tiene pagado, «2027-06». Vacío = sin fecha, se le manda siempre. */
     val hasta: String = "",
-    /** Mes en el que ya se mandó el plan que tocaba, «2026-12». */
-    val enviado: String = "",
+    /** Los meses ya mandados, «2027-01». */
+    val enviados: Set<String> = emptySet(),
 )
 
 /**
@@ -36,45 +41,74 @@ object Entregas {
     fun tocaHoy(hoy: LocalDate): Boolean = hoy.dayOfMonth >= diaAviso(YearMonth.from(hoy))
 
     /**
-     * Cuántos planes le quedan por recibir contando desde el del mes que toca, incluido. null = sin
-     * fecha, no se acaba nunca. 0 = ya recibió el último.
+     * El último plan que a día de [hoy] ya debería estar mandado: el del mes siguiente si ya pasó el
+     * día del aviso, y si no el de este mes, que se mandaba el mes pasado.
      */
-    fun quedan(e: Entrega, ym: YearMonth): Int? {
-        val hasta = runCatching { YearMonth.parse(e.hasta) }.getOrNull() ?: return null
-        val n = ChronoUnit.MONTHS.between(mesQueToca(ym), hasta) + 1
-        return n.coerceAtLeast(0).toInt()
-    }
-
-    /** El mes «hasta» de quien compra [planes] más, encadenando con lo que ya tenía pagado. */
-    fun alargar(e: Entrega, ym: YearMonth, planes: Int): String {
-        val desde = runCatching { YearMonth.parse(e.hasta) }.getOrNull()
-            ?.takeIf { it >= mesQueToca(ym) }
-            ?: mesQueToca(ym).minusMonths(1)
-        return desde.plusMonths(planes.toLong()).toString()
-    }
-
-    /**
-     * A quién hay que mandarle el plan: desde el día del aviso y hasta que se marque mandado. A quien
-     * ya recibió el último no se le avisa, pero sigue en la lista para decidir si renueva.
-     */
-    fun pendientes(lista: List<Entrega>, hoy: LocalDate): List<Entrega> {
-        if (!tocaHoy(hoy)) return emptyList()
+    fun ultimoQueTocaba(hoy: LocalDate): YearMonth {
         val ym = YearMonth.from(hoy)
-        val mes = ym.toString()
-        return lista.filter { it.enviado != mes && (quedan(it, ym) ?: 1) > 0 }
+        return if (tocaHoy(hoy)) mesQueToca(ym) else ym
     }
+
+    /** Los meses que cubre; si no tiene fecha de fin, hasta [tope]. */
+    fun meses(e: Entrega, tope: YearMonth): List<YearMonth> {
+        val desde = ym(e.desde) ?: return emptyList()
+        val hasta = ym(e.hasta) ?: tope
+        if (hasta < desde) return emptyList()
+        return generateSequence(desde) { it.plusMonths(1) }.takeWhile { it <= hasta }.toList()
+    }
+
+    /** Los planes que ya tocaba mandarle y no están marcados: lo que de verdad debe. */
+    fun pendientes(e: Entrega, hoy: LocalDate): List<YearMonth> {
+        val tope = ultimoQueTocaba(hoy)
+        // meses() llega hasta el último pagado aunque sea futuro: aquí solo cuentan los que ya tocaban
+        return meses(e, tope).filter { it <= tope && it.toString() !in e.enviados }
+    }
+
+    /** A quién le debe algún plan. */
+    fun pendientes(lista: List<Entrega>, hoy: LocalDate): List<Entrega> =
+        lista.filter { pendientes(it, hoy).isNotEmpty() }
+
+    /** Cuántos planes le quedan por delante, sin contar los que ya tocaban. null = sin fecha. */
+    fun quedan(e: Entrega, hoy: LocalDate): Int? {
+        val hasta = ym(e.hasta) ?: return null
+        return ChronoUnit.MONTHS.between(ultimoQueTocaba(hoy), hasta).coerceAtLeast(0).toInt()
+    }
+
+    /** Cuántos planes cubre en total, de [Entrega.desde] a [Entrega.hasta]. 0 = sin fecha. */
+    fun total(e: Entrega): Int {
+        val desde = ym(e.desde) ?: return 0
+        val hasta = ym(e.hasta) ?: return 0
+        return (ChronoUnit.MONTHS.between(desde, hasta) + 1).coerceAtLeast(0).toInt()
+    }
+
+    /** El «hasta» de quien tiene pagados [planes] contados desde su primer mes; vacío = sin fecha. */
+    fun conPlanes(e: Entrega, planes: Int): String {
+        val desde = ym(e.desde) ?: return ""
+        return if (planes <= 0) "" else desde.plusMonths(planes - 1L).toString()
+    }
+
+    fun ym(iso: String): YearMonth? = runCatching { YearMonth.parse(iso) }.getOrNull()
 
     fun decode(texto: String): List<Entrega> {
         val arr = runCatching { JSONArray(texto) }.getOrNull() ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.let { o ->
-                val id = o.optInt("i", 0)
-                if (id == 0) null else Entrega(id, o.optString("h"), o.optString("e"))
-            }
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optInt("i", 0)
+            if (id == 0) return@mapNotNull null
+            Entrega(
+                id, o.optString("d"), o.optString("h"),
+                o.optString("e").split(",").filter { it.isNotEmpty() }.toSet(),
+            )
         }
     }
 
     fun encode(lista: List<Entrega>): String = JSONArray(
-        lista.map { JSONObject().put("i", it.personId).put("h", it.hasta).put("e", it.enviado) },
+        lista.map {
+            JSONObject()
+                .put("i", it.personId)
+                .put("d", it.desde)
+                .put("h", it.hasta)
+                .put("e", it.enviados.sorted().joinToString(","))
+        },
     ).toString()
 }
