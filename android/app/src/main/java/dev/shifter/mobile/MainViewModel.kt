@@ -559,7 +559,8 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
             store.updateChecked = System.currentTimeMillis()
             store.updateLatest = nueva ?: ""
             _ui.update { it.copy(update = nueva) }
-            toast(if (nueva != null) "Hay una versión nueva: $nueva" else "Ya tienes la última: $ultima")
+            // la de GitHub puede ser más vieja que la instalada: lo que importa es la que lleva este móvil
+            toast(if (nueva != null) "Hay una versión nueva: $nueva" else "Estás al día: llevas la ${BuildConfig.VERSION_NAME}")
         }
     }
 

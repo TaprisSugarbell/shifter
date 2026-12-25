@@ -151,16 +151,6 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
             if (abierta("data")) DataSection(data, ui, vm)
         }
 
-        if (ui.entregasOn && !soloRecibe) {
-            Group(
-                "📒", "Planes entregados",
-                if (ui.entregas.isEmpty()) "Nadie apuntado todavía"
-                else ui.entregas.joinToString(" · ") { it.nombre },
-                abierta("entregas"),
-            ) { toggle("entregas") }
-            if (abierta("entregas")) EntregasSection(ui, vm)
-        }
-
         // el huevo de pascua pide la combinación: todas las secciones de esta pantalla abiertas
         // (la suya no, y la del cierre inesperado tampoco, que casi nunca está) y después mantener
         // pulsada la versión. Una pulsación larga suelta no abre nada.
@@ -170,38 +160,22 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
             if (!soloRecibe) add("features")
             add("sync")
             if (data != null) add("data")
+            add("version")
         }
         val secreto = combinacion.all { abierta(it) }
 
-        ui.update?.let { v ->
-            val ctx = LocalContext.current
-            Text(
-                "Hay una versión nueva: $v · descargar",
-                Modifier.fillMaxWidth()
-                    .clickable {
-                        val url = dev.shifter.mobile.Updates.download(v, ui.receptor)
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                    }
-                    .padding(top = 20.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        Text(
-            "Buscar versión nueva",
-            Modifier.fillMaxWidth().clickable { vm.buscarVersion() }.padding(top = 18.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+        Group(
+            "ℹ️", "Esta versión",
+            ui.update?.let { "Shifter móvil ${dev.shifter.mobile.BuildConfig.VERSION_NAME} · hay una nueva: $it" }
+                ?: "Shifter móvil ${dev.shifter.mobile.BuildConfig.VERSION_NAME}",
+            abierta("version"),
+        ) { toggle("version") }
+        if (abierta("version")) VersionCard(
+            ui, vm,
+            onNovedades = { verNovedades = true },
+            onOculto = { if (secreto) ajustesOcultos = true },
         )
-        Text(
-            "Shifter móvil ${dev.shifter.mobile.BuildConfig.VERSION_NAME} · ver novedades",
-            Modifier.fillMaxWidth()
-                // mantener pulsada la versión enciende (o apaga) la lista de planes entregados
-                .combinedClickable(onClick = { verNovedades = true }, onLongClick = { if (secreto) ajustesOcultos = true })
-                .padding(top = 6.dp, bottom = 4.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
-        )
+        Spacer(Modifier.height(8.dp))
     }
     if (verNovedades) ChangelogDialog { verNovedades = false }
     if (ajustesOcultos) OcultoDialog(ui, vm) { ajustesOcultos = false }
@@ -344,6 +318,73 @@ private fun Group(icon: String, title: String, subtitle: String, open: Boolean, 
             Text(if (open) "▴" else "▾", style = MaterialTheme.typography.titleMedium)
         }
     }
+}
+
+/**
+ * Apartado «Esta versión»: qué hay instalado, buscar una más nueva (o bajarla, si ya se encontró) y
+ * las novedades. Una tarjeta con filas, como el resto de la pantalla.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun VersionCard(ui: UiState, vm: MainViewModel, onNovedades: () -> Unit, onOculto: () -> Unit) {
+    val ctx = LocalContext.current
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column {
+            VersionRow(
+                "📱", "Shifter móvil", dev.shifter.mobile.BuildConfig.VERSION_NAME,
+                // los ajustes ocultos se abren aquí, con la combinación hecha
+                modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onOculto),
+            )
+            Linea()
+            val v = ui.update
+            if (v != null) VersionRow(
+                "⬇️", "Hay una versión nueva: $v", "descargar", destacado = true,
+                modifier = Modifier.clickable {
+                    val url = dev.shifter.mobile.Updates.download(v, ui.receptor)
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                },
+            ) else VersionRow(
+                "🔄", "Buscar versión nueva", "",
+                modifier = Modifier.clickable { vm.buscarVersion() },
+            )
+            Linea()
+            VersionRow("📝", "Novedades", "", modifier = Modifier.clickable { onNovedades() })
+        }
+    }
+}
+
+@Composable
+private fun VersionRow(icono: String, titulo: String, valor: String, destacado: Boolean = false, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(icono, fontSize = 18.sp)
+        Spacer(Modifier.width(14.dp))
+        Text(
+            titulo, Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (destacado) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+        if (valor.isNotEmpty()) Text(
+            valor,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (destacado) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** La rayita entre filas de una tarjeta, alineada con el texto. */
+@Composable
+private fun Linea() {
+    HorizontalDivider(
+        Modifier.padding(start = 48.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+    )
 }
 
 // --- personas ---

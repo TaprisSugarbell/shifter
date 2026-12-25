@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -130,11 +131,16 @@ class MainActivity : ComponentActivity() {
                 val interinatos = ui.data?.flag("interinatos_beta", false) == true && !ui.receptor
                 // un móvil que ha sido receptor no lleva cambios: los intercambios los organiza el original
                 val cambios = !ui.receptor
+                // la pestaña de los planes entregados solo existe si se encendió en los ajustes ocultos
+                val entregas = ui.entregasOn && !ui.receptor
+                val porMandar = if (entregas) dev.shifter.mobile.Entregas.pendientes(ui.entregas, java.time.LocalDate.now()).size else 0
                 if (tab == 5 && !finance) tab = 0
                 if (tab == 6 && !interinatos) tab = 0
                 if (tab == 2 && !cambios) tab = 0
+                if (tab == 7 && !entregas) tab = 0
                 // con muchas pestañas las etiquetas se escriben más pequeñas para que quepan enteras
-                val pestanas = 4 + (if (cambios) 1 else 0) + (if (finance) 1 else 0) + (if (interinatos) 1 else 0)
+                val pestanas = 4 + (if (cambios) 1 else 0) + (if (finance) 1 else 0) + (if (interinatos) 1 else 0) +
+                    (if (entregas) 1 else 0)
                 androidx.compose.runtime.CompositionLocalProvider(
                     // nadie comparte ni exporta mientras no se encienda en los ajustes ocultos: al
                     // reinstalar (o al borrar los datos) vuelve a quedar apagado, no se activa solo
@@ -171,6 +177,15 @@ class MainActivity : ComponentActivity() {
                                 label = { NavLabel("Cambios", pestanas) },
                             )
                             if (finance) NavigationBarItem(tab == 5, { tab = 5 }, { Icon(MoneyIcon, null) }, label = { NavLabel("Finanzas", pestanas) })
+                            if (entregas) NavigationBarItem(
+                                tab == 7, { tab = 7 },
+                                {
+                                    BadgedBox(badge = { if (porMandar > 0) Badge { Text("$porMandar") } }) {
+                                        Icon(Icons.Filled.Send, null)
+                                    }
+                                },
+                                label = { NavLabel("Planes", pestanas) },
+                            )
                             NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Filled.Settings, null) }, label = { NavLabel("Más", pestanas) })
                         }
                     },
@@ -183,6 +198,7 @@ class MainActivity : ComponentActivity() {
                             4 -> StatsScreen(ui, vm)
                             6 -> dev.shifter.mobile.ui.InterinatosScreen(ui, vm)
                             5 -> dev.shifter.mobile.ui.FinanceScreen(ui, vm)
+                            7 -> dev.shifter.mobile.ui.EntregasScreen(ui, vm)
                             else -> ManageScreen(ui, vm)
                         }
                     }

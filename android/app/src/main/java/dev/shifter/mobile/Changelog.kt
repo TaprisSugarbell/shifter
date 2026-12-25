@@ -23,6 +23,10 @@ data class Release(
 }
 
 val CHANGELOG = listOf(
+    Release("1.57", listOf(
+        "Más termina en un apartado «Esta versión»: qué versión llevas, buscar una más nueva y las novedades, cada cosa en su fila.",
+        "Al buscar versión nueva, cuando no hay ninguna te dice la que llevas puesta.",
+    )),
     Release("1.55", listOf(
         "«Buscar versión nueva» al final de Más: pregunta a GitHub en el momento y dice si hay una más nueva o si ya tienes la última.",
         "En Más se pueden tener varias secciones abiertas a la vez.",
