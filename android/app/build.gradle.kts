@@ -20,8 +20,8 @@ android {
         applicationId = "dev.shifter.mobile"
         minSdk = 24 // Android 7: cubre móviles de gama baja antiguos
         targetSdk = 35
-        versionCode = 56
-        versionName = "1.48"
+        versionCode = 57
+        versionName = "1.49"
     }
 
     // Dos APK del mismo código: la completa de siempre y una «receptora», solo para mirar el plan.

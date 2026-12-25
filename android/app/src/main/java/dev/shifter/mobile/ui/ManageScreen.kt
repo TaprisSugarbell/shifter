@@ -97,7 +97,7 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
     BackHandler(enabled = section != null) { section = null }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Text("Más", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 20.dp, top = 16.dp))
-        SyncPill(ui, Modifier.padding(start = 20.dp, top = 4.dp, bottom = 4.dp))
+        SyncPill(ui, vm, Modifier.padding(start = 20.dp, top = 4.dp, bottom = 4.dp))
 
         if (data == null) {
             Text("Conéctate al servidor para gestionar personas, turnos y opciones.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)

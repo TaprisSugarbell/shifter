@@ -12,6 +12,16 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.49", listOf(
+        "Abrir y cerrar el lápiz va más suave: el calendario se dibujaba dos veces en cada fotograma (la segunda solo por si compartías la imagen, que ahora se graba únicamente al tocar Compartir) y el mes entero se volvía a componer al abrir o cerrar la barra. El peor tirón al abrirla baja de 300 ms a unos 100.",
+        "«X cambios por enviar a la PC» ahora se toca: enseña uno por uno qué espera (qué se puso, a quién y qué día), tiene «Enviar ahora» y deja quitar de la cola el que no querías.",
+        "Barra de edición: «Borrar» pasa al final de la fila de turnos y en rojo —estaba la primera, justo donde cae el pulgar—, la pestaña se llama «Asignar» y la línea de ayuda va en una banda de color mientras hay herramienta elegida.",
+        "Un fallo (una regla que no deja, la PC que no responde) se queda en rojo cuatro segundos en vez de irse en uno y medio como si nada hubiera pasado.",
+        "Atrás en «Mes» ya no pide dos toques: sale de la app con la animación de Android.",
+        "Con la letra del sistema muy grande, «Resumen» ya no se cortaba en «Resumer».",
+        "Hoja del día: el aviso de la PC ocupa una línea en vez de dos y las letras que faltan dicen que son asignaciones.",
+        "El número del día del calendario se lee mejor y, con lector de pantalla, cada día se dice entero («lunes 28 de diciembre, Mañana, asignación A»).",
+    )),
     Release("1.48", listOf(
         "Más rápida al pintar: cada toque hacía una cuenta de 20 ms para saber qué días cambiaron (ahora es casi instantánea) y, sin PC, guardaba el plan entero en cada toque; ahora guarda una sola vez al soltar y el widget se refresca al final, no en cada día.",
         "Barra de edición: los tres botones de «Más» se reparten el ancho (ya no hay que desplazarla para ver «Borrar mes») y la barra ya no cambia de alto al pasar de una pestaña a otra.",

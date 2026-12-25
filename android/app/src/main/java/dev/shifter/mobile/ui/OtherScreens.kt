@@ -108,7 +108,7 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
                 IconButton(onClick = { irA(date.plusDays(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Día siguiente") }
             }
             Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SyncPill(ui, Modifier.weight(1f))
+                SyncPill(ui, vm, Modifier.weight(1f))
                 // desactivado por defecto: se activa en Más → Opciones de la web → Reloj UTC
                 ui.data?.takeIf { it.setting("utc_clock") in setOf("1", "2") }?.let {
                     UtcClock(it.setting("utc_clock") == "2", it.setting("utc_offset", "5").toIntOrNull() ?: 0)
@@ -258,7 +258,7 @@ fun SwapsScreen(ui: UiState, vm: MainViewModel) {
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    SyncPill(ui, Modifier.padding(top = 2.dp))
+                    SyncPill(ui, vm, Modifier.padding(top = 2.dp))
                 }
             }
             if (data != null) item { SaldoSection(data, ui, vm) }
@@ -779,7 +779,7 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, 
             if (pcOn) {
                 ServerFields()
                 if (!ui.standalone) {
-                    SyncPill(ui, Modifier.padding(top = 12.dp))
+                    SyncPill(ui, vm, Modifier.padding(top = 12.dp))
                     SectionTitle("Sincronizar cada")
                     val every = listOf(30 to "30 s", 60 to "1 min", 300 to "5 min", 900 to "15 min")
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

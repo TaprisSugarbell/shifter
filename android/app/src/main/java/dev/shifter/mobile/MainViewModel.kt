@@ -24,6 +24,42 @@ import java.time.YearMonth
 
 enum class Conn { Syncing, Online, Offline }
 
+/** Un cambio de la cola tal y como se lee en «Cambios por enviar». */
+data class PendingOp(val id: String, val ts: Long, val what: String, val detail: String)
+
+private val DIA_CORTO = listOf("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
+
+internal fun diaCorto(iso: String): String = runCatching {
+    val d = LocalDate.parse(iso)
+    "%s %d/%d".format(DIA_CORTO[d.dayOfWeek.value - 1], d.dayOfMonth, d.monthValue)
+}.getOrDefault(iso)
+
+internal fun opVerb(op: Op, st: ShifterState?): String {
+    val b = op.body
+    fun turno(id: Int?) = id?.let { st?.shift(it)?.name } ?: "turno"
+    return when {
+        op.path == "/api/assignments/set" ->
+            if (b == null || b.isNull("shift_id")) "Deja el día vacío" else "Pone ${turno(b.optInt("shift_id"))}"
+        op.path == "/api/assignments/set_many" -> "Pone ${turno(b?.optInt("shift_id"))} en varios días"
+        op.path == "/api/assignments/settask" ->
+            b?.optString("task").orEmpty().ifEmpty { null }?.let { "Pone la asignación $it" } ?: "Quita la asignación"
+        op.path == "/api/assignments/togglelead" -> "Jefe de turno"
+        op.path == "/api/assignments/fill" -> "Rellena el mes"
+        op.path == "/api/assignments/clear" -> "Borra el mes"
+        op.path == "/api/assignments/sequence" || op.path == "/api/assignments/task_sequence" -> "Secuencia de días"
+        op.path == "/api/assignments" && op.method == "POST" -> "Pone ${turno(b?.optInt("shift_id"))}"
+        op.path.startsWith("/api/assignments/") && op.method == "DELETE" -> "Quita el turno"
+        op.path.startsWith("/api/assignments/") && op.method == "PUT" -> "Cambia el horario"
+        op.path.startsWith("/api/swaps") -> "Cambio de turno"
+        op.path.startsWith("/api/balance") -> "Saldo de horas"
+        op.path.startsWith("/api/people") -> "Personas"
+        op.path.startsWith("/api/shifts") -> "Turnos"
+        op.path == "/api/settings" -> "Ajustes"
+        op.path == "/api/asuetos/ensure" -> "Asuetos del año"
+        else -> "Cambio"
+    }
+}
+
 /** Herramienta de la barra de edición rápida: al tocar un día se aplica a la persona activa. */
 sealed interface Tool {
     data object Clear : Tool
@@ -65,6 +101,8 @@ data class UiState(
     val personId: Int = -1,
     val pending: Int = 0,
     val message: String? = null,
+    /** El aviso de arriba es un fallo: se enseña en rojo y el doble de tiempo. */
+    val messageError: Boolean = false,
     /** Informe del último cierre inesperado (Más → «La app se cerró sola»), si hubo. */
     val crashReport: String? = null,
     val theme: String = "system",
@@ -176,7 +214,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
     fun offerPlan(text: String?) {
         // un archivo puede traer el plan cifrado de siempre o un código compacto (año, equipo)
         if (text != null && PlanCode.looksLike(text)) { offerPlanCode(text); return }
-        if (text == null) return toast("No se pudo leer el archivo")
+        if (text == null) return toast("No se pudo leer el archivo", error = true)
         try {
             val offer = PlanFile.read(text)
             val st = _ui.value.data
@@ -187,7 +225,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
                 ))
             }
         } catch (e: IllegalArgumentException) {
-            toast(e.message ?: "No es un plan de Shifter")
+            toast(e.message ?: "No es un plan de Shifter", error = true)
         }
     }
 
@@ -197,7 +235,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
 
     /** Ofrece el mes de un código leído (QR o pegado). Devuelve false si el texto no es un código. */
     fun offerMonthCode(text: String?): Boolean {
-        val plan = text?.let(MonthCode::decode) ?: run { toast("Ese código no es de un mes de Shifter"); return false }
+        val plan = text?.let(MonthCode::decode) ?: run { toast("Ese código no es de un mes de Shifter", error = true); return false }
         _ui.update { it.copy(monthOffer = plan) }
         return true
     }
@@ -208,7 +246,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
 
     /** Lee un código compacto (QR, archivo o pegado). Devuelve false si el texto no lo es. */
     fun offerPlanCode(text: String?): Boolean {
-        val plan = text?.let(PlanCode::decode) ?: run { toast("Ese código no se pudo leer"); return false }
+        val plan = text?.let(PlanCode::decode) ?: run { toast("Ese código no se pudo leer", error = true); return false }
         _ui.update { it.copy(planCodeOffer = plan) }
         return true
     }
@@ -244,7 +282,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
      */
     fun applyPlanCode() {
         val plan = _ui.value.planCodeOffer ?: return
-        val st0 = _ui.value.data ?: return toast("Primero sincroniza o abre un plan")
+        val st0 = _ui.value.data ?: return toast("Primero sincroniza o abre un plan", error = true)
         _ui.update { it.copy(planCodeOffer = null, applying = true) }
         viewModelScope.launch {
             val ts = System.currentTimeMillis() + store.clockOffset
@@ -314,7 +352,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
     /** Escribe el mes del código tal cual: deja cada día con los turnos que trae y vacía el resto. */
     fun applyMonthCode() {
         val plan = _ui.value.monthOffer ?: return
-        val pid = monthCodeTarget(plan)?.id ?: return toast("Elige primero a quién")
+        val pid = monthCodeTarget(plan)?.id ?: return toast("Elige primero a quién", error = true)
         _ui.update { it.copy(monthOffer = null) }
         var changed = 0
         var failed = 0
@@ -344,7 +382,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
      */
     fun acceptPlan(replace: Boolean) {
         val offer = _ui.value.planOffer ?: return
-        if (!replace && !_ui.value.standalone) return toast("Para añadir planes, desactiva antes la PC (Ajustes avanzados)")
+        if (!replace && !_ui.value.standalone) return toast("Para añadir planes, desactiva antes la PC (Ajustes avanzados)", error = true)
         viewModelScope.launch {
             val whole = replace || offer.pristine
             val result = withContext(Dispatchers.Default) {
@@ -352,7 +390,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
                     if (whole) offer.text to offer.personId
                     else PlanFile.addPlan(baseText ?: PlanFile.emptyBase(), offer.text)
                 }.getOrNull()
-            } ?: return@launch toast("No se pudo abrir el plan")
+            } ?: return@launch toast("No se pudo abrir el plan", error = true)
             val (text, pid) = result
             val parsed = withContext(Dispatchers.Default) { ShifterState.parse(text) }
             saveLock.withLock {
@@ -413,8 +451,8 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
 
     /** Vuelve a una copia; antes guarda una del estado actual para poder deshacerlo. */
     fun restoreSnapshot(file: java.io.File) = viewModelScope.launch {
-        val text = withContext(Dispatchers.IO) { runCatching { file.readText() }.getOrNull() } ?: return@launch toast("No se pudo leer la copia")
-        val parsed = withContext(Dispatchers.Default) { runCatching { ShifterState.parse(text) }.getOrNull() } ?: return@launch toast("La copia está dañada")
+        val text = withContext(Dispatchers.IO) { runCatching { file.readText() }.getOrNull() } ?: return@launch toast("No se pudo leer la copia", error = true)
+        val parsed = withContext(Dispatchers.Default) { runCatching { ShifterState.parse(text) }.getOrNull() } ?: return@launch toast("La copia está dañada", error = true)
         saveLock.withLock {
             withContext(Dispatchers.IO) {
                 baseText?.let { store.saveSnapshot(it, "_antes_de_restaurar") }
@@ -429,7 +467,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
 
     /** Desactiva la sincronización: los datos se quedan en el móvil y se editan solo aquí. */
     fun disconnectPc() {
-        if (outbox.isNotEmpty()) return toast("Hay ${outbox.size} cambios sin enviar: sincroniza antes de desconectar")
+        if (outbox.isNotEmpty()) return toast("Hay ${outbox.size} cambios sin enviar: sincroniza antes de desconectar", error = true)
         store.serverUrl = ""
         store.baseEtag = null
         _ui.update { it.copy(serverUrl = "", conn = Conn.Offline, syncing = false) }
@@ -467,6 +505,32 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         val text = JSONArray(outbox.map { it.toJson() }).toString()
         withContext(Dispatchers.IO) { store.saveOutbox(text) }
     }
+
+    /** Lo que espera a la PC, lo último primero, dicho en castellano. */
+    fun pendingOps(): List<PendingOp> {
+        val st = _ui.value.data
+        return outbox.asReversed().map { op ->
+            val celdas = op.keys.filter { it.first == "cell" }.map { it.second.split("|") }
+            val quien = celdas.mapNotNull { it.getOrNull(0)?.toIntOrNull() }.distinct()
+                .mapNotNull { id -> st?.people?.firstOrNull { it.id == id }?.display }.joinToString(", ")
+            val dias = celdas.mapNotNull { it.getOrNull(1) }.distinct().sorted()
+            val cuando = when (dias.size) {
+                0 -> ""
+                1 -> diaCorto(dias[0])
+                else -> "${diaCorto(dias.first())} – ${diaCorto(dias.last())} · ${dias.size} días"
+            }
+            PendingOp(op.id, op.ts, opVerb(op, st), listOf(quien, cuando).filter { it.isNotEmpty() }.joinToString(" · "))
+        }
+    }
+
+    /** Quitar uno de la cola: no se envía y el móvil vuelve a como estaba sin él. */
+    fun dropPending(id: String) = viewModelScope.launch {
+        if (!outbox.removeAll { it.id == id }) return@launch
+        saveOutbox()
+        rebuild()
+        toast("Cambio descartado")
+    }
+
 
     /** Sincroniza cada [UiState.syncSeconds] mientras la app está abierta (lo controla la Activity). */
     suspend fun syncLoop() {
@@ -513,7 +577,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
                 saveOutbox()
                 if (problems.isNotEmpty()) {
                     val first = problems.first().optString("error")
-                    toast(if (problems.size == 1) "La PC no aplicó un cambio: $first" else "La PC no aplicó ${problems.size} cambios. Ej.: $first")
+                    toast(if (problems.size == 1) "La PC no aplicó un cambio: $first" else "La PC no aplicó ${problems.size} cambios. Ej.: $first", error = true)
                 }
             }
             when (val r = api.snapshot(if (force || base == null) null else store.baseEtag)) {
@@ -555,7 +619,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
     private fun syncFailed(msg: String?) {
         val nuevo = msg != null && msg != lastSyncError
         lastSyncError = msg
-        _ui.update { it.copy(conn = Conn.Offline, syncing = false, message = if (nuevo) msg else it.message) }
+        _ui.update { it.copy(conn = Conn.Offline, syncing = false, message = if (nuevo) msg else it.message, messageError = nuevo || it.messageError) }
     }
 
 
@@ -665,20 +729,20 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
 
     /** Cambio hecho en el móvil: se aplica ya en la base local y se envía a la PC unos segundos después. */
     private fun local(path: String, body: JSONObject? = null, method: String = "POST", ok: String? = null, quiet: Boolean = false): Boolean {
-        val st = _ui.value.data ?: run { if (!quiet) toast("Primero sincroniza con la PC una vez"); return false }
+        val st = _ui.value.data ?: run { if (!quiet) toast("Primero sincroniza con la PC una vez", error = true); return false }
         val (after, keys) = try {
             Engine.run(st, method, path, body)
         } catch (e: RuleError) {
-            if (!quiet) toast(e.message ?: "No se puede")
+            if (!quiet) toast(e.message ?: "No se puede", error = true)
             return false
         } catch (e: Exception) {
-            if (!quiet) toast("No se pudo aplicar el cambio")
+            if (!quiet) toast("No se pudo aplicar el cambio", error = true)
             return false
         }
         if (_ui.value.standalone) {
             // sin PC no hay a quién enviar: se guarda directamente en la base del móvil
             base = after
-            _ui.update { it.copy(data = after, stats = after, message = ok ?: it.message) }
+            _ui.update { it.copy(data = after, stats = after).withMsg(ok) }
             saveBaseSoon(after)
             return true
         }
@@ -690,7 +754,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         // id provisional de lo creado en el móvil: la PC lo traduce al id real (también cambios y saldo)
         val temp = table?.let { t -> val before = ids(st, t).toSet(); ids(after, t).firstOrNull { it < 0 && it !in before }?.let { t to it } }
         outbox += Op(UUID.randomUUID().toString(), System.currentTimeMillis() + store.clockOffset, method, path, body, keys, temp)
-        _ui.update { it.copy(data = after, stats = after, pending = outbox.size, message = ok ?: it.message) }
+        _ui.update { it.copy(data = after, stats = after, pending = outbox.size).withMsg(ok) }
         viewModelScope.launch { saveOutbox() } // primero se guarda: si la app se cierra, el cambio no se pierde
         refreshWidgetSoon() // el widget lee la base y la cola guardadas
         pushSoon?.cancel()
@@ -820,8 +884,11 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         "Dirección no válida"
     }
 
-    fun consumeMessage() = _ui.update { it.copy(message = null) }
-    fun toast(msg: String) = _ui.update { it.copy(message = msg) }
+    fun consumeMessage() = _ui.update { it.copy(message = null, messageError = false) }
+    fun toast(msg: String, error: Boolean = false) = _ui.update { it.copy(message = msg, messageError = error) }
+
+    /** Aviso de que algo salió bien: solo si lo hay, y apaga el rojo del fallo anterior. */
+    private fun UiState.withMsg(ok: String?) = if (ok == null) this else copy(message = ok, messageError = false)
 
     // --- estadísticas (todas las asignaciones: /api/stats) ---
 
@@ -836,13 +903,19 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
 
     // --- edición rápida ---
 
-    fun setEditing(on: Boolean) = _ui.update { it.copy(editing = on, tool = if (on) it.tool else null, swap = if (on) it.swap else null) }
+    /** La barra abre en «Turnos» con la Mañana elegida (es lo que más se pinta), en el mismo paso. */
+    fun setEditing(on: Boolean) = _ui.update {
+        val manana = if (on) it.data?.pickerShifts?.firstOrNull { s -> s.group == "mañana" && !s.isOff } else null
+        it.copy(editing = on, tool = manana?.let { s -> Tool.ShiftTool(s.id) }, swap = if (on) it.swap else null)
+    }
+
+    /** Poner herramienta (al cambiar de pestaña): se pone, no se alterna. */
+    fun setTool(tool: Tool?) = _ui.update {
+        it.copy(tool = tool, swap = if (tool == Tool.Swap) (it.swap ?: SwapDraft()) else null)
+    }
 
     /** Elegir herramienta; tocar la misma la suelta. "Crear cambio" abre un borrador nuevo. */
-    fun pickTool(tool: Tool?) = _ui.update {
-        val next = if (it.tool == tool) null else tool
-        it.copy(tool = next, swap = if (next == Tool.Swap) (it.swap ?: SwapDraft()) else null)
-    }
+    fun pickTool(tool: Tool?) = setTool(if (_ui.value.tool == tool) null else tool)
 
     /** Aplica la herramienta elegida al día tocado. Devuelve false si no hay herramienta (se abre la hoja del día). */
     fun applyTool(date: LocalDate): Boolean {
@@ -863,7 +936,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
                 val data = s.data
                 val group = data?.of(pid, date.toString())?.mapNotNull { data.shift(it.shiftId) }
                     ?.firstOrNull { !it.isOff && it.group in setOf("mañana", "tarde", "noche") }?.group
-                if (group == null) toast("Ese día no tiene turno de trabajo") else toggleLead(pid, date, group)
+                if (group == null) toast("Ese día no tiene turno de trabajo", error = true) else toggleLead(pid, date, group)
             }
             Tool.Swap -> swapPickDay(pid, date)
         }
@@ -879,20 +952,20 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         val sw = s.swap ?: return
         val key = date.toString()
         if (!sw.past && date.isBefore(LocalDate.now())) {
-            toast("Ese día ya pasó: activa «Modo pasado» para registrar cambios ocurridos")
+            toast("Ese día ya pasó: activa «Modo pasado» para registrar cambios ocurridos", error = true)
             return
         }
         if (sw.noReceiver) {
-            val sid = sw.newShiftId ?: return toast("Elige primero el turno que queda (M, N, L…) y luego toca el día")
+            val sid = sw.newShiftId ?: return toast("Elige primero el turno que queda (M, N, L…) y luego toca el día", error = true)
             // tocar con el mismo turno lo quita; con otro, lo cambia
             updateSwap { it.copy(dayShifts = if (it.dayShifts[key] == sid) it.dayShifts - key else it.dayShifts + (key to sid)) }
             return
         }
         val data = s.data ?: return
-        data.awayLabel(pid, key)?.let { return toast("Ese día estás de $it: no se puede cambiar") }
+        data.awayLabel(pid, key)?.let { return toast("Ese día estás de $it: no se puede cambiar", error = true) }
         val work = data.of(pid, key).filter { a -> data.shift(a.shiftId)?.group in SWAPPABLE }
         if (work.isEmpty()) {
-            toast("Ese día no tienes turno que cambiar")
+            toast("Ese día no tienes turno que cambiar", error = true)
             return
         }
         updateSwap { d ->
@@ -911,7 +984,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         val pid = s.person?.id ?: return
         val data = s.data ?: return
         if (sw.mine.isEmpty()) {
-            toast("Toca primero tus turnos en el calendario")
+            toast("Toca primero tus turnos en el calendario", error = true)
             return
         }
         updateSwap { it.copy(searching = true, suggestions = null) }
@@ -920,12 +993,12 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
                 try {
                     data.swapSuggestions(pid, sw.mine.map { it.id }, sw.personB, allowPast = sw.past)
                 } catch (e: RuleError) {
-                    toast(e.message ?: "No se puede")
+                    toast(e.message ?: "No se puede", error = true)
                     null
                 }
             }
             updateSwap { it.copy(searching = false, suggestions = result ?: emptyList()) }
-            if (result != null && result.isEmpty()) toast("Sin cambios viables según las reglas (ventana 15 días, rachas, 16 h)")
+            if (result != null && result.isEmpty()) toast("Sin cambios viables según las reglas (ventana 15 días, rachas, 16 h)", error = true)
         }
     }
 
@@ -938,15 +1011,15 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         val today = LocalDate.now().toString()
         body.put("reason", sw.reason.trim())
         if (sw.noReceiver) {
-            if (sw.dayShifts.isEmpty()) return toast("Elige un turno y toca los días del cambio")
+            if (sw.dayShifts.isEmpty()) return toast("Elige un turno y toca los días del cambio", error = true)
             body.put("no_receiver", true)
                 .put("ids_a", JSONArray())
                 .put("entries", JSONArray(sw.dayShifts.toSortedMap().map { (d, sid) -> JSONObject().put("date", d).put("shift_id", sid) }))
             if (sw.days.any { it < today }) body.put("allow_past", true)
         } else {
-            val b = personB ?: sw.personB ?: return toast("Elige con quién cambias")
+            val b = personB ?: sw.personB ?: return toast("Elige con quién cambias", error = true)
             val theirs = idsB ?: sw.theirs
-            if (sw.mine.isEmpty() || theirs.isEmpty()) return toast("Elige tu turno y el de la otra persona")
+            if (sw.mine.isEmpty() || theirs.isEmpty()) return toast("Elige tu turno y el de la otra persona", error = true)
             body.put("person_b", b).put("ids_a", JSONArray(sw.mine.map { it.id })).put("ids_b", JSONArray(theirs))
             if (option != null && option.isNotEmpty()) body.put("option", option)
             if (sw.past || sw.mine.any { it.date < today }) body.put("allow_past", true)
@@ -970,7 +1043,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
 
     /** Saldar cambiando días propios («Solo yo»): p. ej. un día de trabajo pasa a Libre. */
     fun ownAdjust(personId: Int, dayShifts: Map<String, Int>, reason: String) {
-        if (dayShifts.isEmpty()) return toast("Elige al menos un día")
+        if (dayShifts.isEmpty()) return toast("Elige al menos un día", error = true)
         val body = JSONObject().put("person_a", personId).put("no_receiver", true).put("ids_a", JSONArray())
             .put("entries", JSONArray(dayShifts.toSortedMap().map { (d, sid) -> JSONObject().put("date", d).put("shift_id", sid) }))
             .put("reason", reason.trim().ifEmpty { "Saldar horas" })
@@ -989,7 +1062,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
 
     /** Pinta ese turno en esos días (los huecos de un mes), uno a uno: el resto se queda como está. */
     fun paintDays(personId: Int, days: List<LocalDate>, shiftId: Int, ok: String? = null) {
-        if (days.isEmpty()) return toast("No quedaban días que poner")
+        if (days.isEmpty()) return toast("No quedaban días que poner", error = true)
         local(
             "/api/assignments/set_many",
             JSONObject().put("person_id", personId).put("shift_id", shiftId)
@@ -1007,7 +1080,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         val p = _ui.value.person ?: return
         val data = _ui.value.data ?: return
         val tokens = text.split(Regex("[\\s,]+")).filter { it.isNotBlank() }.map { it.uppercase() }
-        if (tokens.isEmpty()) return toast("Escribe la secuencia, p. ej. M M M L")
+        if (tokens.isEmpty()) return toast("Escribe la secuencia, p. ej. M M M L", error = true)
         val abbrs = data.shifts.map { it.abbr.uppercase() }.toSet()
         val codes = ShifterState.TASK_GROUPS.flatMap { it.third }.toSet()
         val taskHits = tokens.count { it in codes && it !in abbrs }
@@ -1062,7 +1135,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         val url = _ui.value.serverUrl
         viewModelScope.launch {
             sync()
-            if (!_ui.value.online || outbox.isNotEmpty()) return@launch toast("Importar necesita la PC encendida y todo sincronizado")
+            if (!_ui.value.online || outbox.isNotEmpty()) return@launch toast("Importar necesita la PC encendida y todo sincronizado", error = true)
             val err = actLock.withLock {
                 try {
                     Api(url).upload("/api/import/$kind", name, bytes)
@@ -1071,7 +1144,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
                     e.message
                 }
             }
-            _ui.update { it.copy(message = err ?: "Datos importados") }
+            _ui.update { it.copy(message = err ?: "Datos importados", messageError = err != null) }
             sync(force = true)
         }
     }
@@ -1081,10 +1154,10 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
     /** Acciones que necesitan la PC (cambios de turno con otra persona): primero se envía la cola local. */
     private fun act(path: String, body: JSONObject? = null, method: String = "POST", ok: String? = null) {
         val url = _ui.value.serverUrl
-        if (url.isEmpty()) return toast("Esto se registra en la PC: actívala en Más → Conexión y apariencia → Ajustes avanzados")
+        if (url.isEmpty()) return toast("Esto se registra en la PC: actívala en Más → Conexión y apariencia → Ajustes avanzados", error = true)
         viewModelScope.launch {
             sync()
-            if (!_ui.value.online || outbox.isNotEmpty()) return@launch toast("Esto necesita la PC encendida y todo sincronizado")
+            if (!_ui.value.online || outbox.isNotEmpty()) return@launch toast("Esto necesita la PC encendida y todo sincronizado", error = true)
             val err = actLock.withLock {
                 try {
                     Api(url).send(method, path, body)
@@ -1094,7 +1167,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
                     e.message
                 }
             }
-            _ui.update { it.copy(message = err ?: ok ?: it.message) }
+            _ui.update { it.copy(message = err ?: ok ?: it.message, messageError = err != null) }
             sync()
         }
     }

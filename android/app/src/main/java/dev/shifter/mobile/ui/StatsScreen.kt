@@ -140,6 +140,7 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
     var panel by remember { mutableStateOf<Panel?>(null) }
     var detalle by remember { mutableStateOf<TopInfo?>(null) }
     val capture = rememberGraphicsLayer()
+    var capturando by remember { mutableStateOf(false) } // solo al compartir se graba la capa
     val shareBg = MaterialTheme.colorScheme.background.toArgb()
     val shareFg = MaterialTheme.colorScheme.onBackground.toArgb()
     val context = LocalContext.current
@@ -154,6 +155,8 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
                 IconButton(
                     onClick = {
                         scope.launch {
+                            capturando = true
+                            repeat(3) { androidx.compose.runtime.withFrameNanos { } }
                             shareCapture(
                                 context, capture, "shifter_resumen_${ui.month}_${if (all) "todos" else person?.display ?: ""}",
                                 ShareHeader(
@@ -167,6 +170,7 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
                                     shareBg, shareFg,
                                 ),
                             )
+                            capturando = false
                         }
                     },
                     enabled = idx != null,
@@ -183,7 +187,7 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
                 Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 return@Column
             }
-            Column(Modifier.capturable(capture).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.capturable(capture, capturando).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 when (view) {
                     1 -> AllStats(idx, ui, vm, onPanel = { panel = it }, onPerson = { vm.setPerson(it); view = 0 })
                     2 -> YearStats(idx.data, person.id, ui, vm, onPerson = { vm.setPerson(it) },
@@ -585,6 +589,7 @@ private fun StatTable(
     var sortCol by rememberSaveable(title) { mutableStateOf(initialSort ?: -1) }
     var asc by rememberSaveable(title) { mutableStateOf(false) }
     val capture = rememberGraphicsLayer()
+    var capturando by remember { mutableStateOf(false) } // solo al compartir se graba la capa
     val tableBg = MaterialTheme.colorScheme.background.toArgb()
     val tableFg = MaterialTheme.colorScheme.onBackground.toArgb()
     val context = LocalContext.current
@@ -602,10 +607,13 @@ private fun StatTable(
         Text(title.uppercase(), Modifier.weight(1f).padding(vertical = 8.dp), style = captionStyle, color = MaterialTheme.colorScheme.primary)
         IconButton(onClick = {
             scope.launch {
+                capturando = true
+                repeat(3) { androidx.compose.runtime.withFrameNanos { } }
                 shareCapture(
                     context, capture, "shifter_" + title.take(24).replace(Regex("[^A-Za-z0-9]+"), "_"),
                     ShareHeader(title.replaceFirstChar { it.uppercase() }, null, null, tableBg, tableFg),
                 )
+                capturando = false
             }
         }) {
             Icon(Icons.Filled.Share, "Exportar tabla", Modifier.size(18.dp))
@@ -616,7 +624,7 @@ private fun StatTable(
         // si la tabla cabe, la primera columna absorbe el sobrante (sin hueco a la derecha de "Total")
         val natural = widths.fold(24.dp) { a, b -> a + b }
         val widths = if (natural < maxWidth) listOf(widths[0] + (maxWidth - natural)) + widths.drop(1) else widths
-        Column(Modifier.capturable(capture).horizontalScroll(rememberScrollState())) {
+        Column(Modifier.capturable(capture, capturando).horizontalScroll(rememberScrollState())) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 headers.forEachIndexed { i, h ->
                     val arrow = if (sortCol == i) (if (asc) " ▲" else " ▼") else ""

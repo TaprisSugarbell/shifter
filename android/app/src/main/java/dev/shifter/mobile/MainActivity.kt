@@ -15,6 +15,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,11 +40,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +61,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.compose.BackHandler
-import androidx.compose.runtime.mutableLongStateOf
 import dev.shifter.mobile.ui.BarsIcon
 import dev.shifter.mobile.ui.MoneyIcon
 import dev.shifter.mobile.ui.SwapIcon
@@ -101,25 +106,22 @@ class MainActivity : ComponentActivity() {
                 // el aviso se borra DESPUÉS de enseñarlo: borrarlo antes cambiaba la clave del efecto,
                 // se cancelaba la corrutina y el mensaje no llegaba a verse
                 val msg = ui.message
+                // un fallo (una regla que no deja, la PC que no responde) se queda en rojo el doble
+                // de tiempo: si dura lo mismo que un «hecho», se pierde y parece que la app no hizo nada
+                var msgError by remember { mutableStateOf(false) }
                 LaunchedEffect(msg) {
                     if (msg != null) {
+                        msgError = ui.messageError
                         // 1,6 s: lo justo para leerlo. Los 4 s de serie se hacían eternos tapando
                         // la barra de edición (al rellenar el mes, al pintar…)
-                        withTimeoutOrNull(1600) { snack.showSnackbar(msg, duration = SnackbarDuration.Indefinite) }
+                        withTimeoutOrNull(if (msgError) 4000 else 1600) { snack.showSnackbar(msg, duration = SnackbarDuration.Indefinite) }
                         vm.consumeMessage()
                     }
                 }
-                // Atrás: primero vuelve a la pestaña Mes y, si ya está en ella, pide confirmación tocando dos veces.
-                // Con la barra de edición abierta la atrapa ella, pero solo se ve en Mes: en otra pestaña
-                // hay que atraparla aquí o el botón cierra la app.
-                var backAt by remember { mutableLongStateOf(0L) }
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                BackHandler(enabled = !ui.editing || tab != 0) {
-                    if (tab != 0) { tab = 0; return@BackHandler }
-                    val now = System.currentTimeMillis()
-                    if (now - backAt < 2_000) (ctx as? android.app.Activity)?.finish()
-                    else { backAt = now; vm.toast("Toca atrás otra vez para salir") }
-                }
+                // Atrás vuelve a la pestaña Mes. Ya en Mes no se atrapa: lo lleva Android, que así puede
+                // enseñar su animación de salida (el gesto predictivo) en vez de pedir un segundo toque.
+                // Con la barra de edición abierta la atrapa ella.
+                BackHandler(enabled = tab != 0) { tab = 0 }
                 val pending = ui.data?.swaps?.count { it.pending && it.hasReceiver } ?: 0
                 val finance = ui.data?.flag("finance_enabled", false) == true && !SOLO_RECEPTOR
                 val interinatos = ui.data?.flag("interinatos_beta", false) == true && !SOLO_RECEPTOR
@@ -129,7 +131,15 @@ class MainActivity : ComponentActivity() {
                 val pestanas = 5 + (if (finance) 1 else 0) + (if (interinatos) 1 else 0)
                 Scaffold(
                     // con la barra de edición abierta el aviso sube por encima de ella, no la tapa
-                    snackbarHost = { SnackbarHost(snack, Modifier.padding(bottom = if (ui.editing) 140.dp else 0.dp)) },
+                    snackbarHost = {
+                        SnackbarHost(snack, Modifier.padding(bottom = if (ui.editing) 140.dp else 0.dp)) { d ->
+                            Snackbar(
+                                d,
+                                containerColor = if (msgError) MaterialTheme.colorScheme.errorContainer else SnackbarDefaults.color,
+                                contentColor = if (msgError) MaterialTheme.colorScheme.onErrorContainer else SnackbarDefaults.contentColor,
+                            )
+                        }
+                    },
                     bottomBar = {
                         NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                             NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.DateRange, null) }, label = { NavLabel("Mes", pestanas) })
@@ -327,11 +337,18 @@ private fun PlanOfferDialog(offer: PlanOffer, ui: UiState, vm: MainViewModel) {
 
 /** Etiqueta de la barra inferior: con 6 pestañas (Finanzas activado) va más pequeña y en una línea. */
 @androidx.compose.runtime.Composable
-private fun NavLabel(text: String, pestanas: Int) = Text(
-    text, maxLines = 1, softWrap = false,
-    style = when {
-        pestanas >= 7 -> MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.sp)
-        pestanas == 6 -> MaterialTheme.typography.labelSmall
-        else -> MaterialTheme.typography.labelMedium
-    },
-)
+private fun NavLabel(text: String, pestanas: Int) {
+    // con la letra del sistema al 130 % la etiqueta se cortaba a media palabra («Resumer»):
+    // aquí crece solo hasta un 15 %, y si aun así no cabe se corta con puntos suspensivos
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale.coerceAtMost(1.15f))) {
+        Text(
+            text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            style = when {
+                pestanas >= 7 -> MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.sp)
+                pestanas == 6 -> MaterialTheme.typography.labelSmall
+                else -> MaterialTheme.typography.labelMedium
+            },
+        )
+    }
+}

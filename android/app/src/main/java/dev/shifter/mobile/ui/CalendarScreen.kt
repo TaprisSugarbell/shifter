@@ -44,7 +44,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -115,13 +123,16 @@ import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.abs
 
+private val DIAS_LARGOS = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
 val PayColor = Color(0xFFF1C40F)
 val MeetColor = Color(0xFFA78BFA)
 val LeadColor = Color(0xFFE74C3C) // jefe de turno: insignia en la esquina, como las de pago y reunión
 
 @Composable
-fun SyncPill(ui: UiState, modifier: Modifier = Modifier) {
+fun SyncPill(ui: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
+    var cola by rememberSaveable { mutableStateOf(false) }
     val (color, text) = when {
         ui.serverUrl.isEmpty() -> MaterialTheme.colorScheme.outline to "Sin PC · los cambios se guardan en este móvil"
         ui.syncing -> MaterialTheme.colorScheme.primary to "Sincronizando con la PC…"
@@ -130,10 +141,72 @@ fun SyncPill(ui: UiState, modifier: Modifier = Modifier) {
         ui.conn == Conn.Syncing -> MaterialTheme.colorScheme.primary to "Sincronizando…"
         else -> p.warn to (ui.syncedAt?.let { "PC no disponible · al día a las ${formatTime(it)}" } ?: "PC no disponible")
     }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    // con cambios en espera el aviso se toca y enseña cuáles son: antes era texto muerto
+    Row(
+        if (ui.busy) modifier.clip(RoundedCornerShape(8.dp)).clickable { cola = true }.padding(horizontal = 4.dp, vertical = 2.dp) else modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (ui.busy) "$text ›" else text,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (cola) PendingDialog(ui, vm) { cola = false }
+}
+
+/** Qué espera a la PC: se puede enviar ya o quitar uno de la cola. */
+@Composable
+private fun PendingDialog(ui: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
+    // la lista se rehace cuando cambia el número en espera (al descartar uno o al enviarlos)
+    val ops = remember(ui.pending) { vm.pendingOps() }
+    var borrar by rememberSaveable { mutableStateOf<String?>(null) }
+    if (ops.isEmpty()) { onDismiss(); return }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${ops.size} cambio${if (ops.size != 1) "s" else ""} por enviar") },
+        text = {
+            Column {
+                Text(
+                    if (ui.online) "Se envían solos a la PC. Puedes quitar uno si no lo querías."
+                    else "La PC no está disponible: esperan aquí. Puedes quitar uno si no lo querías.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                    items(ops, key = { it.id }) { op ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(op.what, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    listOf(op.detail, formatTime(op.ts)).filter { it.isNotEmpty() }.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            // mientras se está enviando no se quita nada: ese cambio puede ir ya de camino
+                            IconButton(enabled = !ui.syncing, onClick = { borrar = op.id }) {
+                                Icon(Icons.Filled.Close, "Quitar de la cola", tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = !ui.syncing, onClick = { vm.syncNow(); onDismiss() }) { Text("Enviar ahora") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+    borrar?.let { id ->
+        ConfirmDialog(
+            "Quitar de la cola",
+            "Ese cambio no se envía a la PC y el móvil vuelve a como estaba sin él. Si otro cambio posterior dependía de este, se quedará sin efecto.",
+            "Quitar", danger = true,
+            onConfirm = { vm.dropPending(id); borrar = null },
+            onDismiss = { borrar = null },
+        )
     }
 }
 
@@ -369,6 +442,7 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
     var pickPerson by rememberSaveable { mutableStateOf(false) }
     var pickCompare by rememberSaveable { mutableStateOf(false) }
     val capture = rememberGraphicsLayer()
+    var capturando by remember { mutableStateOf(false) } // solo al compartir se graba la capa
     val shareBg = MaterialTheme.colorScheme.background.toArgb()
     val shareFg = MaterialTheme.colorScheme.onBackground.toArgb()
     val context = LocalContext.current
@@ -388,7 +462,11 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                     else Spacer(Modifier.weight(1f))
                     if (data != null && person != null) {
                         val n = ui.compareIds.size
-                        IconButton(onClick = { pickCompare = true }) {
+                        IconButton(
+                            onClick = { pickCompare = true },
+                            // el ⇄ es un carácter, no un icono: sin esto TalkBack no sabe decirlo
+                            modifier = Modifier.semantics { contentDescription = "Comparar con otras personas" },
+                        ) {
                             androidx.compose.material3.BadgedBox(badge = { if (n > 0) androidx.compose.material3.Badge { Text("$n") } }) {
                                 Text("⇄", fontSize = 20.sp, fontWeight = FontWeight.Bold,
                                     color = if (n > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -402,15 +480,21 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                             val p = person
                             if (d != null && p != null) scope.launch {
                                 val name = calendarFileName(d, ui.month, p.id, ui.compareIds)
-                                if (ui.shareAppLook) shareCapture(
-                                    context, capture, name,
-                                    ShareHeader(
-                                        "${monthName(ui.month.month)} ${ui.month.year}",
-                                        p.name,
-                                        compareNote(d, p.id, ui.compareIds, ui.compareMode),
-                                        shareBg, shareFg,
-                                    ),
-                                )
+                                if (ui.shareAppLook) {
+                                    // se graba la capa y se deja dibujar antes de leerla
+                                    capturando = true
+                                    repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+                                    shareCapture(
+                                        context, capture, name,
+                                        ShareHeader(
+                                            "${monthName(ui.month.month)} ${ui.month.year}",
+                                            p.name,
+                                            compareNote(d, p.id, ui.compareIds, ui.compareMode),
+                                            shareBg, shareFg,
+                                        ),
+                                    )
+                                    capturando = false
+                                }
                                 else SharePreview.show(
                                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                                         buildCalendarBitmap(d, ui.month, p.id, ui.compareIds, ui.compareMode)
@@ -428,10 +512,22 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                     return@Column
                 }
                 if (ui.compareIds.isNotEmpty()) CompareBar(ui, data, vm, onAdd = { pickCompare = true })
-                Column(Modifier.capturable(capture).padding(bottom = 8.dp)) {
+                Column(Modifier.capturable(capture, capturando).padding(bottom = 8.dp)) {
                     InfoChips(data, ui, vm, person)
-                    MonthGrid(ui, data, person.id, onSwipe = vm::goMonth) { d ->
-                        if (!vm.applyTool(d)) openDay = d.toString()
+                    // La rejilla tiene el alto fijo de la pantalla: con la letra del sistema al 150 %
+                    // la del turno se montaba encima del número del día. Aquí crece hasta un 15 %,
+                    // como las pestañas de abajo; el texto entero está a un toque, en la hoja del día.
+                    val dens = LocalDensity.current
+                    CompositionLocalProvider(
+                        LocalDensity provides Density(dens.density, dens.fontScale.coerceAtMost(1.15f)),
+                    ) {
+                        // sin el UiState entero: así abrir o cerrar la barra no vuelve a componer el mes
+                        MonthGrid(
+                            ui.month, data, person.id, ui.compareIds, ui.compareMode, ui.swap, ui.highlight,
+                            onSwipe = vm::goMonth,
+                        ) { d ->
+                            if (!vm.applyTool(d)) openDay = d.toString()
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                     SummaryCard(data, person, ui.month)
@@ -718,8 +814,17 @@ private fun Badge(symbol: String, color: Color, sizeDp: Int) {
 }
 
 @Composable
-fun MonthGrid(ui: UiState, data: ShifterState, personId: Int, onSwipe: (Int) -> Unit, onDay: (LocalDate) -> Unit) {
-    val month = ui.month
+fun MonthGrid(
+    month: YearMonth,
+    data: ShifterState,
+    personId: Int,
+    compareIds: Set<Int>,
+    compareMode: dev.shifter.mobile.CompareMode,
+    swap: dev.shifter.mobile.SwapDraft?,
+    highlight: Set<String>,
+    onSwipe: (Int) -> Unit,
+    onDay: (LocalDate) -> Unit,
+) {
     val first = if (data.firstDayMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
     val days = remember(month, first) {
         val start = month.atDay(1)
@@ -751,13 +856,13 @@ fun MonthGrid(ui: UiState, data: ShifterState, personId: Int, onSwipe: (Int) -> 
         data.swaps.filter { it.pending && (it.personA == personId || it.personB == personId) }
             .flatMap { (it.itemsA + it.itemsB).map { i -> i.date } }.toSet()
     }
-    val selected = ui.swap?.let { sw -> (sw.mine.map { it.date } + sw.days).toSet() }.orEmpty()
+    val selected = swap?.let { sw -> (sw.mine.map { it.date } + sw.days).toSet() }.orEmpty()
     // cambios aplicados: lo de antes se dibuja abajo del turno nuevo (como la web)
     val before = remember(data, personId) { data.appliedBefore(personId) }
     // "Resaltar en calendario" de Pago / Reunión
     val highlighted = buildMap {
-        if ("pay" in ui.highlight) data.payDay(month)?.let { put(it.toString(), PayColor) }
-        if ("meet" in ui.highlight) put(data.meetingDay(month).toString(), MeetColor)
+        if ("pay" in highlight) data.payDay(month)?.let { put(it.toString(), PayColor) }
+        if ("meet" in highlight) put(data.meetingDay(month).toString(), MeetColor)
     }
     var drag by remember { mutableStateOf(0f) }
     Column(
@@ -818,7 +923,7 @@ fun MonthGrid(ui: UiState, data: ShifterState, personId: Int, onSwipe: (Int) -> 
                             data = data,
                             isToday = d == today,
                             special = specials[d].orEmpty(),
-                            match = if (ui.compareIds.isEmpty()) null else data.matchScore(personId, ui.compareIds, key, ui.compareMode),
+                            match = if (compareIds.isEmpty()) null else data.matchScore(personId, compareIds, key, compareMode),
                             weekendBorder = showWeekend,
                             selected = key in selected,
                             manual = (personId to key) in data.manualChanges,
@@ -932,7 +1037,21 @@ private fun DayCell(
             .clip(shape)
             .background(if (main.isEmpty()) palette.cellEmpty else main.first().color)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            // TalkBack leía «28 M»: aquí dice el día entero. El bloque solo se calcula si hay
+            // un lector de pantalla encendido, así que no cuesta nada al pintar
+            .semantics {
+                contentDescription = buildString {
+                    append(DIAS_LARGOS[date.dayOfWeek.value - 1])
+                    append(" ${date.dayOfMonth} de ${monthName(date.month).lowercase()}")
+                    val dichos = (main + old).mapNotNull { b ->
+                        data.shifts.firstOrNull { it.abbr == b.abbr }?.name?.let { n ->
+                            n + if (b.task.isNotEmpty()) ", asignación ${b.task}" else ""
+                        }
+                    }
+                    append(if (dichos.isEmpty()) ", sin turno" else ", " + dichos.joinToString(" y "))
+                }
+            },
     ) {
         if (main.isNotEmpty() || old.isNotEmpty()) {
             // franja superior libre para el número del día, con el color del primer turno
@@ -990,9 +1109,9 @@ private fun DayCell(
                 }
             }
         }
-        val numColor = if (main.isNotEmpty()) contrastOn(main.first().color).copy(alpha = 0.85f)
+        val numColor = if (main.isNotEmpty()) contrastOn(main.first().color).copy(alpha = 0.95f)
         else MaterialTheme.colorScheme.onSurfaceVariant
-        Text("%02d".format(date.dayOfMonth), Modifier.padding(start = 4.dp, top = 2.dp), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = numColor)
+        Text("%02d".format(date.dayOfMonth), Modifier.padding(start = 4.dp, top = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = numColor)
         Row(Modifier.align(Alignment.TopEnd).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
             // saldo arriba, en la franja del número: abajo tapaba la letra del turno de antes (p. ej. la L del 25/11)
             if (saldo != 0 && inMonth) {
@@ -1105,7 +1224,13 @@ private fun DaySheet(date: LocalDate, data: ShifterState, person: Person, ui: Ui
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (!ui.standalone && !ui.online) {
-                Text("PC no disponible: se guarda en el móvil y se envía al sincronizar", Modifier.padding(top = 8.dp), color = LocalPalette.current.warn, style = MaterialTheme.typography.labelLarge)
+                // una línea: ocupaba dos en cada hoja de día, siempre el mismo texto
+                Text(
+                    "PC no disponible · se envía cuando vuelva",
+                    Modifier.padding(top = 8.dp),
+                    color = LocalPalette.current.warn,
+                    style = MaterialTheme.typography.labelMedium,
+                )
             }
             CoverageLine(data, date)
             Spacer(Modifier.height(8.dp))
@@ -1139,12 +1264,22 @@ private fun taskCodes(a: Assignment): List<String> =
 private fun CoverageLine(data: ShifterState, date: LocalDate) {
     val covered = remember(data, date) { data.on(date.toString()).flatMap(::taskCodes).toSet() }
     val palette = LocalPalette.current
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = 10.dp),
+    ) {
+        // sin esta palabra, «Noche falta I J K» son letras sueltas para quien no las conoce
+        Text(
+            "Asignaciones:",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         REQUIRED_TASKS.forEach { (group, codes) ->
             val missing = codes.filter { it !in covered }
             val label = if (group == "noche") "Noche" else "Día"
             Text(
-                if (missing.isEmpty()) "$label ${codes.joinToString(" ")} ✓" else "$label falta ${missing.joinToString(" ")}",
+                if (missing.isEmpty()) "$label ${codes.joinToString(" ")} ✓" else "$label faltan ${missing.joinToString(" ")}",
                 Modifier.clip(RoundedCornerShape(8.dp)).background((if (missing.isEmpty()) palette.ok else palette.warn).copy(alpha = 0.16f))
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 color = if (missing.isEmpty()) palette.ok else palette.warn,

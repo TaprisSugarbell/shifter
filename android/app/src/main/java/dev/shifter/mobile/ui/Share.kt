@@ -38,12 +38,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Graba lo que dibuja este nodo (con fondo) en [layer] para poder exportarlo como imagen. */
+/**
+ * Graba lo que dibuja este nodo (con fondo) en [layer] para poder exportarlo como imagen.
+ *
+ * Solo mientras [record]: grabarlo siempre dibujaba el mes dos veces en cada fotograma (una en la
+ * capa y otra en pantalla), y eso se notaba al abrir y cerrar la barra y al desplazar.
+ */
 @Composable
-fun Modifier.capturable(layer: GraphicsLayer): Modifier {
+fun Modifier.capturable(layer: GraphicsLayer, record: Boolean): Modifier {
     val bg = MaterialTheme.colorScheme.background
     return this
         .drawWithContent {
+            if (!record) return@drawWithContent drawContent()
             layer.record { this@drawWithContent.drawContent() }
             drawLayer(layer)
         }

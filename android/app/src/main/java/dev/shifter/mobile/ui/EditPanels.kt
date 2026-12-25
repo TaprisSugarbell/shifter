@@ -98,19 +98,26 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
             }
         }
         if (tab == 3 && !ui.patternsBeta) tab = 0 // se apagó la beta con la pestaña abierta
-        // al abrir la barra (o volver a Turnos) queda elegida la Mañana: es lo que más se pinta
+        // volver a Turnos deja elegida la Mañana, igual que al abrir la barra (lo hace setEditing)
         val manana = remember(data) { data.pickerShifts.firstOrNull { it.group == "mañana" && !it.isOff } }
-        LaunchedEffect(tab, manana) { if (tab == 0 && ui.tool == null && manana != null) vm.pickTool(Tool.ShiftTool(manana.id)) }
         Column(Modifier.padding(top = 6.dp, bottom = 10.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.setEditing(false) }) { Icon(Icons.Filled.KeyboardArrowDown, "Cerrar edición") }
                 // con la beta de patrones hay una pestaña más (va la última para no mover las de siempre)
-                val tabs = if (ui.patternsBeta) listOf("Turnos", "Asignac.", "Más", "Patrones") else listOf("Turnos", "Asignac.", "Más")
+                val tabs = if (ui.patternsBeta) listOf("Turnos", "Asignar", "Más", "Patrones") else listOf("Turnos", "Asignar", "Más")
                 SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
                     tabs.forEachIndexed { i, label ->
                         SegmentedButton(
                             selected = tab == i,
-                            onClick = { tab = i; taskGroup = null; vm.pickTool(null) },
+                            // volver a tocar la pestaña abierta no hace nada: cada cambio de estado
+                            // vuelve a componer el mes entero y se notaba al abrir y cerrar la barra
+                            onClick = {
+                                if (tab != i) {
+                                    tab = i
+                                    taskGroup = null
+                                    vm.setTool(if (i == 0) manana?.let { Tool.ShiftTool(it.id) } else null)
+                                }
+                            },
                             shape = SegmentedButtonDefaults.itemShape(i, tabs.size),
                             icon = {},
                         ) { Text(label, fontSize = if (ui.patternsBeta) 11.sp else 13.sp, maxLines = 1) }
@@ -118,6 +125,7 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                 }
                 Spacer(Modifier.width(12.dp))
             }
+            val armado = ui.tool != null
             Text(
                 when (val t = ui.tool) {
                     null -> when {
@@ -134,9 +142,14 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                     is Tool.TaskTool -> "Toca días para poner la asignación ${t.code}"
                     is Tool.PatternTool -> "Toca el día en que empieza ${t.codes.joinToString("·")} (${t.codes.size} días)"
                 },
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                // con herramienta elegida es una banda: se ve que un toque en el calendario pinta.
+                // Antes iba en el azul de los enlaces, como si el texto se pudiera tocar.
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (armado) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelMedium,
-                color = if (ui.tool == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                color = if (armado) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -152,10 +165,16 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
             ) {
                 when (tab) {
                     0 -> {
-                        ToolChip("Borrar", null, ui.tool == Tool.Clear, outline = MaterialTheme.colorScheme.error) { vm.pickTool(Tool.Clear) }
                         data.pickerShifts.forEach { s ->
                             ToolChip(s.abbr, s.color.toColor(), ui.tool == Tool.ShiftTool(s.id)) { vm.pickTool(Tool.ShiftTool(s.id)) }
                         }
+                        // «Borrar» va al final, separada y en rojo: estaba la primera, justo donde cae
+                        // el pulgar al abrir la barra, y con la misma pinta que un turno
+                        Spacer(Modifier.width(12.dp))
+                        ToolChip(
+                            "Borrar", MaterialTheme.colorScheme.errorContainer, ui.tool == Tool.Clear,
+                            outline = MaterialTheme.colorScheme.error,
+                        ) { vm.pickTool(Tool.Clear) }
                     }
                     1 -> {
                         // primero el turno (Mañana, Tarde, Noche) y al tocarlo sus asignaciones; Tarde es siempre REL
