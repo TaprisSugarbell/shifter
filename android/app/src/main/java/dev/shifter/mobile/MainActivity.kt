@@ -91,6 +91,9 @@ class MainActivity : ComponentActivity() {
             val ui by vm.ui.collectAsStateWithLifecycle()
             ShifterTheme(ui.theme) {
                 ui.planOffer?.let { offer -> PlanOfferDialog(offer, ui, vm) }
+                // aviso de versión nueva al abrir la app (una vez por arranque; el enlace vive en Más)
+                var avisoVisto by rememberSaveable { mutableStateOf(false) }
+                ui.update?.let { v -> if (!avisoVisto) UpdateDialog(v) { avisoVisto = true } }
                 ui.monthOffer?.let { plan -> MonthOfferDialog(plan, vm) }
                 ui.planCodeOffer?.let { plan -> PlanCodeOfferDialog(plan, vm) }
                 dev.shifter.mobile.ui.SharePreviewDialog() // vista previa antes de compartir una imagen
@@ -123,12 +126,16 @@ class MainActivity : ComponentActivity() {
                 // Con la barra de edición abierta la atrapa ella.
                 BackHandler(enabled = tab != 0) { tab = 0 }
                 val pending = ui.data?.swaps?.count { it.pending && it.hasReceiver } ?: 0
-                val finance = ui.data?.flag("finance_enabled", false) == true && !SOLO_RECEPTOR
-                val interinatos = ui.data?.flag("interinatos_beta", false) == true && !SOLO_RECEPTOR
+                val finance = ui.data?.flag("finance_enabled", false) == true && !ui.receptor
+                val interinatos = ui.data?.flag("interinatos_beta", false) == true && !ui.receptor
+                // un móvil que ha sido receptor no lleva cambios: los intercambios los organiza el original
+                val cambios = !ui.receptor
                 if (tab == 5 && !finance) tab = 0
                 if (tab == 6 && !interinatos) tab = 0
+                if (tab == 2 && !cambios) tab = 0
                 // con muchas pestañas las etiquetas se escriben más pequeñas para que quepan enteras
-                val pestanas = 5 + (if (finance) 1 else 0) + (if (interinatos) 1 else 0)
+                val pestanas = 4 + (if (cambios) 1 else 0) + (if (finance) 1 else 0) + (if (interinatos) 1 else 0)
+                androidx.compose.runtime.CompositionLocalProvider(LocalReceptor provides ui.receptor) {
                 Scaffold(
                     // con la barra de edición abierta el aviso sube por encima de ella, no la tapa
                     snackbarHost = {
@@ -149,7 +156,7 @@ class MainActivity : ComponentActivity() {
                                 tab == 6, { tab = 6 }, { Icon(ContractIcon, null) },
                                 label = { NavLabel("Contratos", pestanas) },
                             )
-                            NavigationBarItem(
+                            if (cambios) NavigationBarItem(
                                 tab == 2, { tab = 2 },
                                 {
                                     BadgedBox(badge = { if (pending > 0) Badge { Text("$pending") } }) {
@@ -174,6 +181,7 @@ class MainActivity : ComponentActivity() {
                             else -> ManageScreen(ui, vm)
                         }
                     }
+                }
                 }
             }
         }
@@ -301,7 +309,8 @@ private fun AsuetoKindDialog(vm: MainViewModel) {
 @Composable
 private fun PlanOfferDialog(offer: PlanOffer, ui: UiState, vm: MainViewModel) {
     fun d(s: String?) = s?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }?.let { "${it.dayOfMonth}/${it.monthValue}/${it.year}" } ?: "—"
-    val canAdd = ui.standalone && !offer.pristine
+    // desde la 1.50 también se puede añadir con la PC puesta: los días entran como cambios normales
+    val canAdd = !offer.pristine
     AlertDialog(
         onDismissRequest = vm::dismissPlan,
         title = { Text("Plan de ${offer.name}") },
@@ -313,11 +322,14 @@ private fun PlanOfferDialog(offer: PlanOffer, ui: UiState, vm: MainViewModel) {
                     if (offer.exportedAt.isNotEmpty()) append("\nCreado el ${offer.exportedAt}")
                     append("\n\n")
                     when {
-                        !ui.standalone -> append("⚠ Este móvil está conectado a una PC. Desactívala antes en Más → Ajustes avanzados para no perder nada. «Reemplazar» la desactiva y sustituye los datos del móvil" + if (ui.pending > 0) " (se pierden ${ui.pending} cambios sin enviar)." else ".")
-                        offer.pristine -> append("Se abre en este móvil y se puede ver y editar sin PC. Los asuetos del plan se aplican a todos.")
-                        offer.updates -> append("«Actualizar» sustituye el plan de ${offer.name} que ya hay en este móvil; el resto no se toca. Los asuetos del plan se aplican a todos.")
+                        !ui.standalone -> append("«Actualizar» pone estos días en tu calendario y los manda a la PC. «Reemplazar todo» desactiva la PC y sustituye los datos del móvil" + if (ui.pending > 0) " (se pierden ${ui.pending} cambios sin enviar)." else ".")
+                        offer.pristine -> append("Se abre en este móvil y se puede ver sin PC" + (if (offer.readOnly == true) ". " else " y editar. ") + "Los asuetos del plan se aplican a todos.")
+                        offer.updates -> append("«Actualizar» cambia los días que trae el plan; lo de antes y lo de después se queda como está. Los asuetos del plan se aplican a todos.")
                         else -> append("«Añadir» suma a ${offer.name} a las personas de este móvil; el resto no se toca. Los asuetos del plan se aplican a todos.")
                     }
+                    // el plan puede dejar este móvil sin editar (o devolverle el lápiz)
+                    if (offer.readOnly == true) append("\n\nViene marcado «solo mirar»: al abrirlo este móvil ve el plan pero ya no lo edita.")
+                    if (offer.readOnly == false && ui.locked) append("\n\nEste plan le devuelve el lápiz a este móvil.")
                 },
             )
         },
@@ -332,6 +344,29 @@ private fun PlanOfferDialog(offer: PlanOffer, ui: UiState, vm: MainViewModel) {
             }
         },
         dismissButton = { TextButton(onClick = vm::dismissPlan) { Text("Cancelar") } },
+    )
+}
+
+/** Hay versión nueva en GitHub: se avisa al abrir y se puede ir a descargarla. */
+@androidx.compose.runtime.Composable
+private fun UpdateDialog(version: String, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Hay una versión nueva") },
+        text = {
+            Text(
+                "Tienes la ${BuildConfig.VERSION_NAME} y está publicada la $version. " +
+                    "Se descarga de GitHub y se instala encima de esta: no se pierde nada de lo que tengas.",
+            )
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Updates.PAGE)))
+                onClose()
+            }) { Text("Descargar") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text("Ahora no") } },
     )
 }
 

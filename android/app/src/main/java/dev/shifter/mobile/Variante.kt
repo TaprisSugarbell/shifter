@@ -10,3 +10,9 @@ package dev.shifter.mobile
  * Se decide al compilar (el sabor «receptora» de build.gradle.kts), no en los ajustes.
  */
 val SOLO_RECEPTOR: Boolean = BuildConfig.SOLO_RECEPTOR
+
+/**
+ * true en un móvil receptor (la APK receptora, o uno al que un plan «solo mirar» dejó así): no
+ * exporta ni comparte nada. Lo reparte MainActivity para no pasarlo pantalla por pantalla.
+ */
+val LocalReceptor = androidx.compose.runtime.compositionLocalOf { false }

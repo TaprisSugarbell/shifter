@@ -136,6 +136,10 @@ fun SyncPill(ui: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val (color, text) = when {
         ui.serverUrl.isEmpty() -> MaterialTheme.colorScheme.outline to "Sin PC · los cambios se guardan en este móvil"
         ui.syncing -> MaterialTheme.colorScheme.primary to "Sincronizando con la PC…"
+        // con la PC puesta los cambios viajan solos en unos segundos: no se cuentan ni se avisan
+        ui.busy && ui.conn == Conn.Online -> MaterialTheme.colorScheme.primary to "Guardando en la PC…"
+        // tres días sin PC: este móvil es el original y deja de avisar como si faltara algo
+        ui.phoneIsMaster -> p.ok to "Este móvil es el original · la PC lleva ${ui.daysOffline} días apagada"
         ui.busy -> p.warn to "${ui.pending} cambio${if (ui.pending != 1) "s" else ""} por enviar a la PC"
         ui.conn == Conn.Online -> p.ok to "Al día con la PC" + (ui.syncedAt?.let { " · ${formatTime(it)}" } ?: "")
         ui.conn == Conn.Syncing -> MaterialTheme.colorScheme.primary to "Sincronizando…"
@@ -272,8 +276,8 @@ private fun SyncDot(ui: UiState) {
     val color = when {
         ui.standalone -> MaterialTheme.colorScheme.outline
         ui.syncing || ui.conn == Conn.Syncing -> MaterialTheme.colorScheme.primary
-        ui.busy -> p.warn
-        ui.conn == Conn.Online -> p.ok
+        ui.conn == Conn.Online -> p.ok // con PC los cambios se envían solos: no es un aviso
+        ui.phoneIsMaster -> p.ok // el móvil es el original: tampoco
         else -> p.warn
     }
     Box(Modifier.size(9.dp).clip(CircleShape).background(color))
@@ -473,7 +477,8 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                             }
                         }
                     }
-                    IconButton(
+                    // el receptor no exporta ni comparte: solo mira el plan que le pasaron
+                    if (!ui.receptor) IconButton(
                         onClick = {
                             // Ajustes: diseño de la web (dibujado aparte) o como se ve en la app (captura del calendario)
                             val d = data
@@ -1223,7 +1228,7 @@ private fun DaySheet(date: LocalDate, data: ShifterState, person: Person, ui: Ui
                 "Semana ${(date.dayOfMonth + offset - 1) / 7 + 1} del mes · toca a alguien para pintar su turno",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (!ui.standalone && !ui.online) {
+            if (!ui.standalone && !ui.online && !ui.phoneIsMaster) {
                 // una línea: ocupaba dos en cada hoja de día, siempre el mismo texto
                 Text(
                     "PC no disponible · se envía cuando vuelva",

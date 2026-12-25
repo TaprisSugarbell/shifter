@@ -152,7 +152,7 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (person != null) PersonButton(person, { pickPerson = true }, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-                IconButton(
+                if (!dev.shifter.mobile.LocalReceptor.current) IconButton(
                     onClick = {
                         scope.launch {
                             capturando = true
@@ -605,7 +605,7 @@ private fun StatTable(
     val maxes = highlightMax.associateWith { col -> rows.maxOfOrNull { it[col].sort } ?: 0.0 }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
         Text(title.uppercase(), Modifier.weight(1f).padding(vertical = 8.dp), style = captionStyle, color = MaterialTheme.colorScheme.primary)
-        IconButton(onClick = {
+        if (!dev.shifter.mobile.LocalReceptor.current) IconButton(onClick = {
             scope.launch {
                 capturando = true
                 repeat(3) { androidx.compose.runtime.withFrameNanos { } }

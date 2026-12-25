@@ -282,10 +282,37 @@ class Store(context: Context) {
         get() = prefs.getString("patterns_all", "").orEmpty()
         set(v) = prefs.edit().putString("patterns_all", v).apply()
 
-    /** Imagen del calendario al compartir: false = diseño de la web, true = como se ve en la app. */
+    /** Imagen del calendario al compartir: true = como se ve en la app, false = diseño de la web. */
     var shareAppLook: Boolean
-        get() = prefs.getBoolean("share_app_look", false)
+        get() {
+            // 1.50: pasa a ser lo de serie. Quien ya lo tenía elegido también estrena el nuevo
+            // valor una sola vez; a partir de ahí manda lo que diga el interruptor.
+            if (!prefs.getBoolean("share_look_1_50", false)) {
+                prefs.edit().putBoolean("share_look_1_50", true).remove("share_app_look").apply()
+            }
+            return prefs.getBoolean("share_app_look", true)
+        }
         set(v) = prefs.edit().putBoolean("share_app_look", v).apply()
+
+    /** Este móvil ha sido receptor alguna vez: ya no vuelve a tener cambios, contratos ni exportar. */
+    var wasReceptor: Boolean
+        get() = prefs.getBoolean("was_receptor", false)
+        set(v) = prefs.edit().putBoolean("was_receptor", v).apply()
+
+    /** Cuándo se preguntó por última vez a GitHub si hay versión nueva. */
+    var updateChecked: Long
+        get() = prefs.getLong("update_checked", 0)
+        set(v) = prefs.edit().putLong("update_checked", v).apply()
+
+    /** La última versión vista en GitHub (vacío = ninguna). */
+    var updateLatest: String
+        get() = prefs.getString("update_latest", "") ?: ""
+        set(v) = prefs.edit().putString("update_latest", v).apply()
+
+    /** Un plan marcado «solo lectura» dejó este móvil sin editar. Solo lo quita otro plan del original. */
+    var lockedByPlan: Boolean
+        get() = prefs.getBoolean("locked_by_plan", false)
+        set(v) = prefs.edit().putBoolean("locked_by_plan", v).apply()
 
     /** Equipo → Día: true = no se enseña la asignación (A, B, CD…) al lado de cada persona. */
     var hideDayTasks: Boolean

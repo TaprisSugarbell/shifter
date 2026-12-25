@@ -12,6 +12,16 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.50", listOf(
+        "Con la PC encendida los cambios ya no se cuentan ni se avisan: van solos en segundo plano y abajo solo dice «Guardando en la PC…».",
+        "Si la PC lleva tres días apagada, el móvil se declara el original: deja de avisar en ámbar y dice «Este móvil es el original». Los cambios siguen en la cola y se envían cuando la enciendas.",
+        "Añadir el plan de alguien ya no obliga a desactivar la PC: sus días entran como cambios normales y viajan a la PC. Para sustituirlo todo sigue haciendo falta desconectarla.",
+        "Al compartir el calendario sale de serie «como se ve en la app». Se cambia en Más → Apariencia y compartir.",
+        "Al compartir un plan viene puesta la casilla «Solo mirar» (se puede quitar): el móvil que lo abra se queda sin lápiz, aunque tuviera la app completa. Se le devuelve mandándole otro plan sin la casilla; desde ese móvil no se puede quitar.",
+        "Un móvil que ha recibido un plan «solo mirar» se queda sin pestaña de Cambios, sin Contratos y sin exportar ni compartir, también si luego vuelve a editar. Seguir recibiendo planes y códigos, sí.",
+        "Aviso de versión nueva: la app mira una vez al día las etiquetas del repositorio en GitHub (unos 2 KB, sin mandar nada del móvil). Si hay una más nueva lo dice al abrir la app y queda el enlace de descarga al final de Más.",
+        "Recibir un plan ya no borra los meses que no trae: manda en los días que vienen dentro y lo de antes y lo de después se queda. Un plan de un solo mes, o uno viejo, ya no se lleva por delante el historial.",
+    )),
     Release("1.49", listOf(
         "Abrir y cerrar el lápiz va más suave: el calendario se dibujaba dos veces en cada fotograma (la segunda solo por si compartías la imagen, que ahora se graba únicamente al tocar Compartir) y el mes entero se volvía a componer al abrir o cerrar la barra. El peor tirón al abrirla baja de 300 ms a unos 100.",
         "«X cambios por enviar a la PC» ahora se toca: enseña uno por uno qué espera (qué se puso, a quién y qué día), tiene «Enviar ahora» y deja quitar de la cola el que no querías.",

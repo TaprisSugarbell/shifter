@@ -27,6 +27,9 @@ enum class Conn { Syncing, Online, Offline }
 /** Un cambio de la cola tal y como se lee en «Cambios por enviar». */
 data class PendingOp(val id: String, val ts: Long, val what: String, val detail: String)
 
+/** Tres días sin PC y el móvil se declara el original (lo eligió el usuario, 1.50). */
+private const val MASTER_AFTER_MS = 3L * 24 * 60 * 60 * 1000
+
 private val DIA_CORTO = listOf("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 
 internal fun diaCorto(iso: String): String = runCatching {
@@ -108,6 +111,12 @@ data class UiState(
     val theme: String = "system",
     val statsV2: Boolean = false,
     val patternsBeta: Boolean = false,
+    /** Un plan «solo lectura» dejó este móvil en modo receptor: se ve, no se edita. */
+    val locked: Boolean = false,
+    /** Ha sido receptor: sin pestaña de cambios, sin contratos y sin exportar, aunque vuelva a editar. */
+    val receptor: Boolean = SOLO_RECEPTOR,
+    /** Versión más nueva publicada en GitHub, si la hay. */
+    val update: String? = null,
     /** Compartir el calendario como se ve en la app (si no, con el diseño de la web). */
     val shareAppLook: Boolean = false,
     /** Equipo → Día: no enseñar la asignación que tiene cada persona ese día. */
@@ -141,10 +150,20 @@ data class UiState(
     val standalone: Boolean get() = serverUrl.isEmpty()
     val person: Person? get() = data?.person(personId) ?: data?.primary
     /** Se edita siempre sobre la base del móvil; solo los cambios de turno con otra persona e importar necesitan la PC. */
-    val canEdit: Boolean get() = data != null && !SOLO_RECEPTOR
+    val canEdit: Boolean get() = data != null && !SOLO_RECEPTOR && !locked
     val online: Boolean get() = conn == Conn.Online
     /** Cambios hechos en el móvil que aún no llegaron a la PC. */
     val busy: Boolean get() = pending > 0
+
+    /**
+     * La PC lleva tres días sin aparecer: este móvil pasa a ser el original. Lo único que cambia es
+     * lo que se dice y de qué color; los cambios siguen en la cola y se envían cuando vuelva.
+     */
+    val phoneIsMaster: Boolean get() = !standalone && conn == Conn.Offline &&
+        (syncedAt?.let { System.currentTimeMillis() - it > MASTER_AFTER_MS } ?: false)
+
+    /** Días que lleva apagada la PC (para decirlo en el aviso). */
+    val daysOffline: Int get() = syncedAt?.let { ((System.currentTimeMillis() - it) / 86_400_000L).toInt() } ?: 0
     val syncEvery: Int get() = syncSeconds
 }
 
@@ -160,6 +179,9 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
             theme = store.theme,
             statsV2 = store.statsV2 && !SOLO_RECEPTOR,
             patternsBeta = store.patternsBeta && !SOLO_RECEPTOR,
+            locked = store.lockedByPlan,
+            receptor = SOLO_RECEPTOR || store.wasReceptor,
+            update = store.updateLatest.takeIf { it.isNotEmpty() && Updates.isNewer(it, BuildConfig.VERSION_NAME) },
             shareAppLook = store.shareAppLook,
             hideDayTasks = store.hideDayTasks,
             widgetFromToday = store.widgetFromToday,
@@ -203,6 +225,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
             }
             _ui.update { it.copy(syncedAt = store.lastSync.takeIf { t -> t > 0 }, conn = if (b == null) Conn.Syncing else Conn.Offline, ready = true) }
             dailySnapshot()
+            checkUpdate()
             // solo cuando no hay nada que enseñar: abrir la app no es motivo para hablar con la PC
             if (base == null) sync()
         }
@@ -343,6 +366,27 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         return Triple(st, ops, failed)
     }
 
+    /**
+     * Deja cada día con exactamente los turnos de sus letras (los que ya coincidan no se tocan).
+     * Son cambios normales, así que con la PC puesta viajan a ella como cualquier otro.
+     * Devuelve (días puestos, días que no se pudieron).
+     */
+    private fun applyDaysByAbbr(pid: Int, days: Map<LocalDate, List<String>>): Pair<Int, Int> {
+        var changed = 0
+        var failed = 0
+        for ((date, abbrs) in days.entries.sortedBy { it.key }) {
+            val st = _ui.value.data ?: break
+            val want = abbrs.mapNotNull { a -> st.shifts.firstOrNull { it.abbr.equals(a, true) }?.id }
+            if (want.size != abbrs.size) { failed++; continue } // un turno que este móvil no tiene
+            val have = st.of(pid, date.toString()).map { it.shiftId }
+            if (have.toSet() == want.toSet()) continue
+            var ok = have.isEmpty() || local("/api/assignments/set", dayBody(pid, date).put("shift_id", JSONObject.NULL), quiet = true)
+            for (id in want) ok = local("/api/assignments/set", dayBody(pid, date).put("shift_id", id), quiet = true) && ok
+            if (ok) changed++ else failed++
+        }
+        return changed to failed
+    }
+
     /** La persona de este móvil a la que se le aplicaría el código: la del mismo nombre o la elegida. */
     fun monthCodeTarget(plan: MonthCode.Plan): Person? {
         val data = _ui.value.data ?: return null
@@ -354,18 +398,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         val plan = _ui.value.monthOffer ?: return
         val pid = monthCodeTarget(plan)?.id ?: return toast("Elige primero a quién", error = true)
         _ui.update { it.copy(monthOffer = null) }
-        var changed = 0
-        var failed = 0
-        for ((date, abbrs) in plan.days) {
-            val st = _ui.value.data ?: return
-            val want = abbrs.mapNotNull { a -> st.shifts.firstOrNull { it.abbr.equals(a, true) }?.id }
-            if (want.size != abbrs.size) { failed++; continue } // un turno que este móvil no tiene
-            val have = st.of(pid, date.toString()).map { it.shiftId }
-            if (have.toSet() == want.toSet()) continue
-            var ok = have.isEmpty() || local("/api/assignments/set", dayBody(pid, date).put("shift_id", JSONObject.NULL), quiet = true)
-            for (id in want) ok = local("/api/assignments/set", dayBody(pid, date).put("shift_id", id), quiet = true) && ok
-            if (ok) changed++ else failed++
-        }
+        val (changed, failed) = applyDaysByAbbr(pid, plan.days)
         showMonth(plan.month)
         toast(
             when {
@@ -377,12 +410,70 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
     }
 
     /**
+     * Añadir un plan con la PC puesta: sus días entran como cambios normales (los mismos que al
+     * pintar a mano), así que llegan a la PC y ya no hace falta desconectarla para importar.
+     * Solo toca los días que trae el plan; lo demás se queda como está.
+     */
+    private fun addPlanWithPc(offer: PlanOffer) {
+        _ui.update { it.copy(planOffer = null) }
+        applyLock(offer)
+        viewModelScope.launch {
+            val mine = _ui.value.data ?: return@launch toast("Primero sincroniza con la PC una vez", error = true)
+            val target = mine.people.firstOrNull { it.name.trim().equals(offer.name.trim(), ignoreCase = true) }
+                ?: return@launch toast(
+                    "Aquí no hay nadie que se llame ${offer.name}: créala primero o desactiva la PC para abrir el plan entero",
+                    error = true,
+                )
+            val st = withContext(Dispatchers.Default) {
+                runCatching { ShifterState.parse(PlanFile.plain(offer.text)) }.getOrNull()
+            } ?: return@launch toast("No se pudo abrir el plan", error = true)
+            val days = st.assignments.filter { it.personId == offer.personId }
+                .groupBy({ LocalDate.parse(it.date) }, { st.shift(it.shiftId)?.abbr.orEmpty() })
+            // una cola de miles de cambios tardaría una eternidad en subir: para eso está «Sustituir»
+            if (days.size > 400) return@launch toast(
+                "El plan trae ${days.size} días: desactiva la PC (Ajustes avanzados) para abrirlo entero",
+                error = true,
+            )
+            val (changed, failed) = applyDaysByAbbr(target.id, days)
+            setPerson(target.id)
+            st.assignments.firstOrNull { it.personId == offer.personId }?.let { showMonth(YearMonth.from(LocalDate.parse(it.date))) }
+            toast(
+                when {
+                    changed == 0 && failed == 0 -> "Ese plan ya estaba igual"
+                    failed == 0 -> "${offer.name}: $changed días puestos, camino de la PC"
+                    else -> "${offer.name}: $changed días puestos · $failed con turnos que aquí no hay"
+                },
+                error = changed == 0 && failed > 0,
+            )
+        }
+    }
+
+    /**
      * Abre el plan. [replace] = false lo añade a lo que ya hay (o actualiza a la persona con ese nombre);
      * true sustituye todos los datos del móvil y deja la app sin PC.
      */
+    /**
+     * Un plan marcado «solo lectura» deja este móvil en modo receptor (sin lápiz); uno editable lo
+     * suelta. Los planes de antes de la 1.50 no dicen nada y entonces no se toca el candado.
+     */
+    private fun applyLock(offer: PlanOffer) {
+        val lock = offer.readOnly ?: return
+        if (lock == store.lockedByPlan) return
+        store.lockedByPlan = lock
+        if (lock) store.wasReceptor = true // lo pidió así: aunque luego vuelva a editar, sigue sin cambios ni exportar
+        _ui.update {
+            it.copy(
+                locked = lock, receptor = it.receptor || lock,
+                editing = if (lock) false else it.editing, tool = if (lock) null else it.tool,
+            )
+        }
+        toast(if (lock) "Este móvil pasa a solo recibir: se ve el plan, no se edita" else "Este móvil vuelve a poder editar")
+    }
+
     fun acceptPlan(replace: Boolean) {
         val offer = _ui.value.planOffer ?: return
-        if (!replace && !_ui.value.standalone) return toast("Para añadir planes, desactiva antes la PC (Ajustes avanzados)", error = true)
+        if (!replace && !_ui.value.standalone) return addPlanWithPc(offer)
+        applyLock(offer)
         viewModelScope.launch {
             val whole = replace || offer.pristine
             val result = withContext(Dispatchers.Default) {
@@ -419,17 +510,26 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
     }
 
     /** Archivo .shifter con el plan de [personId], listo para compartir. Funciona sin PC. */
-    suspend fun exportPlan(personId: Int, dir: java.io.File): java.io.File? {
+    suspend fun exportPlan(personId: Int, dir: java.io.File, readOnly: Boolean = false): java.io.File? {
         val st = _ui.value.data ?: return null
         val name = st.person(personId)?.name ?: return null
         return withContext(Dispatchers.IO) {
-            val text = PlanFile.export(baseText, st, personId)
+            val text = PlanFile.export(baseText, st, personId, readOnly)
             val safe = name.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').ifEmpty { "plan" }
             java.io.File(dir.apply { mkdirs() }, "plan_${safe}_${LocalDate.now()}.shifter").apply { writeText(text) }
         }
     }
 
     // --- copias de seguridad sin PC (con PC las hace la web cada 24 h) ---
+
+    /** Una vez al día pregunta a GitHub por la versión más nueva. Si falla la red, ni se nota. */
+    private suspend fun checkUpdate() {
+        if (System.currentTimeMillis() - store.updateChecked < Updates.EVERY_MS) return
+        val nueva = Updates.newerThan(BuildConfig.VERSION_NAME)
+        store.updateChecked = System.currentTimeMillis()
+        store.updateLatest = nueva ?: ""
+        _ui.update { it.copy(update = nueva) }
+    }
 
     /** Copia del día de la base del móvil si la última automática tiene más de 24 h. */
     private suspend fun dailySnapshot() {

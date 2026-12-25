@@ -93,6 +93,8 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
     var section by rememberSaveable { mutableStateOf<String?>(null) }
     var verNovedades by rememberSaveable { mutableStateOf(false) }
     fun toggle(key: String) { section = if (section == key) null else key }
+    // la receptora, y un móvil al que un plan dejó en «solo mirar», no editan turnos ni opciones
+    val soloRecibe = dev.shifter.mobile.SOLO_RECEPTOR || ui.locked
     // Atás cierra la sección abierta antes de volver al mes
     BackHandler(enabled = section != null) { section = null }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -101,7 +103,7 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
 
         if (data == null) {
             Text("Conéctate al servidor para gestionar personas, turnos y opciones.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else if (dev.shifter.mobile.SOLO_RECEPTOR) {
+        } else if (soloRecibe) {
             // la receptora solo mira el plan: no se añaden turnos ni se tocan las opciones
         } else {
             Caption("Equipo")
@@ -119,12 +121,12 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
         Caption("Esta app")
         Group("🎨", "Apariencia y compartir", "Tema, Equipo, imagen al compartir y widget", section == "look") { toggle("look") }
         if (section == "look") SettingsScreen(ui, vm, part = "look")
-        if (!dev.shifter.mobile.SOLO_RECEPTOR) Group("🧪", "Funciones", listOfNotNull(
+        if (!soloRecibe) Group("🧪", "Funciones", listOfNotNull(
             "Finanzas".takeIf { data?.flag("finance_enabled", false) == true },
             "Nuevas estadísticas".takeIf { ui.statsV2 },
             "Patrones (beta)".takeIf { ui.patternsBeta },
                     ).joinToString(" · ").ifEmpty { "Finanzas y nuevas estadísticas (apagadas)" }, section == "features") { toggle("features") }
-        if (section == "features" && !dev.shifter.mobile.SOLO_RECEPTOR) SettingsScreen(ui, vm, part = "features")
+        if (section == "features" && !soloRecibe) SettingsScreen(ui, vm, part = "features")
         Group("🔄", "Conexión con la PC", if (ui.standalone) "Sin PC: los datos viven en este móvil" else ui.serverUrl.removePrefix("http://"), section == "sync") { toggle("sync") }
         if (section == "sync") SettingsScreen(ui, vm, part = "sync")
         if (ui.crashReport != null) {
@@ -134,10 +136,23 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
 
         if (data != null) {
             Caption("Datos")
-            Group("📦", "Importar / exportar", "Compartir plan (.shifter) · copias JSON, CSV y SQLite", section == "data") { toggle("data") }
+            val datos = if (dev.shifter.mobile.LocalReceptor.current) "Recibir un plan" to "Abrir un plan (.shifter) o pegar un código"
+                else "Importar / exportar" to "Compartir plan (.shifter) · copias JSON, CSV y SQLite"
+            Group("📦", datos.first, datos.second, section == "data") { toggle("data") }
             if (section == "data") DataSection(data, ui, vm)
         }
 
+        ui.update?.let { v ->
+            val ctx = LocalContext.current
+            Text(
+                "Hay una versión nueva: $v · descargar",
+                Modifier.fillMaxWidth()
+                    .clickable { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(dev.shifter.mobile.Updates.PAGE))) }
+                    .padding(top = 20.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            )
+        }
         Text(
             "Shifter móvil ${dev.shifter.mobile.BuildConfig.VERSION_NAME} · ver novedades",
             Modifier.fillMaxWidth().clickable { verNovedades = true }.padding(top = 20.dp, bottom = 4.dp),
@@ -644,19 +659,34 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
         if (uri != null) pendingImport = importKind to uri
     }
     val openPlan = rememberOpenPlan(vm)
+    // viene puesto: lo normal es pasar el plan para que lo miren, no para que lo editen
+    var soloLectura by rememberSaveable { mutableStateOf(true) }
+    val receptor = dev.shifter.mobile.LocalReceptor.current
+    val who = planPerson?.let(data::person)
     Column(Modifier.padding(horizontal = 20.dp)) {
+        if (!receptor) {
         SectionTitle("Plan para compartir (.shifter)")
         Text(
             "El plan de una persona: turnos, cambios y saldo. Se abre en la app sin PC.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val who = planPerson?.let(data::person)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Solo mirar")
+                Text(
+                    if (soloLectura) "Al abrirlo, ese móvil se queda sin lápiz hasta que le mandes un plan sin esta casilla."
+                    else "Ese móvil podrá editar su plan.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(soloLectura, { soloLectura = it })
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
             OutlinedButton(onClick = { pickPlan = true }, modifier = Modifier.weight(1f)) { Text(who?.name ?: "Elegir persona", maxLines = 1) }
             Button(onClick = {
                 val p = who ?: return@Button vm.toast("Elige la persona")
                 scope.launch {
-                    val file = vm.exportPlan(p.id, File(context.cacheDir, "exports")) ?: return@launch vm.toast("No se pudo crear el archivo")
+                    val file = vm.exportPlan(p.id, File(context.cacheDir, "exports"), soloLectura) ?: return@launch vm.toast("No se pudo crear el archivo")
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
                     val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
                         .putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, "Plan de ${p.name}")
@@ -665,8 +695,14 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
                 }
             }, enabled = who != null) { Text("Compartir") }
         }
+        }
+        if (receptor) SectionTitle("Recibir un plan")
         OutlinedButton(onClick = openPlan, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Abrir un plan (.shifter)…") }
+        if (receptor) {
+            OutlinedButton(onClick = { pasteCode = true }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Pegar un código") }
+        }
 
+        if (!receptor) {
         SectionTitle("Un mes por QR")
         Text(
             "Solo los turnos de un mes, en un QR que el otro móvil lee con su cámara.",
@@ -719,6 +755,7 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
             "El año de las ${data.people.size} personas (~1 KB), SIN cifrar. Se abre con «Abrir un plan».",
             Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        }
 
         SectionTitle("Copias de seguridad")
         if (!ui.standalone) {
@@ -753,6 +790,7 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
                     onConfirm = { vm.restoreSnapshot(f); restoreFile = null; tick++ }, onDismiss = { restoreFile = null })
             }
         }
+        if (!receptor) {
         SectionTitle("Exportar (compartir archivo)")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("json" to "JSON", "csv" to "CSV", "sqlite" to "SQLite").forEach { (kind, label) ->
@@ -779,6 +817,7 @@ private fun DataSection(data: ShifterState, ui: UiState, vm: MainViewModel) {
             listOf("json" to "JSON", "csv" to "CSV", "sqlite" to "SQLite").forEach { (kind, label) ->
                 OutlinedButton(onClick = { importKind = kind; picker.launch("*/*") }, enabled = ui.online, modifier = Modifier.weight(1f)) { Text(label) }
             }
+        }
         }
     }
     qrCode?.let { code ->

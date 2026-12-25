@@ -93,6 +93,33 @@ class PlanFileTest {
         assertFalse(PlanFile.isPristine(st2))
     }
 
+    /** 1.50: un plan solo manda en los días que trae; recibir uno nunca borra el resto. */
+    @Test fun addingAnOlderPlanKeepsTheMonthsItDoesNotCover() {
+        // plan de Angela con un solo día: el 2 de diciembre
+        val plan = PlanFile.export(base, ShifterState.parse(base), 2)
+        // este móvil ya tiene a Angela con noviembre y con enero, y con otra cosa el 2 de diciembre
+        val conHistorial = base
+            .replace("""{"id": 1, "person_id": 2, "date": "2026-12-02", "shift_id": 1}""",
+                """{"id": 1, "person_id": 2, "date": "2026-12-02", "shift_id": 4},
+                   {"id": 20, "person_id": 2, "date": "2026-11-10", "shift_id": 1},
+                   {"id": 21, "person_id": 2, "date": "2027-01-15", "shift_id": 1}""")
+        val (text, pid) = PlanFile.addPlan(conHistorial, plan)
+        val st = ShifterState.parse(text)
+        assertEquals("M", st.shift(st.of(pid, "2026-12-02").single().shiftId)?.abbr) // el plan pisa su día
+        assertEquals(1, st.of(pid, "2026-11-10").size) // noviembre sigue ahí
+        assertEquals(1, st.of(pid, "2027-01-15").size) // y enero también
+    }
+
+    /** 1.50: el plan dice si el móvil que lo abre puede editar. */
+    @Test fun planCarriesTheReadOnlyMark() {
+        val st = ShifterState.parse(base)
+        assertEquals(true, PlanFile.read(PlanFile.export(base, st, 2, readOnly = true)).readOnly)
+        assertEquals(false, PlanFile.read(PlanFile.export(base, st, 2)).readOnly)
+        // un plan de antes de la 1.50 no dice nada: no toca el candado
+        val viejo = JSONObject(PlanFile.plain(PlanFile.export(base, st, 2))).apply { remove("read_only") }.toString()
+        assertEquals(null, PlanFile.read(viejo).readOnly)
+    }
+
     @Test fun planCarriesOnlyThatPersonsSalaryAndKeepsItWhenAdded() {
         val fin = Finance.withPerson(mapOf(), 2, null, listOf(Raise("2026-12", 40.0)))
             .let { Finance.withPerson(mapOf("finance" to it), 1, 900.0, emptyList()) }

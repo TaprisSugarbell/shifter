@@ -19,6 +19,8 @@ data class PlanOffer(
     val updates: Boolean = false,
     /** El móvil solo tiene la base inicial sin tocar: abrirlo la sustituye sin perder nada. */
     val pristine: Boolean = false,
+    /** true = al abrirlo el móvil se queda sin editar; false = lo desbloquea; null = plan antiguo, no toca nada. */
+    val readOnly: Boolean? = null,
 )
 
 /**
@@ -77,8 +79,12 @@ object PlanFile {
         return raw.toString()
     }
 
-    /** Plan de [personId] con lo que hay ahora en el móvil (incluidos los cambios aún no enviados). */
-    fun export(baseText: String?, st: ShifterState, personId: Int): String {
+    /**
+     * Plan de [personId] con lo que hay ahora en el móvil (incluidos los cambios aún no enviados).
+     * Con [readOnly] el móvil que lo abra se queda en modo receptor (sin lápiz) hasta que reciba
+     * otro plan editable: así se bloquea a distancia un móvil al que ya se le pasó una versión editable.
+     */
+    fun export(baseText: String?, st: ShifterState, personId: Int, readOnly: Boolean = false): String {
         val p = st.person(personId) ?: throw IllegalArgumentException("Persona no encontrada")
         val raw = baseText?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
         val names = st.people.associate { it.id to it.name }
@@ -97,6 +103,7 @@ object PlanFile {
             .put("version", 1)
             .put("exported_at", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")))
             .put("person_id", personId)
+            .put("read_only", readOnly)
             .put("settings", settingsJson(st, onlyPlan = true).apply { planFinance(st, personId)?.let { put("finance", it) } })
             .put("shifts", JSONArray(st.shifts.map(::shiftJson)))
             .put("people", JSONArray(listOf(JSONObject().put("id", p.id).put("name", p.name).put("color", hex(p.color)).put("is_primary", 1))))
@@ -233,13 +240,21 @@ object PlanFile {
         }
         val groupOf = arr(base, "shifts").objects().associate { it.optInt("id") to it.optString("shift_group") }
 
-        // lo que tuviera esta persona se sustituye por lo del archivo
+        // El plan manda en los días que trae y solo en esos: lo anterior y lo posterior a esa franja
+        // se queda. Antes se borraba el historial entero de esa persona, así que recibir un plan de
+        // un mes (o uno viejo) se llevaba por delante todo lo demás.
+        val fechas = arr(plan, "assignments").objects().map { it.optString("date") }.filter { it.isNotEmpty() }
+        val desde = fechas.minOrNull()
+        val hasta = fechas.maxOrNull()
+        fun dentro(d: String) = desde != null && hasta != null && d >= desde && d <= hasta
         fun keep(k: String, pred: (JSONObject) -> Boolean) = base.put(k, JSONArray(arr(base, k).objects().filter(pred)))
         if (existing != null) {
-            keep("assignments") { it.optInt("person_id") != pid }
-            keep("swaps") { it.optInt("person_a") != pid && it.optInt("person_b") != pid }
-            keep("balance") { it.optInt("person_id") != pid }
-            keep("manual_changes") { it.optInt("person_id") != pid }
+            keep("assignments") { it.optInt("person_id") != pid || !dentro(it.optString("date")) }
+            keep("manual_changes") { it.optInt("person_id") != pid || !dentro(it.optString("date")) }
+            // cambios y saldo: el plan trae todos los de esa persona, así que se sustituyen enteros.
+            // Si no trae ninguno se dejan los que haya: recibir un plan nunca borra nada.
+            if (arr(plan, "swaps").objects().isNotEmpty()) keep("swaps") { it.optInt("person_a") != pid && it.optInt("person_b") != pid }
+            if (arr(plan, "balance").objects().isNotEmpty()) keep("balance") { it.optInt("person_id") != pid }
         }
 
         val asg = arr(base, "assignments")
@@ -306,6 +321,7 @@ object PlanFile {
             text = o.toString(), personId = pid, name = p.name, days = dates.distinct().size,
             from = dates.firstOrNull(), to = dates.lastOrNull(), swaps = st.swaps.size,
             exportedAt = o.optString("exported_at"),
+            readOnly = if (o.has("read_only")) o.optBoolean("read_only") else null,
         )
     }
 }
