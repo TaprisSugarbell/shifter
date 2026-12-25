@@ -14,8 +14,19 @@ import java.net.URL
 object Updates {
     private const val TAGS = "https://api.github.com/repos/TaprisSugarbell/shifter/tags?per_page=30"
 
-    /** Página de descargas que se abre al tocar el aviso. */
+    /** Página con todas las versiones (por si falla el enlace directo). */
     const val PAGE = "https://github.com/TaprisSugarbell/shifter/releases"
+
+    /**
+     * La APK que le toca a ESTE móvil: la de solo mirar si es receptor, la completa si no. Las dos
+     * llevan el mismo paquete, así que la que se baje se instala encima de la que hay y el móvil
+     * conserva su plan. Los archivos se llaman siempre igual en cada versión publicada.
+     */
+    fun download(version: String, receptor: Boolean): String {
+        val v = version.removePrefix("v")
+        val archivo = if (receptor) "Shifter-Receptor-$v.apk" else "Shifter-$v.apk"
+        return "https://github.com/TaprisSugarbell/shifter/releases/download/v$v/$archivo"
+    }
 
     /** Cada cuánto se pregunta (una vez al día basta y no gasta datos). */
     const val EVERY_MS = 24 * 60 * 60 * 1000L

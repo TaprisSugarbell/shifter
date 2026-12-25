@@ -12,6 +12,11 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.51", listOf(
+        "La versión de solo mirar y la completa son ya la misma app: la de solo mirar se instala encima como una actualización normal, sin perder el plan. Lo malo: ya no se pueden tener las dos a la vez en un móvil.",
+        "El aviso de versión nueva descarga la que le toca a cada móvil: al que está en solo mirar le baja la de solo mirar, y al resto la completa.",
+        "Un móvil en solo mirar que instale la completa a mano sigue sin lápiz: el candado del plan se queda puesto.",
+    )),
     Release("1.50", listOf(
         "Con la PC encendida los cambios ya no se cuentan ni se avisan: van solos en segundo plano y abajo solo dice «Guardando en la PC…».",
         "Si la PC lleva tres días apagada, el móvil se declara el original: deja de avisar en ámbar y dice «Este móvil es el original». Los cambios siguen en la cola y se envían cuando la enciendas.",

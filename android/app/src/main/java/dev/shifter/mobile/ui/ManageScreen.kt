@@ -147,7 +147,10 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
             Text(
                 "Hay una versión nueva: $v · descargar",
                 Modifier.fillMaxWidth()
-                    .clickable { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(dev.shifter.mobile.Updates.PAGE))) }
+                    .clickable {
+                        val url = dev.shifter.mobile.Updates.download(v, ui.receptor)
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    }
                     .padding(top = 20.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,

@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
                 ui.planOffer?.let { offer -> PlanOfferDialog(offer, ui, vm) }
                 // aviso de versión nueva al abrir la app (una vez por arranque; el enlace vive en Más)
                 var avisoVisto by rememberSaveable { mutableStateOf(false) }
-                ui.update?.let { v -> if (!avisoVisto) UpdateDialog(v) { avisoVisto = true } }
+                ui.update?.let { v -> if (!avisoVisto) UpdateDialog(v, ui.receptor) { avisoVisto = true } }
                 ui.monthOffer?.let { plan -> MonthOfferDialog(plan, vm) }
                 ui.planCodeOffer?.let { plan -> PlanCodeOfferDialog(plan, vm) }
                 dev.shifter.mobile.ui.SharePreviewDialog() // vista previa antes de compartir una imagen
@@ -349,7 +349,7 @@ private fun PlanOfferDialog(offer: PlanOffer, ui: UiState, vm: MainViewModel) {
 
 /** Hay versión nueva en GitHub: se avisa al abrir y se puede ir a descargarla. */
 @androidx.compose.runtime.Composable
-private fun UpdateDialog(version: String, onClose: () -> Unit) {
+private fun UpdateDialog(version: String, receptor: Boolean, onClose: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
@@ -362,7 +362,7 @@ private fun UpdateDialog(version: String, onClose: () -> Unit) {
         },
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Updates.PAGE)))
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Updates.download(version, receptor))))
                 onClose()
             }) { Text("Descargar") }
         },
