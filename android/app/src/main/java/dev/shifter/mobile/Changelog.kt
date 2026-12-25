@@ -23,6 +23,9 @@ data class Release(
 }
 
 val CHANGELOG = listOf(
+    Release("1.58", listOf(
+        "La versión nueva se baja dentro de la app, con el porcentaje a la vista, y al terminar se abre el instalador: ya no hace falta pasar por el navegador ni buscar el archivo.",
+    )),
     Release("1.57", listOf(
         "Más termina en un apartado «Esta versión»: qué versión llevas, buscar una más nueva y las novedades, cada cosa en su fila.",
         "Al buscar versión nueva, cuando no hay ninguna te dice la que llevas puesta.",

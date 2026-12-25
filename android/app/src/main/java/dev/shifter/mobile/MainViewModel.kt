@@ -117,6 +117,8 @@ data class UiState(
     val receptor: Boolean = SOLO_RECEPTOR,
     /** Versión más nueva publicada en GitHub, si la hay. */
     val update: String? = null,
+    /** % de la actualización que se está bajando, null si no hay ninguna en marcha. */
+    val descarga: Int? = null,
     /** Compartir el calendario como se ve en la app (si no, con el diseño de la web). */
     val shareAppLook: Boolean = false,
     /** Equipo → Día: no enseñar la asignación que tiene cada persona ese día. */
@@ -561,6 +563,20 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
             _ui.update { it.copy(update = nueva) }
             // la de GitHub puede ser más vieja que la instalada: lo que importa es la que lleva este móvil
             toast(if (nueva != null) "Hay una versión nueva: $nueva" else "Estás al día: llevas la ${BuildConfig.VERSION_NAME}")
+        }
+    }
+
+    /** Baja la versión nueva aquí mismo y abre el instalador; si algo falla, avisa y abre GitHub. */
+    fun actualizar() {
+        val v = _ui.value.update ?: return
+        if (_ui.value.descarga != null) return // ya hay una bajando
+        viewModelScope.launch {
+            _ui.update { it.copy(descarga = 0) }
+            val aviso = Updates.instalar(getApplication(), v, _ui.value.receptor) { p ->
+                _ui.update { it.copy(descarga = p) }
+            }
+            _ui.update { it.copy(descarga = null) }
+            if (aviso != null) toast(aviso, error = true)
         }
     }
 

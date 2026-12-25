@@ -327,7 +327,6 @@ private fun Group(icon: String, title: String, subtitle: String, open: Boolean, 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VersionCard(ui: UiState, vm: MainViewModel, onNovedades: () -> Unit, onOculto: () -> Unit) {
-    val ctx = LocalContext.current
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         shape = MaterialTheme.shapes.large,
@@ -341,12 +340,14 @@ private fun VersionCard(ui: UiState, vm: MainViewModel, onNovedades: () -> Unit,
             )
             Linea()
             val v = ui.update
+            val bajando = ui.descarga
             if (v != null) VersionRow(
-                "⬇️", "Hay una versión nueva: $v", "descargar", destacado = true,
-                modifier = Modifier.clickable {
-                    val url = dev.shifter.mobile.Updates.download(v, ui.receptor)
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                },
+                "⬇️",
+                if (bajando != null) "Bajando la $v…" else "Hay una versión nueva: $v",
+                if (bajando != null) "$bajando %" else "instalar",
+                destacado = true,
+                // mientras baja la fila no hace nada: tocarla otra vez no empieza otra descarga
+                modifier = if (bajando != null) Modifier else Modifier.clickable { vm.actualizar() },
             ) else VersionRow(
                 "🔄", "Buscar versión nueva", "",
                 modifier = Modifier.clickable { vm.buscarVersion() },
