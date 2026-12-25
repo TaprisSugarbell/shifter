@@ -12,6 +12,11 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.52", listOf(
+        "Equipo → Día vuelve a enseñar la asignación de cada persona (A, B, CD…). Se quita en Más → Apariencia y compartir.",
+        "Al cambiar de persona se puede esconder la pastilla «Hoy M» con el turno de cada una: mismo sitio, Más → Apariencia y compartir.",
+        "En la app de solo mirar, el Resumen nuevo (comparación con el equipo, equidad, cobertura y mapa del año) deja de ser una prueba: es el que trae de serie.",
+    )),
     Release("1.51", listOf(
         "La versión de solo mirar y la completa son ya la misma app: la de solo mirar se instala encima como una actualización normal, sin perder el plan. Lo malo: ya no se pueden tener las dos a la vez en un móvil.",
         "El aviso de versión nueva descarga la que le toca a cada móvil: al que está en solo mirar le baja la de solo mirar, y al resto la completa.",

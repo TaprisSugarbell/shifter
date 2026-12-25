@@ -16,3 +16,6 @@ val SOLO_RECEPTOR: Boolean = BuildConfig.SOLO_RECEPTOR
  * exporta ni comparte nada. Lo reparte MainActivity para no pasarlo pantalla por pantalla.
  */
 val LocalReceptor = androidx.compose.runtime.compositionLocalOf { false }
+
+/** false = al cambiar de persona no sale la pastilla «Hoy M» (Más → Apariencia y compartir). */
+val LocalTurnoHoy = androidx.compose.runtime.compositionLocalOf { true }

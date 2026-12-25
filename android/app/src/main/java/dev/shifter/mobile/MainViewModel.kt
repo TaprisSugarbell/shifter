@@ -120,7 +120,9 @@ data class UiState(
     /** Compartir el calendario como se ve en la app (si no, con el diseño de la web). */
     val shareAppLook: Boolean = false,
     /** Equipo → Día: no enseñar la asignación que tiene cada persona ese día. */
-    val hideDayTasks: Boolean = true,
+    val hideDayTasks: Boolean = false,
+    /** Cambiar de persona: no enseñar el turno que tiene hoy cada una. */
+    val hideTodayShift: Boolean = false,
     val widgetFromToday: Boolean = true,
     /** Día esperando a que se elija si el asueto es nacional o institucional. */
     val askAsueto: LocalDate? = null,
@@ -177,13 +179,15 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
             serverUrl = store.serverUrl,
             personId = store.personId,
             theme = store.theme,
-            statsV2 = store.statsV2 && !SOLO_RECEPTOR,
+            // en la receptora el Resumen nuevo es el de serie: allí no hay interruptor que tocar
+            statsV2 = SOLO_RECEPTOR || store.statsV2,
             patternsBeta = store.patternsBeta && !SOLO_RECEPTOR,
             locked = store.lockedByPlan,
             receptor = SOLO_RECEPTOR || store.wasReceptor,
             update = store.updateLatest.takeIf { it.isNotEmpty() && Updates.isNewer(it, BuildConfig.VERSION_NAME) },
             shareAppLook = store.shareAppLook,
             hideDayTasks = store.hideDayTasks,
+            hideTodayShift = store.hideTodayShift,
             widgetFromToday = store.widgetFromToday,
             compareIds = store.compareIds,
             compareMode = if (store.compareFree) CompareMode.Free else CompareMode.Shifts,
@@ -945,6 +949,11 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
     fun setHideDayTasks(on: Boolean) {
         store.hideDayTasks = on
         _ui.update { it.copy(hideDayTasks = on) }
+    }
+
+    fun setHideTodayShift(on: Boolean) {
+        store.hideTodayShift = on
+        _ui.update { it.copy(hideTodayShift = on) }
     }
 
     fun setWidgetFromToday(on: Boolean) {

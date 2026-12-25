@@ -179,7 +179,7 @@ fun PersonSheet(
                         ).joinToString(" · ")
                         if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (todayShift != null) {
+                    if (todayShift != null && dev.shifter.mobile.LocalTurnoHoy.current) {
                         val bg = todayShift.color.toColor()
                         Text(
                             "Hoy ${todayShift.abbr}",

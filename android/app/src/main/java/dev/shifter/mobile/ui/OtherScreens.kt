@@ -696,6 +696,11 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, 
                 "En Equipo → Día sale solo el nombre de cada persona, sin su asignación (A, B, CD…).",
                 ui.hideDayTasks, true, vm::setHideDayTasks,
             )
+            FeatureSwitch(
+                "Esconder el turno al cambiar de persona",
+                "Al elegir persona no sale la pastilla «Hoy M» con el turno que tiene hoy cada una.",
+                ui.hideTodayShift, true, vm::setHideTodayShift,
+            )
 
             SectionTitle("Imagen al compartir el calendario")
             val looks = listOf(false to "Diseño de la web", true to "Como se ve en la app")

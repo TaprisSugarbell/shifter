@@ -316,8 +316,20 @@ class Store(context: Context) {
 
     /** Equipo → Día: true = no se enseña la asignación (A, B, CD…) al lado de cada persona. */
     var hideDayTasks: Boolean
-        get() = prefs.getBoolean("hide_day_tasks", true)
+        get() {
+            // 1.52: la asignación pasa a verse de serie, también en los móviles que ya la tenían
+            // escondida; a partir de ahí manda lo que diga el interruptor.
+            if (!prefs.getBoolean("day_tasks_1_52", false)) {
+                prefs.edit().putBoolean("day_tasks_1_52", true).remove("hide_day_tasks").apply()
+            }
+            return prefs.getBoolean("hide_day_tasks", false)
+        }
         set(v) = prefs.edit().putBoolean("hide_day_tasks", v).apply()
+
+    /** Cambiar de persona: true = sin la pastilla «Hoy M» con el turno que tiene hoy cada una. */
+    var hideTodayShift: Boolean
+        get() = prefs.getBoolean("hide_today_shift", false)
+        set(v) = prefs.edit().putBoolean("hide_today_shift", v).apply()
 
     /** Widget: true = empieza hoy y siguen los 6 días siguientes; false = la semana del calendario. */
     var widgetFromToday: Boolean
