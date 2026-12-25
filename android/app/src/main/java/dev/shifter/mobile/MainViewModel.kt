@@ -123,6 +123,11 @@ data class UiState(
     val hideDayTasks: Boolean = false,
     /** Cambiar de persona: no enseñar el turno que tiene hoy cada una. */
     val hideTodayShift: Boolean = false,
+    /** Lista de planes entregados encendida (se enciende pulsando largo en la versión). */
+    val entregasOn: Boolean = false,
+    val entregas: List<Entrega> = emptyList(),
+    /** Ajustes ocultos: este móvil vuelve a compartir y exportar aunque haya sido receptor. */
+    val shareUnlocked: Boolean = false,
     val widgetFromToday: Boolean = true,
     /** Día esperando a que se elija si el asueto es nacional o institucional. */
     val askAsueto: LocalDate? = null,
@@ -188,6 +193,10 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
             shareAppLook = store.shareAppLook,
             hideDayTasks = store.hideDayTasks,
             hideTodayShift = store.hideTodayShift,
+            entregasOn = store.entregasOn,
+            // la APK de solo mirar no comparte nunca, pase lo que pase en los ajustes ocultos
+            shareUnlocked = store.shareUnlocked && !SOLO_RECEPTOR,
+            entregas = Entregas.decode(store.entregas),
             widgetFromToday = store.widgetFromToday,
             compareIds = store.compareIds,
             compareMode = if (store.compareFree) CompareMode.Free else CompareMode.Shifts,
@@ -954,6 +963,27 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
     fun setHideTodayShift(on: Boolean) {
         store.hideTodayShift = on
         _ui.update { it.copy(hideTodayShift = on) }
+    }
+
+    /** Guarda la lista de planes entregados tal cual queda (añadir, editar, borrar y marcar). */
+    fun setEntregas(lista: List<Entrega>) {
+        store.entregas = Entregas.encode(lista)
+        _ui.update { it.copy(entregas = lista) }
+    }
+
+    /** Ajustes ocultos (mantener pulsada la versión): la lista de planes entregados. */
+    fun setEntregasOn(on: Boolean) {
+        store.entregasOn = on
+        _ui.update { it.copy(entregasOn = on) }
+    }
+
+    /**
+     * Ajustes ocultos: devolver compartir y exportar a un móvil que recibió un plan «solo mirar».
+     * Solo en la app completa; la de solo mirar no comparte aunque se toque esto.
+     */
+    fun setShareUnlocked(on: Boolean) {
+        store.shareUnlocked = on
+        _ui.update { it.copy(shareUnlocked = on && !SOLO_RECEPTOR) }
     }
 
     fun setWidgetFromToday(on: Boolean) {

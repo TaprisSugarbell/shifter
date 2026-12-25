@@ -478,7 +478,7 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                         }
                     }
                     // el receptor no exporta ni comparte: solo mira el plan que le pasaron
-                    if (!ui.receptor) IconButton(
+                    if (!dev.shifter.mobile.LocalReceptor.current) IconButton(
                         onClick = {
                             // Ajustes: diseño de la web (dibujado aparte) o como se ve en la app (captura del calendario)
                             val d = data
@@ -512,6 +512,7 @@ fun CalendarScreen(ui: UiState, vm: MainViewModel) {
                     ) { Icon(Icons.Filled.Share, "Exportar imagen") }
                 }
                 MonthBar(ui, vm)
+                EntregasAviso(ui, vm)
                 if (data == null || person == null) {
                     EmptyState(ui)
                     return@Column

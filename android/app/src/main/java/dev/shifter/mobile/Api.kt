@@ -326,6 +326,21 @@ class Store(context: Context) {
         }
         set(v) = prefs.edit().putBoolean("hide_day_tasks", v).apply()
 
+    /** Lista de planes entregados: se enciende manteniendo pulsada la versión, al final de Más. */
+    var entregasOn: Boolean
+        get() = prefs.getBoolean("entregas_on", false)
+        set(v) = prefs.edit().putBoolean("entregas_on", v).apply()
+
+    /** Ajustes ocultos: devolver compartir y exportar a un móvil que recibió un plan «solo mirar». */
+    var shareUnlocked: Boolean
+        get() = prefs.getBoolean("share_unlocked", false)
+        set(v) = prefs.edit().putBoolean("share_unlocked", v).apply()
+
+    /** Los planes entregados, en JSON (ver Entregas). Nunca sale de este móvil. */
+    var entregas: String
+        get() = prefs.getString("entregas", "") ?: ""
+        set(v) = prefs.edit().putString("entregas", v).apply()
+
     /** Cambiar de persona: true = sin la pastilla «Hoy M» con el turno que tiene hoy cada una. */
     var hideTodayShift: Boolean
         get() = prefs.getBoolean("hide_today_shift", false)

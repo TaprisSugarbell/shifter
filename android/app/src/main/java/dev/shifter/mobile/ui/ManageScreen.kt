@@ -11,7 +11,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,11 +89,13 @@ fun colorLibre(gente: List<dev.shifter.mobile.Person>): String {
     return PALETTE.shuffled().firstOrNull { it.lowercase() !in usados } ?: PALETTE.random()
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ManageScreen(ui: UiState, vm: MainViewModel) {
     val data = ui.data
     var section by rememberSaveable { mutableStateOf<String?>(null) }
     var verNovedades by rememberSaveable { mutableStateOf(false) }
+    var ajustesOcultos by rememberSaveable { mutableStateOf(false) }
     fun toggle(key: String) { section = if (section == key) null else key }
     // la receptora, y un móvil al que un plan dejó en «solo mirar», no editan turnos ni opciones
     val soloRecibe = dev.shifter.mobile.SOLO_RECEPTOR || ui.locked
@@ -142,6 +146,16 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
             if (section == "data") DataSection(data, ui, vm)
         }
 
+        if (ui.entregasOn && !soloRecibe) {
+            Group(
+                "📒", "Planes entregados",
+                if (ui.entregas.isEmpty()) "Nadie apuntado todavía"
+                else ui.entregas.joinToString(" · ") { it.nombre },
+                section == "entregas",
+            ) { toggle("entregas") }
+            if (section == "entregas") EntregasSection(ui, vm)
+        }
+
         ui.update?.let { v ->
             val ctx = LocalContext.current
             Text(
@@ -158,12 +172,58 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
         }
         Text(
             "Shifter móvil ${dev.shifter.mobile.BuildConfig.VERSION_NAME} · ver novedades",
-            Modifier.fillMaxWidth().clickable { verNovedades = true }.padding(top = 20.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth()
+                // mantener pulsada la versión enciende (o apaga) la lista de planes entregados
+                .combinedClickable(onClick = { verNovedades = true }, onLongClick = { ajustesOcultos = true })
+                .padding(top = 20.dp, bottom = 4.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
         )
     }
     if (verNovedades) ChangelogDialog { verNovedades = false }
+    if (ajustesOcultos) OcultoDialog(ui, vm) { ajustesOcultos = false }
+}
+
+/**
+ * Ajustes ocultos: se abre manteniendo pulsada la versión, al final de Más, y no sale en las
+ * novedades. Está para lo que no tiene que ver quien recibe el plan.
+ */
+@Composable
+private fun OcultoDialog(ui: UiState, vm: MainViewModel, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
+        title = { Text("Ajustes ocultos") },
+        text = {
+            Column {
+                Text(
+                    "Solo se llega aquí manteniendo pulsada la versión.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OcultoSwitch(
+                    "Planes entregados",
+                    "La lista de a quién le pasas el plan y el aviso del día 25 (el 24 en febrero).",
+                    ui.entregasOn, vm::setEntregasOn,
+                )
+                if (!dev.shifter.mobile.SOLO_RECEPTOR) OcultoSwitch(
+                    "Compartir y exportar",
+                    "Se los devuelve a un móvil que abrió un plan «solo mirar». Los cambios y los contratos no vuelven.",
+                    ui.shareUnlocked, vm::setShareUnlocked,
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun OcultoSwitch(titulo: String, detalle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(titulo, style = MaterialTheme.typography.titleSmall)
+            Text(detalle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
+    }
 }
 
 /** Novedades de cada versión: se abre al tocar la versión al final de Más. */
@@ -190,7 +250,8 @@ private fun ChangelogDialog(onClose: () -> Unit) {
                     }
                 }
                 Text(
-                    "De las versiones anteriores a la 1.11 no se guardaron notas.",
+                    if (dev.shifter.mobile.SOLO_RECEPTOR) "Esta app empezó en la 1.50: lo de antes es de la otra."
+                    else "De las versiones anteriores a la 1.11 no se guardaron notas.",
                     Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

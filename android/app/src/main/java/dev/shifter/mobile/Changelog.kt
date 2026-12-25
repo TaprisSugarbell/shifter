@@ -6,12 +6,26 @@ package dev.shifter.mobile
  * [beta] son las de las funciones experimentales (interinatos, nuevas estadísticas, patrones,
  * finanzas): la APK receptora no las trae, así que tampoco las cuenta.
  */
-data class Release(val version: String, val notes: List<String>, val beta: List<String> = emptyList()) {
+data class Release(
+    val version: String,
+    val notes: List<String>,
+    val beta: List<String> = emptyList(),
+    /** Lo que solo pasa en la app completa (el lápiz, los cambios, la PC, compartir, exportar). */
+    val base: List<String> = emptyList(),
+) {
     /** Lo que se enseña en esta APK. */
-    val visibles: List<String> get() = if (SOLO_RECEPTOR) notes else notes + beta
+    val visibles: List<String> get() = when {
+        !SOLO_RECEPTOR -> notes + base + beta
+        // la de solo mirar nació en la 1.50: las versiones de antes nunca corrieron en ese móvil
+        Updates.isNewer("1.50", version) -> emptyList()
+        else -> notes
+    }
 }
 
 val CHANGELOG = listOf(
+    Release("1.53", listOf(
+        "Arreglos por dentro, nada que se vea.",
+    )),
     Release("1.52", listOf(
         "Equipo → Día vuelve a enseñar la asignación de cada persona (A, B, CD…). Se quita en Más → Apariencia y compartir.",
         "Al cambiar de persona se puede esconder la pastilla «Hoy M» con el turno de cada una: mismo sitio, Más → Apariencia y compartir.",
@@ -23,14 +37,15 @@ val CHANGELOG = listOf(
         "Un móvil en solo mirar que instale la completa a mano sigue sin lápiz: el candado del plan se queda puesto.",
     )),
     Release("1.50", listOf(
+        "Un móvil que ha recibido un plan «solo mirar» se queda sin pestaña de Cambios, sin Contratos y sin exportar ni compartir, también si luego vuelve a editar. Seguir recibiendo planes y códigos, sí.",
+        "Aviso de versión nueva: la app mira una vez al día las etiquetas del repositorio en GitHub (unos 2 KB, sin mandar nada del móvil). Si hay una más nueva lo dice al abrir la app y queda el enlace de descarga al final de Más.",
+        "Recibir un plan ya no borra los meses que no trae: manda en los días que vienen dentro y lo de antes y lo de después se queda. Un plan de un solo mes, o uno viejo, ya no se lleva por delante el historial.",
+    ), base = listOf(
         "Con la PC encendida los cambios ya no se cuentan ni se avisan: van solos en segundo plano y abajo solo dice «Guardando en la PC…».",
         "Si la PC lleva tres días apagada, el móvil se declara el original: deja de avisar en ámbar y dice «Este móvil es el original». Los cambios siguen en la cola y se envían cuando la enciendas.",
         "Añadir el plan de alguien ya no obliga a desactivar la PC: sus días entran como cambios normales y viajan a la PC. Para sustituirlo todo sigue haciendo falta desconectarla.",
         "Al compartir el calendario sale de serie «como se ve en la app». Se cambia en Más → Apariencia y compartir.",
         "Al compartir un plan viene puesta la casilla «Solo mirar» (se puede quitar): el móvil que lo abra se queda sin lápiz, aunque tuviera la app completa. Se le devuelve mandándole otro plan sin la casilla; desde ese móvil no se puede quitar.",
-        "Un móvil que ha recibido un plan «solo mirar» se queda sin pestaña de Cambios, sin Contratos y sin exportar ni compartir, también si luego vuelve a editar. Seguir recibiendo planes y códigos, sí.",
-        "Aviso de versión nueva: la app mira una vez al día las etiquetas del repositorio en GitHub (unos 2 KB, sin mandar nada del móvil). Si hay una más nueva lo dice al abrir la app y queda el enlace de descarga al final de Más.",
-        "Recibir un plan ya no borra los meses que no trae: manda en los días que vienen dentro y lo de antes y lo de después se queda. Un plan de un solo mes, o uno viejo, ya no se lleva por delante el historial.",
     )),
     Release("1.49", listOf(
         "Abrir y cerrar el lápiz va más suave: el calendario se dibujaba dos veces en cada fotograma (la segunda solo por si compartías la imagen, que ahora se graba únicamente al tocar Compartir) y el mes entero se volvía a componer al abrir o cerrar la barra. El peor tirón al abrirla baja de 300 ms a unos 100.",

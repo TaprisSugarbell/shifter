@@ -135,7 +135,10 @@ class MainActivity : ComponentActivity() {
                 if (tab == 2 && !cambios) tab = 0
                 // con muchas pestañas las etiquetas se escriben más pequeñas para que quepan enteras
                 val pestanas = 4 + (if (cambios) 1 else 0) + (if (finance) 1 else 0) + (if (interinatos) 1 else 0)
-                androidx.compose.runtime.CompositionLocalProvider(LocalReceptor provides ui.receptor, LocalTurnoHoy provides !ui.hideTodayShift) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalReceptor provides (ui.receptor && !ui.shareUnlocked),
+                    LocalTurnoHoy provides !ui.hideTodayShift,
+                ) {
                 Scaffold(
                     // con la barra de edición abierta el aviso sube por encima de ella, no la tapa
                     snackbarHost = {
