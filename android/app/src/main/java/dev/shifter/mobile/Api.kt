@@ -287,6 +287,11 @@ class Store(context: Context) {
         get() = prefs.getBoolean("share_app_look", false)
         set(v) = prefs.edit().putBoolean("share_app_look", v).apply()
 
+    /** Equipo → Día: true = no se enseña la asignación (A, B, CD…) al lado de cada persona. */
+    var hideDayTasks: Boolean
+        get() = prefs.getBoolean("hide_day_tasks", true)
+        set(v) = prefs.edit().putBoolean("hide_day_tasks", v).apply()
+
     /** Widget: true = empieza hoy y siguen los 6 días siguientes; false = la semana del calendario. */
     var widgetFromToday: Boolean
         get() = prefs.getBoolean("widget_from_today", true)

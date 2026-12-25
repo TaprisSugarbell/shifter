@@ -72,6 +72,8 @@ data class UiState(
     val patternsBeta: Boolean = false,
     /** Compartir el calendario como se ve en la app (si no, con el diseño de la web). */
     val shareAppLook: Boolean = false,
+    /** Equipo → Día: no enseñar la asignación que tiene cada persona ese día. */
+    val hideDayTasks: Boolean = true,
     val widgetFromToday: Boolean = true,
     /** Día esperando a que se elija si el asueto es nacional o institucional. */
     val askAsueto: LocalDate? = null,
@@ -121,6 +123,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
             statsV2 = store.statsV2 && !SOLO_RECEPTOR,
             patternsBeta = store.patternsBeta && !SOLO_RECEPTOR,
             shareAppLook = store.shareAppLook,
+            hideDayTasks = store.hideDayTasks,
             widgetFromToday = store.widgetFromToday,
             compareIds = store.compareIds,
             compareMode = if (store.compareFree) CompareMode.Free else CompareMode.Shifts,
@@ -620,6 +623,46 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         saveOutbox()
     }
 
+    private var saveSoon: Job? = null
+    private var widgetSoon: Job? = null
+
+    /**
+     * Sin PC, guardar rehace el plan entero (dos años de turnos son ~250 ms en el móvil). Pintar un
+     * mes son treinta toques, así que se guarda una sola vez poco después del último; al salir de la
+     * app [flushSave] lo adelanta para no perder nada.
+     */
+    private fun saveBaseSoon(after: ShifterState) {
+        saveSoon?.cancel()
+        saveSoon = viewModelScope.launch { delay(700); saveBaseNow(after) }
+    }
+
+    private suspend fun saveBaseNow(after: ShifterState) {
+        saveLock.withLock {
+            withContext(Dispatchers.IO) {
+                val merged = PlanFile.merge(baseText, after)
+                baseText = merged
+                store.saveBase(merged)
+            }
+        }
+        dailySnapshot()
+        WeekWidget.refreshAll(getApplication())
+    }
+
+    /** Al irse la app al fondo: lo que estuviera esperando se guarda ya (HyperOS la mata enseguida). */
+    fun flushSave() {
+        val job = saveSoon?.takeIf { it.isActive } ?: return
+        job.cancel()
+        saveSoon = null
+        val after = base ?: return
+        viewModelScope.launch { saveBaseNow(after) }
+    }
+
+    /** El widget relee la base entera: con varios toques seguidos se refresca una vez al final. */
+    private fun refreshWidgetSoon() {
+        widgetSoon?.cancel()
+        widgetSoon = viewModelScope.launch { delay(700); WeekWidget.refreshAll(getApplication()) }
+    }
+
     /** Cambio hecho en el móvil: se aplica ya en la base local y se envía a la PC unos segundos después. */
     private fun local(path: String, body: JSONObject? = null, method: String = "POST", ok: String? = null, quiet: Boolean = false): Boolean {
         val st = _ui.value.data ?: run { if (!quiet) toast("Primero sincroniza con la PC una vez"); return false }
@@ -636,17 +679,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
             // sin PC no hay a quién enviar: se guarda directamente en la base del móvil
             base = after
             _ui.update { it.copy(data = after, stats = after, message = ok ?: it.message) }
-            viewModelScope.launch {
-                saveLock.withLock {
-                    withContext(Dispatchers.IO) {
-                        val merged = PlanFile.merge(baseText, after)
-                        baseText = merged
-                        store.saveBase(merged)
-                    }
-                }
-                dailySnapshot()
-                WeekWidget.refreshAll(getApplication())
-            }
+            saveBaseSoon(after)
             return true
         }
         val table = path.trim('/').split("/").let { p -> if (method == "POST" && p.size == 2 && p[1] in setOf("people", "shifts", "assignments", "swaps", "balance")) p[1] else null }
@@ -658,10 +691,8 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
         val temp = table?.let { t -> val before = ids(st, t).toSet(); ids(after, t).firstOrNull { it < 0 && it !in before }?.let { t to it } }
         outbox += Op(UUID.randomUUID().toString(), System.currentTimeMillis() + store.clockOffset, method, path, body, keys, temp)
         _ui.update { it.copy(data = after, stats = after, pending = outbox.size, message = ok ?: it.message) }
-        viewModelScope.launch {
-            saveOutbox() // primero se guarda: si la app se cierra, el cambio no se pierde
-            WeekWidget.refreshAll(getApplication()) // el widget lee la base y la cola guardadas
-        }
+        viewModelScope.launch { saveOutbox() } // primero se guarda: si la app se cierra, el cambio no se pierde
+        refreshWidgetSoon() // el widget lee la base y la cola guardadas
         pushSoon?.cancel()
         pushSoon = viewModelScope.launch {
             delay(3_000) // varios toques seguidos viajan juntos
@@ -745,6 +776,11 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
     fun setShareAppLook(on: Boolean) {
         store.shareAppLook = on
         _ui.update { it.copy(shareAppLook = on) }
+    }
+
+    fun setHideDayTasks(on: Boolean) {
+        store.hideDayTasks = on
+        _ui.update { it.copy(hideDayTasks = on) }
     }
 
     fun setWidgetFromToday(on: Boolean) {

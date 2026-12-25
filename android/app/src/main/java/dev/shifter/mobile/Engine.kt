@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /**
  * Cambio hecho en el móvil. Es la misma llamada que haría la web ({method, path, body}); se aplica al instante
@@ -935,15 +937,30 @@ class Engine(state: ShifterState) {
 
         internal fun hoy(): String = hoyDePrueba ?: LocalDate.now().toString()
 
+        /** Una asignación sin su id: dos iguales son el mismo turno aunque la fila sea otra. */
+        private data class Celda(
+            val personId: Int, val date: String, val shiftId: Int,
+            val task: String, val isLead: Boolean, val start: String?, val end: String?,
+        ) {
+            constructor(a: Assignment) : this(a.personId, a.date, a.shiftId, a.task, a.isLead, a.customStart, a.customEnd)
+        }
+
         /** Aplica una op y calcula qué toca (para que la PC decida quién cambió algo más tarde). */
         fun run(state: ShifterState, method: String, path: String, body: JSONObject?): Pair<ShifterState, List<Pair<String, String>>> {
             val e = Engine(state)
             e.apply(method, path, body)
             val after = e.result()
-            fun sig(s: ShifterState) = s.assignments.groupBy { "${it.personId}|${it.date}" }
-                .mapValues { (_, l) -> l.map { "${it.shiftId}/${it.task}/${it.isLead}/${it.customStart}/${it.customEnd}" }.sorted() }
-            val a = sig(state); val b = sig(after)
-            val keys = (a.keys + b.keys).filter { a[it] != b[it] }.map { "cell" to it }.toMutableList()
+            // Qué celdas cambiaron. Las filas que el motor no toca son el MISMO objeto en los dos
+            // planes, así que se descartan por identidad y solo se comparan por valor las pocas que
+            // quedan: recorrer los dos planes enteros armando textos era la mitad de cada toque.
+            val previas = Collections.newSetFromMap(IdentityHashMap<Assignment, Boolean>())
+            previas += state.assignments
+            val puestas = after.assignments.filterNot { previas.remove(it) } // lo que no estaba antes
+            fun sig(l: List<Assignment>) = l.groupingBy { Celda(it) }.eachCount()
+            val a = sig(previas.toList()); val b = sig(puestas) // previas = lo que ya no está
+            // (la celda sale repetida si cambió más de un turno suyo; al final van todas por distinct())
+            val keys = (a.keys + b.keys).filter { a[it] != b[it] }
+                .mapTo(mutableListOf()) { "cell" to "${it.personId}|${it.date}" }
             (state.manualChanges + after.manualChanges).filter { (it in state.manualChanges) != (it in after.manualChanges) }
                 .forEach { keys += "cell" to "${it.first}|${it.second}" }
             val parts = path.trim('/').split("/")

@@ -117,7 +117,7 @@ fun ManageScreen(ui: UiState, vm: MainViewModel) {
         }
 
         Caption("Esta app")
-        Group("🎨", "Apariencia y compartir", "Tema, imagen al compartir y widget", section == "look") { toggle("look") }
+        Group("🎨", "Apariencia y compartir", "Tema, Equipo, imagen al compartir y widget", section == "look") { toggle("look") }
         if (section == "look") SettingsScreen(ui, vm, part = "look")
         if (!dev.shifter.mobile.SOLO_RECEPTOR) Group("🧪", "Funciones", listOfNotNull(
             "Finanzas".takeIf { data?.flag("finance_enabled", false) == true },

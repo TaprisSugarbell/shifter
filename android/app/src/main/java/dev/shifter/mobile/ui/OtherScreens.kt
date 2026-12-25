@@ -72,6 +72,7 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
     var dateText by rememberSaveable { mutableStateOf("") }
     var apartado by rememberSaveable { mutableStateOf(0) } // 0 día, 1 pendientes, 2 personas
     var verPersona by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pintarPersona by rememberSaveable { mutableStateOf<Int?>(null) }
     var pickPerson by rememberSaveable { mutableStateOf(false) }
     // el mes manda, que es el mismo en toda la app: si el día guardado es de otro mes se deja el
     // día 1 de ese mes (hoy solo cuando el mes que se mira es el de hoy). Se calcula aquí, sin
@@ -146,7 +147,11 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
                             if (YearMonth.from(date) != ui.month) {
                                 Text("Cargando…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                TeamDayList(data, date, highlight = ui.person?.id, onPerson = { verPersona = it.id })
+                                TeamDayList(
+                                    data, date, highlight = ui.person?.id, showTasks = !ui.hideDayTasks,
+                                    // tocar a alguien pinta su turno de ese día; su ficha está en «Personas»
+                                    onPerson = if (ui.canEdit) { p -> pintarPersona = p.id } else { p -> verPersona = p.id },
+                                )
                             }
                         }
                     }
@@ -159,6 +164,12 @@ fun TeamScreen(ui: UiState, vm: MainViewModel) {
     if (pickPerson && datos != null) {
         PersonSheet(datos, ui.person?.id, ui.recents, multi = false, selected = emptySet(),
             onPick = { vm.setPerson(it); pickPerson = false }, onClear = {}, onDismiss = { pickPerson = false })
+    }
+    pintarPersona?.let { id ->
+        val d = ui.data
+        val persona = d?.people?.firstOrNull { it.id == id }
+        if (d == null || persona == null) pintarPersona = null
+        else PersonDayEditor(date, d, persona, ui, vm, onDismiss = { pintarPersona = null })
     }
     // ver la ficha de alguien no cambia el plan que se está mirando
     verPersona?.let { id ->
@@ -678,6 +689,13 @@ fun SettingsScreen(ui: UiState, vm: MainViewModel, onboarding: Boolean = false, 
                     ) { Text(label) }
                 }
             }
+
+            SectionTitle("Equipo")
+            FeatureSwitch(
+                "Esconder la asignación del día",
+                "En Equipo → Día sale solo el nombre de cada persona, sin su asignación (A, B, CD…).",
+                ui.hideDayTasks, true, vm::setHideDayTasks,
+            )
 
             SectionTitle("Imagen al compartir el calendario")
             val looks = listOf(false to "Diseño de la web", true to "Como se ve en la app")

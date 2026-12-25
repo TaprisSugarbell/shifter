@@ -42,7 +42,7 @@ object Patterns {
      * Los bloques que más repite el equipo, de 2 a 4 días, ordenados por lo que se usan.
      * Solo cuenta días seguidos de una misma persona y un turno por día; descarta los que ya están
      * dentro de otro mejor, los que no empiezan por un turno de trabajo y los «no trabajado».
-     * Salen intercalados los de noche y los de día, para tener de los dos a mano.
+     * Salen primero los de día y al final los de noche, pero se eligen mitad y mitad.
      */
     fun suggest(st: ShifterState, max: Int = 8): List<Pattern> {
         val work = workAbbrs(st)
@@ -89,7 +89,8 @@ object Patterns {
             if (out.any { contains(it.codes, pat.codes) }) continue // ya está dentro de otro más largo
             out += pat
         }
-        return out
+        // se eligen mitad y mitad, pero en la barra van juntos los de día y al final los de noche
+        return out.sortedBy { it.codes.first() in night }
     }
 
     /** Los de siempre, para cuando aún no hay historial del que sacarlos. */

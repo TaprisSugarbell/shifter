@@ -96,7 +96,8 @@ data class ShifterState(
 ) {
     private val shiftById = shifts.associateBy { it.id }
     private val byPersonDate = assignments.groupBy { it.personId to it.date }
-    private val byDate = assignments.groupBy { it.date }
+    // por día lo miran pocas pantallas, y el plan se rehace en cada toque: se agrupa solo si hace falta
+    private val byDate by lazy { assignments.groupBy { it.date } }
     private val mesPropio = mutableMapOf<Pair<Int, String>, Boolean>()
 
     /**

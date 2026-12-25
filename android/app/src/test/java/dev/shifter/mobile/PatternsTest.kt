@@ -57,6 +57,12 @@ class PatternsTest {
         assertTrue(pats.map { it.label }.toString(), pats.any { it.codes.first() == "M" })
     }
 
+    @Test fun `los de dia van antes que los de noche`() {
+        val st = estado(1 to "MMLMMLMMLMMLMMLMMLMMLMML", 2 to "NDLNDLNDLNDLNDLNDLNDLNDL")
+        val pats = Patterns.suggest(st, max = 4).map { it.codes.first() }
+        assertEquals(pats.toString(), pats.sortedBy { it == "N" }, pats)
+    }
+
     @Test fun `los de siempre tampoco empiezan por libre`() {
         assertEquals(emptyList<String>(), Patterns.base().map { it.codes.first() }.filter { it == "L" || it == "D" })
     }

@@ -1155,6 +1155,14 @@ private fun CoverageLine(data: ShifterState, date: LocalDate) {
     }
 }
 
+/** Pintar el turno de alguien ese día, igual que en la hoja del día (lo usa Equipo → Día). */
+@Composable
+fun PersonDayEditor(date: LocalDate, data: ShifterState, p: Person, ui: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
+    var hours by rememberSaveable { mutableStateOf<Int?>(null) } // asignación con horario a mano
+    hours?.let { id -> AssignmentDialog(data, date, data.assignments.firstOrNull { it.id == id }, vm, onDismiss = { hours = null }) }
+    PersonDayDialog(date, data, p, ui, vm, onHours = { hours = it }, onDismiss = onDismiss)
+}
+
 /**
  * Pintar a una persona en un día: turno y asignación. Las asignaciones salen según lo que tenga pintado
  * (Mañana → A B E F G H…, Noche → J K I; sin turno, las dos y al elegir una se pone su turno). La Tarde es siempre REL.
@@ -1338,7 +1346,13 @@ fun SectionTitle(text: String) {
  * (con su asignación y ▲), luego incapacidad, Descanso; libres, asueto, vacaciones y NT van recogidos al final.
  */
 @Composable
-fun TeamDayList(data: ShifterState, date: LocalDate, highlight: Int? = null, onPerson: ((Person) -> Unit)? = null) {
+fun TeamDayList(
+    data: ShifterState,
+    date: LocalDate,
+    highlight: Int? = null,
+    showTasks: Boolean = true,
+    onPerson: ((Person) -> Unit)? = null,
+) {
     val key = date.toString()
     val taskOrder = remember { ShifterState.TASK_GROUPS.flatMap { it.third } + "REL" }
     val rows = remember(data, key) {
@@ -1359,8 +1373,8 @@ fun TeamDayList(data: ShifterState, date: LocalDate, highlight: Int? = null, onP
         return
     }
     val incap = data.on(key).filter { data.shift(it.shiftId)?.group == "incapacidad" }.map { it.personId }.toSet()
-    // grupos: trabajo (M, N, T) por orden; incapacidad; descanso al final
-    val groupRank = { s: Shift -> when (s.group) { "incapacidad" -> 20; "descanso" -> 30; else -> ShifterState.GROUP_ORDER[s.group] ?: 9 } }
+    // grupos: el descanso arriba (va plegado y ocupa una línea), luego el trabajo (M, N, T) e incapacidad
+    val groupRank = { s: Shift -> when (s.group) { "descanso" -> -1; "incapacidad" -> 20; else -> ShifterState.GROUP_ORDER[s.group] ?: 9 } }
     val groups = rows.groupBy { it.second.id }.values.sortedWith(compareBy({ groupRank(it.first().second) }, { it.first().second.sortOrder }))
     var showDescanso by rememberSaveable { mutableStateOf(false) }
     var showHidden by rememberSaveable { mutableStateOf(false) }
@@ -1403,7 +1417,7 @@ fun TeamDayList(data: ShifterState, date: LocalDate, highlight: Int? = null, onP
                                         color = if (p.id == highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     )
                                     if (p.id in incap && s.group != "incapacidad") Badge("I", Color(0xFF94A3B8), 18)
-                                    if (a.task.isNotEmpty()) {
+                                    if (showTasks && a.task.isNotEmpty()) {
                                         Text(
                                             a.task,
                                             Modifier.padding(start = 6.dp).clip(RoundedCornerShape(6.dp)).background(s.color.toColor()).padding(horizontal = 8.dp, vertical = 2.dp),
@@ -1411,7 +1425,7 @@ fun TeamDayList(data: ShifterState, date: LocalDate, highlight: Int? = null, onP
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                         )
-                                    } else if (s.group in setOf("mañana", "noche")) {
+                                    } else if (showTasks && s.group in setOf("mañana", "noche")) {
                                         Text("—", Modifier.padding(start = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }

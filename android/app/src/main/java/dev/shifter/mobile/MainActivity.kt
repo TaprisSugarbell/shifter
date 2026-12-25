@@ -169,6 +169,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Lo que quedara por guardar se guarda al irse al fondo: el sistema puede matar la app ahí. */
+    override fun onStop() {
+        super.onStop()
+        vm.flushSave()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

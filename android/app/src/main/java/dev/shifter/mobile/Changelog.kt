@@ -12,6 +12,14 @@ data class Release(val version: String, val notes: List<String>, val beta: List<
 }
 
 val CHANGELOG = listOf(
+    Release("1.48", listOf(
+        "Más rápida al pintar: cada toque hacía una cuenta de 20 ms para saber qué días cambiaron (ahora es casi instantánea) y, sin PC, guardaba el plan entero en cada toque; ahora guarda una sola vez al soltar y el widget se refresca al final, no en cada día.",
+        "Barra de edición: los tres botones de «Más» se reparten el ancho (ya no hay que desplazarla para ver «Borrar mes») y la barra ya no cambia de alto al pasar de una pestaña a otra.",
+        "Al abrir «Turnos» queda elegida la Mañana, que es lo que más se pinta.",
+        "Equipo → Día: al tocar a alguien se pinta su turno de ese día (su ficha sigue en «Personas»), el Descanso sale arriba del todo —también al tocar un día en el calendario— y la asignación (A, B, CD…) ya no se enseña. Para volver a verla: Más → Equipo → «Esconder la asignación del día».",
+    ), beta = listOf(
+        "Patrones: primero los que empiezan de día, juntos, y los de noche al final.",
+    )),
     Release("1.47", listOf(
         "Fuera «Marcar día ✎» y «Secuencia…» de la barra de edición, y el interruptor de marcar día de la hoja del día. La marca ✎ que ya esté puesta se sigue viendo y sigue llegando de la web.",
     )),

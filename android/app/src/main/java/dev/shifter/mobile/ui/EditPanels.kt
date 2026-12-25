@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,11 +92,15 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
         BackHandler {
             when {
                 tab == 1 && (taskGroup != null || ui.tool != null) -> { taskGroup = null; vm.pickTool(null) }
-                ui.tool != null -> vm.pickTool(null)
+                // en Turnos siempre hay un turno elegido (la Mañana al entrar): atrás cierra la barra
+                tab != 0 && ui.tool != null -> vm.pickTool(null)
                 else -> vm.setEditing(false)
             }
         }
         if (tab == 3 && !ui.patternsBeta) tab = 0 // se apagó la beta con la pestaña abierta
+        // al abrir la barra (o volver a Turnos) queda elegida la Mañana: es lo que más se pinta
+        val manana = remember(data) { data.pickerShifts.firstOrNull { it.group == "mañana" && !it.isOff } }
+        LaunchedEffect(tab, manana) { if (tab == 0 && ui.tool == null && manana != null) vm.pickTool(Tool.ShiftTool(manana.id)) }
         Column(Modifier.padding(top = 6.dp, bottom = 10.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.setEditing(false) }) { Icon(Icons.Filled.KeyboardArrowDown, "Cerrar edición") }
@@ -140,7 +145,9 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
             // al desplegar, la barra se mueve hasta la asignación elegida para verla con sus variantes
             LaunchedEffect(pickedAt) { pickedAt?.let { barScroll.animateScrollTo((it - 120).coerceAtLeast(0)) } }
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(barScroll).padding(horizontal = 12.dp),
+                // «Más» son solo tres botones: se reparten el ancho y no hace falta desplazar la barra
+                Modifier.fillMaxWidth().then(if (tab == 2) Modifier else Modifier.horizontalScroll(barScroll))
+                    .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when (tab) {
@@ -196,13 +203,13 @@ fun QuickBar(ui: UiState, data: ShifterState, vm: MainViewModel) {
                         }
                     }
                     else -> {
-                        ActionChip("Crear cambio", ui.tool == Tool.Swap) { vm.pickTool(Tool.Swap) }
-                        ActionChip("Rellenar mes", false) {
+                        ActionChip("Crear cambio", ui.tool == Tool.Swap, Modifier.weight(1f)) { vm.pickTool(Tool.Swap) }
+                        ActionChip("Rellenar mes", false, Modifier.weight(1f)) {
                             // un hueco grande casi nunca son Libres de verdad: se pregunta qué pasó
                             val vacios = person?.let { huecoLargo(data, it.id, ui.month) }.orEmpty()
                             if (vacios.size > 10) huecoTxt = vacios.joinToString(",") else confirm = "fill"
                         }
-                        ActionChip("Borrar mes", false, danger = true) { confirm = "clear" }
+                        ActionChip("Borrar mes", false, Modifier.weight(1f), danger = true) { confirm = "clear" }
                     }
                 }
             }
@@ -347,17 +354,26 @@ private fun ToolChip(label: String, color: Color?, selected: Boolean, outline: C
 }
 
 @Composable
-private fun ActionChip(label: String, selected: Boolean, danger: Boolean = false, onClick: () -> Unit) {
+private fun ActionChip(label: String, selected: Boolean, modifier: Modifier = Modifier, danger: Boolean = false, onClick: () -> Unit) {
     val c = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = if (selected) c.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected || danger) c else MaterialTheme.colorScheme.outline),
-        modifier = Modifier.height(46.dp),
+        // el mismo alto que ToolChip: así la barra no da un salto al cambiar de pestaña
+        modifier = modifier.height(52.dp),
     ) {
-        Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-            Text(label, fontWeight = FontWeight.SemiBold, color = if (danger) c else MaterialTheme.colorScheme.onSurface)
+        Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Text(
+                label,
+                fontWeight = FontWeight.SemiBold,
+                color = if (danger) c else MaterialTheme.colorScheme.onSurface,
+                fontSize = 14.sp,
+                lineHeight = 16.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+            )
         }
     }
 }
