@@ -80,6 +80,26 @@ class EntregasTest {
         assertEquals(emptyList<YearMonth>(), Entregas.pendientes(acabado, dia25))
     }
 
+    @Test fun `cuenta los mandados por año y en total`() {
+        val e = Entrega(1, "2027-01", "2027-06", setOf("2026-11", "2026-12", "2027-01"))
+        assertEquals(1, Entregas.mandados(e, 2027))
+        assertEquals(2, Entregas.mandados(e, 2026)) // los de años pasados también cuentan
+        assertEquals(0, Entregas.mandados(e, 2025))
+        assertEquals(3, Entregas.mandados(e))
+        assertEquals(5, Entregas.mandados(listOf(e, Entrega(2, "2027-01", "", setOf("2027-01", "2027-02")))))
+        // marcar un mes de hace años no crea deuda: solo cuenta lo que entra en lo pagado
+        assertEquals(listOf("2027-01"), Entregas.pendientes(Entrega(1, "2027-01", "2027-06", setOf("2025-03")), dia25).map { it.toString() })
+    }
+
+    @Test fun `cubre solo lo pagado`() {
+        val e = Entrega(1, "2027-01", "2027-06")
+        assertTrue(Entregas.cubre(e, YearMonth.of(2027, 1)))
+        assertTrue(Entregas.cubre(e, YearMonth.of(2027, 6)))
+        assertTrue(!Entregas.cubre(e, YearMonth.of(2026, 12)))
+        assertTrue(!Entregas.cubre(e, YearMonth.of(2027, 7)))
+        assertTrue(Entregas.cubre(Entrega(1, "2027-01"), YearMonth.of(2030, 5))) // sin fecha no se acaba
+    }
+
     @Test fun `la lista se guarda y se vuelve a leer igual`() {
         val lista = listOf(seis(setOf("2027-01", "2027-02")), Entrega(3, "2027-01"))
         assertEquals(lista, Entregas.decode(Entregas.encode(lista)))

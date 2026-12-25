@@ -87,6 +87,22 @@ object Entregas {
         return if (planes <= 0) "" else desde.plusMonths(planes - 1L).toString()
     }
 
+    /** Cuántos planes se le han mandado ya, de todos los años. */
+    fun mandados(e: Entrega): Int = e.enviados.size
+
+    /** Cuántos se le mandaron en [ano]. */
+    fun mandados(e: Entrega, ano: Int): Int = e.enviados.count { it.startsWith("$ano-") }
+
+    /** Todos los que se han mandado, de toda la gente y todos los años. */
+    fun mandados(lista: List<Entrega>): Int = lista.sumOf { it.enviados.size }
+
+    /** ¿Entra [m] en lo que tiene pagado? */
+    fun cubre(e: Entrega, m: YearMonth): Boolean {
+        val desde = ym(e.desde) ?: return false
+        val hasta = ym(e.hasta)
+        return m >= desde && (hasta == null || m <= hasta)
+    }
+
     fun ym(iso: String): YearMonth? = runCatching { YearMonth.parse(iso) }.getOrNull()
 
     fun decode(texto: String): List<Entrega> {

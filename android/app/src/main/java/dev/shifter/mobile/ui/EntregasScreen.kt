@@ -1,10 +1,13 @@
 package dev.shifter.mobile.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -18,7 +21,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -37,9 +39,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.shifter.mobile.Entrega
 import dev.shifter.mobile.Entregas
 import dev.shifter.mobile.MainViewModel
@@ -82,6 +87,14 @@ fun EntregasScreen(ui: UiState, vm: MainViewModel) {
             "Planes entregados",
             Modifier.padding(start = 16.dp, top = 12.dp),
             style = MaterialTheme.typography.titleLarge,
+        )
+
+        val mandados = Entregas.mandados(lista)
+        if (mandados > 0) Text(
+            "$mandados ${if (mandados == 1) "plan mandado" else "planes mandados"} en total",
+            Modifier.padding(start = 16.dp, top = 2.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         Spacer(Modifier.height(4.dp))
@@ -202,7 +215,8 @@ private fun EntregaDialog(
     val tope = Entregas.ultimoQueTocaba(hoy)
     val desde = Entregas.ym(entrega.desde)
     val hasta = Entregas.ym(entrega.hasta)
-    val meses = Entregas.meses(entrega, maxOf(tope, hasta ?: tope))
+    // se abre por el año de lo que toca ahora, o por el del primer mes si todavía no ha empezado
+    var ano by rememberSaveable(entrega.personId) { mutableStateOf(maxOf(tope.year, desde?.year ?: tope.year)) }
 
     AlertDialog(
         onDismissRequest = onCerrar,
@@ -216,7 +230,7 @@ private fun EntregaDialog(
             }
         },
         text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = escrito,
@@ -258,36 +272,30 @@ private fun EntregaDialog(
                         onClick = { desde?.let { onCambio(entrega.copy(desde = it.plusMonths(1).toString())) } },
                     ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Un mes después") }
                 }
-                Text(
-                    "Mandados",
-                    Modifier.padding(top = 14.dp, bottom = 2.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                for (m in meses) {
-                    val marcado = m.toString() in entrega.enviados
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            val mes = m.toString()
-                            onCambio(
-                                entrega.copy(
-                                    enviados = if (marcado) entrega.enviados - mes else entrega.enviados + mes,
-                                ),
-                            )
-                        },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(checked = marcado, onCheckedChange = null)
-                        Text(mesLargo(m), Modifier.padding(start = 8.dp).weight(1f))
-                        if (!marcado && m <= tope) Text(
-                            "toca",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.tertiary,
-                        )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { ano-- }) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Año anterior")
+                    }
+                    Text("$ano", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    IconButton(onClick = { ano++ }) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Año siguiente")
                     }
                 }
-                if (meses.isEmpty()) Text(
-                    "Todavía no cubre ningún mes: pon cuántos planes ha pagado.",
-                    style = MaterialTheme.typography.bodySmall,
+                for (fila in 0 until 4) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (col in 1..3) {
+                            MesCelda(YearMonth.of(ano, fila * 3 + col), entrega, tope, onCambio)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(
+                    "${Entregas.mandados(entrega, ano)} mandados en $ano · ${Entregas.mandados(entrega)} en total",
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
@@ -307,6 +315,52 @@ private fun EntregaDialog(
         onConfirm = { askQuitar = false; onQuitar() },
         onDismiss = { askQuitar = false },
     )
+}
+
+/**
+ * Un mes del año: relleno si ya se le mandó, con el color del aviso si toca y sigue sin mandarse, y
+ * con borde mientras entre en lo que tiene pagado. Tocarlo marca o desmarca que se le mandó, así
+ * que también sirve para apuntar los de años pasados.
+ */
+@Composable
+private fun RowScope.MesCelda(m: YearMonth, entrega: Entrega, tope: YearMonth, onCambio: (Entrega) -> Unit) {
+    val mes = m.toString()
+    val mandado = mes in entrega.enviados
+    val cubierto = Entregas.cubre(entrega, m)
+    val toca = cubierto && !mandado && m <= tope
+    Surface(
+        onClick = {
+            onCambio(
+                entrega.copy(enviados = if (mandado) entrega.enviados - mes else entrega.enviados + mes),
+            )
+        },
+        modifier = Modifier.weight(1f),
+        shape = RoundedCornerShape(10.dp),
+        color = when {
+            mandado -> MaterialTheme.colorScheme.primaryContainer
+            toca -> MaterialTheme.colorScheme.tertiaryContainer
+            else -> Color.Transparent
+        },
+        border = if (!mandado && !toca && cubierto) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        } else {
+            null
+        },
+    ) {
+        Text(
+            monthName(m.month).take(3).lowercase(),
+            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (mandado || toca) FontWeight.Bold else FontWeight.Normal,
+            color = when {
+                mandado -> MaterialTheme.colorScheme.onPrimaryContainer
+                toca -> MaterialTheme.colorScheme.onTertiaryContainer
+                cubierto -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            },
+        )
+    }
 }
 
 /** Banda sobre el calendario el día del aviso: a quién le falta su plan. Tocar «Hechos» la quita. */
