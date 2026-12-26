@@ -100,6 +100,20 @@ class EntregasTest {
         assertTrue(Entregas.cubre(Entrega(1, "2027-01"), YearMonth.of(2030, 5))) // sin fecha no se acaba
     }
 
+    /** Lo que guardaban la 1.57 y la 1.58: sin el primer mes, que entonces no existía. */
+    @Test fun `las fichas viejas se arreglan al leerlas`() {
+        val viejo = Entregas.decode("""[{"i":3,"h":"2027-06","e":"2026-12"},{"i":4,"h":"","e":""}]""")
+        assertEquals(listOf("", ""), viejo.map { it.desde }) // así vienen: sin primer mes
+        val arreglado = Entregas.alDia(viejo, dia25)
+        assertEquals("2026-12", arreglado[0].desde) // el primero que se le mandó
+        assertEquals("2027-01", arreglado[1].desde) // sin nada apuntado, el plan que toca ahora
+        assertEquals(7, Entregas.total(arreglado[0])) // diciembre…junio, ya contables
+        assertEquals(setOf("2026-12"), arreglado[0].enviados)
+        // a las que ya tienen primer mes no se les toca nada
+        val nueva = listOf(Entrega(5, "2027-03", "2027-08"))
+        assertEquals(nueva, Entregas.alDia(nueva, dia25))
+    }
+
     @Test fun `la lista se guarda y se vuelve a leer igual`() {
         val lista = listOf(seis(setOf("2027-01", "2027-02")), Entrega(3, "2027-01"))
         assertEquals(lista, Entregas.decode(Entregas.encode(lista)))

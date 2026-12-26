@@ -103,6 +103,19 @@ object Entregas {
         return m >= desde && (hasta == null || m <= hasta)
     }
 
+    /**
+     * Arregla lo que viene de una versión vieja: hasta la 1.58 no se guardaba el primer mes, y sin él
+     * no hay nada que contar (todo sale «sin fecha» y la casilla de planes no hace efecto). Se toma
+     * el primero que se le mandó, y si tampoco hay ninguno, el plan que toca ahora.
+     */
+    fun alDia(lista: List<Entrega>, hoy: LocalDate): List<Entrega> = lista.map {
+        if (it.desde.isNotEmpty()) {
+            it
+        } else {
+            it.copy(desde = it.enviados.minOrNull() ?: mesQueToca(YearMonth.from(hoy)).toString())
+        }
+    }
+
     fun ym(iso: String): YearMonth? = runCatching { YearMonth.parse(iso) }.getOrNull()
 
     fun decode(texto: String): List<Entrega> {

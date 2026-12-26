@@ -198,7 +198,7 @@ class MainViewModel(app: Application, private val saved: SavedStateHandle) : And
             entregasOn = store.entregasOn,
             // la APK de solo mirar no comparte nunca, pase lo que pase en los ajustes ocultos
             shareUnlocked = store.shareUnlocked && !SOLO_RECEPTOR,
-            entregas = Entregas.decode(store.entregas),
+            entregas = Entregas.alDia(Entregas.decode(store.entregas), java.time.LocalDate.now()),
             widgetFromToday = store.widgetFromToday,
             compareIds = store.compareIds,
             compareMode = if (store.compareFree) CompareMode.Free else CompareMode.Shifts,
