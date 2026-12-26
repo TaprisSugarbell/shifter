@@ -77,7 +77,8 @@ SETTINGS = {
     "pay_day": "22",
     "pay_day_2026-11": "20",
     # la 2 trabaja la noche del 31 de diciembre: le toca el bono del 8 de enero, con su propio 60 %
-    "finance": json.dumps({"people": {"2": {"base": 600, "bono": 60, "raises": [{"from": "2026-12", "amount": 25.5}]}}}),
+    # la base con la que se cuadró la boleta de diciembre: va en el caso, no en los valores de serie
+    "finance": json.dumps({"base": 527.72, "people": {"2": {"base": 600, "bono": 60, "raises": [{"from": "2026-12", "amount": 25.5}]}}}),
 }
 CASES = [(1, 2026, 6), (1, 2026, 9), (1, 2026, 10), (1, 2026, 11), (1, 2026, 12), (1, 2027, 1), (1, 2027, 2),
          (1, 2027, 3), (1, 2027, 6), (2, 2026, 12), (2, 2027, 1), (2, 2027, 3), (3, 2026, 12)]
@@ -102,7 +103,7 @@ if __name__ == "__main__":
     plan = {
         "format": "shifter-plan", "version": 1, "exported_at": "2026-12-01 10:00", "person_id": 1,
         "settings": {"pay_day": "22", "finance_enabled": "1",
-                     "finance": json.dumps({"people": {"1": {"raises": [{"from": "2026-12", "amount": 10}]}}})},
+                     "finance": json.dumps({"base": 527.72, "people": {"1": {"raises": [{"from": "2026-12", "amount": 10}]}}})},
         "shifts": [s | {"name": s["abbr"], "color": "#888888", "sort_order": s["id"]} for s in SHIFTS],
         "people": [{"id": 1, "name": "Prueba", "color": "#4da3ff", "is_primary": 1}],
         "assignments": [a | {"task": "", "is_lead": 0} for a in data["assignments"] if a["person_id"] == 1],

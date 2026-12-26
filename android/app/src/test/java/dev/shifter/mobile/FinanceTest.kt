@@ -44,7 +44,8 @@ class FinanceTest {
         assertEquals(600.0, Finance.baseFor(settings, rates, 7, YearMonth.of(2026, 11)), 0.0)
         assertEquals(605.0, Finance.baseFor(settings, rates, 7, YearMonth.of(2026, 12)), 0.0)
         assertEquals(615.0, Finance.baseFor(settings, rates, 7, YearMonth.of(2027, 3)), 0.0)
-        assertEquals(527.72, Finance.baseFor(settings, rates, 8, YearMonth.of(2027, 3)), 0.0)
+        // quien no tiene base propia se queda con la de serie, el mínimo del país
+        assertEquals(408.80, Finance.baseFor(settings, rates, 8, YearMonth.of(2027, 3)), 0.0)
         val s2 = Finance.withRates(mapOf("finance" to s1), mapOf("afp" to 8.0))
         assertEquals(8.0, Finance.rates(mapOf("finance" to s2)).getValue("afp"), 0.0)
         assertEquals(2, Finance.raises(mapOf("finance" to s2), 7).size)

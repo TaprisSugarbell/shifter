@@ -42,8 +42,10 @@ data class FinanceYear(
 )
 
 object Finance {
+    // El sueldo base de serie es el mínimo del país (comercio y servicios): el de cada quien va en
+    // su ficha de Finanzas, que viaja en su plan, y no en el código.
     val DEFAULTS = linkedMapOf(
-        "base" to 527.72, "alim" to 1.25, "transp" to 2.0, "noche" to 4.75, "tarde" to 1.0, "asueto" to 2.0,
+        "base" to 408.80, "alim" to 1.25, "transp" to 2.0, "noche" to 4.75, "tarde" to 1.0, "asueto" to 2.0,
         "afp" to 7.25, "isss" to 3.0, "isss_tope" to 1000.0, "fondo" to 1.2, "retraso" to 3.0, "prima" to 70.0,
         "q25" to 50.0, "q25_tope" to 1500.0, "bono31" to 50.0,
     )

@@ -1514,6 +1514,9 @@ fun TeamDayList(
         return
     }
     val incap = data.on(key).filter { data.shift(it.shiftId)?.group == "incapacidad" }.map { it.personId }.toSet()
+    // quien está de permiso pero tiene turno pintado sale igual que el incapacitado: con su marca
+    val permiso = data.on(key)
+        .mapNotNull { a -> data.shift(a.shiftId)?.takeIf { it.group == "permiso" }?.let { a.personId to it } }.toMap()
     // grupos: el descanso arriba (va plegado y ocupa una línea), luego el trabajo (M, N, T) e incapacidad
     val groupRank = { s: Shift -> when (s.group) { "descanso" -> -1; "incapacidad" -> 20; else -> ShifterState.GROUP_ORDER[s.group] ?: 9 } }
     val groups = rows.groupBy { it.second.id }.values.sortedWith(compareBy({ groupRank(it.first().second) }, { it.first().second.sortOrder }))
@@ -1558,6 +1561,7 @@ fun TeamDayList(
                                         color = if (p.id == highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     )
                                     if (p.id in incap && s.group != "incapacidad") Badge("I", Color(0xFF94A3B8), 18)
+                                    if (s.group != "permiso") permiso[p.id]?.let { Badge("P", it.color.toColor(), 18) }
                                     if (showTasks && a.task.isNotEmpty()) {
                                         Text(
                                             a.task,

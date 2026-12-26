@@ -134,7 +134,7 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
     LaunchedEffect(ui.serverUrl, ui.data) { vm.loadStats() } // se recalcula cuando cambian los datos (web o app)
     val stats = ui.stats
     val person = ui.person
-    var view by rememberSaveable { mutableStateOf(0) } // 0 = Individual, 1 = Todos, 2 = Año, 3 = Siempre
+    var view by rememberSaveable { mutableStateOf(0) } // 0 = Individual, 1 = Todos, 2 = Año, 3 = Total
     val all = view == 1
     var pickPerson by rememberSaveable { mutableStateOf(false) }
     var panel by remember { mutableStateOf<Panel?>(null) }
@@ -169,7 +169,7 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
                                     when (view) {
                                         1 -> "Resumen de todo el equipo"
                                         2 -> "Resumen del año"
-                                        3 -> "Resumen de siempre"
+                                        3 -> "Resumen de todo el plan"
                                         else -> "Resumen del mes"
                                     },
                                     shareBg, shareFg,
@@ -184,7 +184,7 @@ fun StatsScreen(ui: UiState, vm: MainViewModel) {
             Spacer(Modifier.height(4.dp))
             MonthBar(ui, vm)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                listOf("Individual", "Todos", "Año", "Siempre").forEachIndexed { i, label ->
+                listOf("Individual", "Todos", "Año", "Total").forEachIndexed { i, label ->
                     SegmentedButton(selected = view == i, onClick = { view = i }, shape = SegmentedButtonDefaults.itemShape(i, 4)) { Text(label) }
                 }
             }
@@ -356,7 +356,7 @@ private fun YearStats(data: ShifterState, pid: Int, ui: UiState, vm: MainViewMod
 }
 
 /**
- * Vista «Siempre»: lo mismo que el año pero de punta a punta del plan, año por año.
+ * Vista «Total»: lo mismo que el año pero de punta a punta del plan, año por año.
  */
 @Composable
 private fun TotalStats(data: ShifterState, pid: Int, onPerson: (Int) -> Unit, onDetalle: (RangeStats, String) -> Unit) {
@@ -373,7 +373,7 @@ private fun TotalStats(data: ShifterState, pid: Int, onPerson: (Int) -> Unit, on
         Modifier.fillMaxWidth().padding(vertical = 12.dp),
         style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
     )
-    PeriodoStats(data, pid, ts, anos.mapIndexed { i, a -> "$a" to years[i] }, "Año", null, "de siempre", "horas en total", onPerson, onDetalle)
+    PeriodoStats(data, pid, ts, anos.mapIndexed { i, a -> "$a" to years[i] }, "Año", null, "de todo el plan", "horas en total", onPerson, onDetalle)
 }
 
 /**

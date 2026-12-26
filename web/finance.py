@@ -27,8 +27,10 @@ import json
 import math
 from datetime import date, timedelta
 
+# El sueldo base de serie es el mínimo del país (comercio y servicios): el de cada quien se guarda
+# en sus ajustes de Finanzas, que viajan en su plan, y no aquí.
 DEFAULTS = {
-    "base": 527.72,
+    "base": 408.80,
     "alim": 1.25,
     "transp": 2.00,
     "noche": 4.75,

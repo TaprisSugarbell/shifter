@@ -16,6 +16,9 @@ os.environ["SHIFTER_DB_PATH"] = tmp
 import finance  # noqa: E402
 from tools.make_finance_cases import build  # noqa: E402
 
+# la base de la boleta con la que se cuadraron las reglas: los valores de serie ya no la traen
+SUELDO = 527.72
+
 data = build()
 case = {(c["person_id"], c["year"], c["month"]): c for c in data["cases"]}
 
@@ -27,7 +30,7 @@ def amount(c, prefix):
 # pago de diciembre 2026 de SALARIO.md: 554.24 al centavo
 dic = case[(1, 2026, 12)]
 assert dic["net"] == 554.24, dic
-assert amount(dic, "Sueldo") == 527.72 and amount(dic, "Nocturnidad de septiembre") == 46.18
+assert amount(dic, "Sueldo") == SUELDO and amount(dic, "Nocturnidad de septiembre") == 46.18
 assert amount(dic, "AFP") == -41.61 and amount(dic, "ISSS") == -17.22 and amount(dic, "Fondo") == -6.33
 assert amount(dic, "Alimentación de noviembre") == 17.50 and amount(dic, "Transporte de noviembre") == 28.00
 assert any("aguinaldo" in n for n in dic["notes"])
@@ -42,13 +45,13 @@ assert amount(mar, "Asueto de diciembre") == 68.09 and amount(mar, "Nocturnidad 
 assert amount(mar, "Sueldo") == 0 and mar["net"] == 97.39, "sin contrato: solo los extras (como SALARIO.md)"
 # enero con contrato hasta el 20: parte proporcional
 ene = case[(1, 2027, 1)]
-assert amount(ene, "Sueldo") == finance.r2(527.72 / 31 * 20)
+assert amount(ene, "Sueldo") == finance.r2(SUELDO / 31 * 20)
 # quincena 25: 50 % de la base; sin fecha de entrada se da por hecho que lleva más de un año
-assert amount(ene, "Quincena 25") == finance.r2(527.72 * 0.5), ene["lines"]
+assert amount(ene, "Quincena 25") == finance.r2(SUELDO * 0.5), ene["lines"]
 # marcada como interina sí se cuenta desde su primer día pintado (2026-05-01 son 269 días al 25 de enero)
-cfg_i = finance.config({"finance": json.dumps({"people": {"1": {"interino": True}}})})
+cfg_i = finance.config({"finance": json.dumps({"base": SUELDO, "people": {"1": {"interino": True}}})})
 q_i = finance.quincena25(cfg_i, 1, 2027, "2026-05-01")
-assert q_i["amount"] == finance.r2(finance.r2(527.72 * 0.5) * 269 / 365), q_i
+assert q_i["amount"] == finance.r2(finance.r2(SUELDO * 0.5) * 269 / 365), q_i
 assert finance.aguinaldo(cfg_i, 1, 2026, "2026-05-01")["detail"].count("proporcional"), "interina: aguinaldo proporcional"
 assert "15 días" in finance.aguinaldo(finance.config({}), 1, 2026, "2026-05-01")["detail"], "sin fecha: un año o más"
 assert any("Quincena 25" in n for n in ene["notes"])
@@ -58,7 +61,7 @@ assert amount(case[(1, 2027, 6)], "Quincena 25") is None, "solo en enero"
 b2 = case[(2, 2027, 1)]
 assert amount(b2, "Bono al empleado") == finance.r2(625.50 * 0.6), b2["lines"]
 assert any("8 de enero" in n for n in b2["notes"])
-assert amount(ene, "Bono al empleado") == finance.r2(527.72 * 0.5), "libre el 31 también lo cobra"
+assert amount(ene, "Bono al empleado") == finance.r2(SUELDO * 0.5), "libre el 31 también lo cobra"
 assert amount(case[(2, 2027, 3)], "Bono al empleado") is None, "solo en enero"
 # con «No trabajado» el 31 no hay bono
 dic = [a for a in data["assignments"] if a["person_id"] == 1 and a["date"] != "2026-12-31"]
@@ -75,13 +78,13 @@ cfg_b = finance.config({"finance": json.dumps({"bono31": 0})})
 assert finance.bono_pct(cfg_b, 2) == 0, "0 % general = sin bono"
 # quien no trabajó enero no la cobra, y tampoco quien gana más del tope
 assert amount(case[(2, 2027, 1)], "Quincena 25") is None, "sin días en enero"
-cfg_q = finance.config({"finance": json.dumps({"q25_tope": 500})})
-assert finance.quincena25(cfg_q, 1, 2027, "2020-01-01") is None, "527.72 pasa de un tope de 500"
-cfg_q = finance.config({"finance": json.dumps({"q25_tope": 1500})})
+cfg_q = finance.config({"finance": json.dumps({"base": SUELDO, "q25_tope": 500})})
+assert finance.quincena25(cfg_q, 1, 2027, "2020-01-01") is None, "la base de la boleta pasa de un tope de 500"
+cfg_q = finance.config({"finance": json.dumps({"base": SUELDO, "q25_tope": 1500})})
 q = finance.quincena25(cfg_q, 1, 2027, "2020-01-01")
-assert q["amount"] == finance.r2(527.72 / 2) and "un año o más" in q["detail"], q
+assert q["amount"] == finance.r2(SUELDO / 2) and "un año o más" in q["detail"], q
 # prima de junio: días de contrato de junio a mayo × 70 %
-assert amount(case[(1, 2027, 6)], "Prima") == finance.r2(527.72 * 233 / 365 * 0.7), case[(1, 2027, 6)]["lines"]
+assert amount(case[(1, 2027, 6)], "Prima") == finance.r2(SUELDO * 233 / 365 * 0.7), case[(1, 2027, 6)]["lines"]
 # base propia + aumento desde diciembre; en asueto: mañana del 24, tarde con horario propio 13–21 del 24 y tarde del 25
 p2 = case[(2, 2026, 12)]
 assert p2["base"] == 625.50 and amount(p2, "Sueldo") == 625.50
@@ -98,7 +101,7 @@ with open(saved, encoding="utf-8") as f:
 # tarifas: lo que no es número se ignora
 cfg = finance.config({"finance": '{"afp": "x", "alim": 2, "retraso": 50, "people": []}'})
 assert cfg["afp"] == 7.25 and cfg["alim"] == 2 and cfg["retraso"] == 12 and cfg["people"] == {}
-assert finance.config({"finance": "no es json"})["base"] == 527.72
+assert finance.config({"finance": "no es json"})["base"] == 408.80  # sin ajuste guardado se usa el mínimo del país
 assert finance.r2(41.60775) == 41.61 and finance.r2(0.125) == 0.13
 assert finance.next_pay_month({"pay_day": "22"}, date(2026, 12, 23)) == (2027, 1)
 assert finance.next_pay_month({"pay_day": "22"}, date(2026, 12, 22)) == (2026, 12)

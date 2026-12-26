@@ -67,7 +67,7 @@ import kotlin.math.sqrt
 fun StatsV2Screen(ui: UiState, vm: MainViewModel) {
     val data = ui.data
     val person = ui.person
-    var period by rememberSaveable { mutableStateOf(0) } // 0 mes, 1 trimestre, 2 año
+    var period by rememberSaveable { mutableStateOf(0) } // 0 mes, 1 trimestre, 2 año, 3 todo el plan
     var pickPerson by rememberSaveable { mutableStateOf(false) }
     var top by remember { mutableStateOf<TopInfo?>(null) }
     var verPersona by remember { mutableStateOf<Int?>(null) }
@@ -81,18 +81,19 @@ fun StatsV2Screen(ui: UiState, vm: MainViewModel) {
             Spacer(Modifier.height(4.dp))
             MonthBar(ui, vm)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                listOf("Mes", "Trimestre", "Año").forEachIndexed { i, l ->
-                    SegmentedButton(selected = period == i, onClick = { period = i }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(l) }
+                listOf("Mes", "Trimestre", "Año", "Total").forEachIndexed { i, l ->
+                    SegmentedButton(selected = period == i, onClick = { period = i }, shape = SegmentedButtonDefaults.itemShape(i, 4)) { Text(l) }
                 }
             }
             if (data == null || person == null) {
                 Text("Cargando…", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 return@Column
             }
-            val (start, end) = periodRange(ui.month, period)
+            val anos = remember(data) { data.assignments.mapNotNull { it.date.take(4).toIntOrNull() }.distinct().sorted() }
+            val (start, end) = periodRange(ui.month, period, anos)
             val m = remember(data, start, end) { V2Metrics(data, start, end) }
             Column(Modifier.padding(horizontal = 16.dp)) {
-                Text(periodLabel(ui.month, period), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                Text(periodLabel(ui.month, period, anos), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
                 Kpis(m, person.id) { k ->
                     top = TopInfo(
                         "Top · ${k.label}",
@@ -106,7 +107,16 @@ fun StatsV2Screen(ui: UiState, vm: MainViewModel) {
                     )
                 }
                 V2Title("Mapa de días")
-                Heatmap(data, person.id, start, end, period == 2)
+                if (period == 3) {
+                    // un bloque por año: el mapa de días de varios años seguidos no se entiende
+                    anos.forEach { a ->
+                        Text("$a", Modifier.padding(top = 6.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Heatmap(data, person.id, LocalDate.of(a, 1, 1), LocalDate.of(a + 1, 1, 1), true)
+                    }
+                } else {
+                    Heatmap(data, person.id, start, end, period == 2)
+                }
                 V2Title("Por día de la semana")
                 WeekdayBars(m, person.id)
                 val turnos = remember(m, person.id) { m.shiftRows(person.id) }
@@ -168,7 +178,9 @@ fun StatsV2Screen(ui: UiState, vm: MainViewModel) {
     }
 }
 
-private fun periodRange(month: YearMonth, period: Int): Pair<LocalDate, LocalDate> = when (period) {
+private fun periodRange(month: YearMonth, period: Int, anos: List<Int>): Pair<LocalDate, LocalDate> = when (period) {
+    // todo el plan: del primer año anotado al último; sin nada anotado, el año que se mira
+    3 -> LocalDate.of(anos.firstOrNull() ?: month.year, 1, 1) to LocalDate.of((anos.lastOrNull() ?: month.year) + 1, 1, 1)
     1 -> {
         val q = (month.monthValue - 1) / 3
         val s = YearMonth.of(month.year, q * 3 + 1)
@@ -178,9 +190,10 @@ private fun periodRange(month: YearMonth, period: Int): Pair<LocalDate, LocalDat
     else -> month.atDay(1) to month.plusMonths(1).atDay(1)
 }
 
-private fun periodLabel(month: YearMonth, period: Int) = when (period) {
+private fun periodLabel(month: YearMonth, period: Int, anos: List<Int>) = when (period) {
     1 -> "Trimestre ${(month.monthValue - 1) / 3 + 1} de ${month.year}"
     2 -> "Año ${month.year}"
+    3 -> if (anos.size > 1) "Todo el plan · ${anos.first()} → ${anos.last()}" else "Todo el plan"
     else -> "${monthName(month.month)} ${month.year}"
 }
 

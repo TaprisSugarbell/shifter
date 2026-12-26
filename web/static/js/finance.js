@@ -3,7 +3,7 @@
 (function () {
   const MONTHS_L = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   const RATES = [
-    ["base", "Sueldo base general", 527.72, 0.01],
+    ["base", "Sueldo base general", 408.80, 0.01],
     ["alim", "Alimentación por día", 1.25, 0.01],
     ["transp", "Transporte por día", 2.0, 0.01],
     ["noche", "Nocturnidad: horas por noche", 4.75, 0.01],
@@ -161,7 +161,7 @@
     const c = cfg();
     const pc = (c.people || {})[String(pid)] || {};
     const raises = Array.isArray(pc.raises) ? [...pc.raises].sort((a, b) => String(a.from).localeCompare(String(b.from))) : [];
-    const general = Number(c.base ?? 527.72);
+    const general = Number(c.base ?? 408.80);
     // el bono del 31 de diciembre solo puede ser del 50 % o del 60 %
     const bonoPct = Number(pc.bono ?? c.bono31 ?? 50);
     let acc = pc.base !== undefined && pc.base !== "" ? Number(pc.base) : general;

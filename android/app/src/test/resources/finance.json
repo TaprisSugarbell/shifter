@@ -2,7 +2,7 @@
  "settings": {
   "pay_day": "22",
   "pay_day_2026-11": "20",
-  "finance": "{\"people\": {\"2\": {\"base\": 600, \"bono\": 60, \"raises\": [{\"from\": \"2026-12\", \"amount\": 25.5}]}}}"
+  "finance": "{\"base\": 527.72, \"people\": {\"2\": {\"base\": 600, \"bono\": 60, \"raises\": [{\"from\": \"2026-12\", \"amount\": 25.5}]}}}"
  },
  "shifts": [
   {

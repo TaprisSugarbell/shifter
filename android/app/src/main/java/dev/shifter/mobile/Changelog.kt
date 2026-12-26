@@ -23,9 +23,14 @@ data class Release(
 }
 
 val CHANGELOG = listOf(
-    // en la receptora el Resumen es el nuevo, que no lleva esa pestaña: va en «base»
+    Release("1.63", listOf(
+        "El Resumen tiene «Total»: todo el plan de una vez, no solo el mes, el trimestre o el año.",
+    ), base = listOf(
+        "En el equipo del día, a quien está de permiso se le pone una «P» aunque lleve turno pintado, como ya pasaba con la incapacidad.",
+    )),
+    // en la receptora el Resumen es el nuevo: la pestaña de la 1.62 es solo de la completa
     Release("1.62", emptyList(), base = listOf(
-        "El Resumen tiene una pestaña «Siempre»: los totales de todo el plan, año por año, con sus récords y los del equipo.",
+        "El Resumen tiene una pestaña «Total»: todo el plan año por año, con sus récords y los del equipo.",
     )),
     Release("1.58", listOf(
         "La versión nueva se baja dentro de la app, con el porcentaje a la vista, y al terminar se abre el instalador: ya no hace falta pasar por el navegador ni buscar el archivo.",
