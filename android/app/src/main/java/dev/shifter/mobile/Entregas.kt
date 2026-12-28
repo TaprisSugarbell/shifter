@@ -96,6 +96,22 @@ object Entregas {
     /** Todos los que se han mandado, de toda la gente y todos los años. */
     fun mandados(lista: List<Entrega>): Int = lista.sumOf { it.enviados.size }
 
+    /**
+     * Marca o desmarca el plan de [m]. Si se marca uno de fuera de lo pagado, el rango se estira
+     * hasta él: el mes que se apunta es un plan suyo, así que el primero o el último pasa a ser ese.
+     */
+    fun marcar(e: Entrega, m: YearMonth): Entrega {
+        val mes = m.toString()
+        if (mes in e.enviados) return e.copy(enviados = e.enviados - mes)
+        val desde = ym(e.desde)
+        val hasta = ym(e.hasta)
+        return e.copy(
+            desde = if (desde == null || m < desde) mes else e.desde,
+            hasta = if (hasta != null && m > hasta) mes else e.hasta,
+            enviados = e.enviados + mes,
+        )
+    }
+
     /** ¿Entra [m] en lo que tiene pagado? */
     fun cubre(e: Entrega, m: YearMonth): Boolean {
         val desde = ym(e.desde) ?: return false

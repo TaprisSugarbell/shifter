@@ -20,7 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -199,6 +202,7 @@ private fun marcarTodo(lista: List<Entrega>, hoy: LocalDate) = lista.map { e ->
  * La ficha de una persona: cuántos planes tiene pagados (a mano o sin fecha), desde qué mes, y la
  * lista de meses para ir marcando los que ya se le mandaron.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EntregaDialog(
     persona: Person?,
@@ -251,6 +255,15 @@ private fun EntregaDialog(
                         label = { Text("Sin fecha") },
                     )
                 }
+                FlowRow(
+                    Modifier.padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (n in listOf(1, 3, 6, 12)) AssistChip(
+                        onClick = { onCambio(entrega.copy(hasta = Entregas.conPlanes(entrega, total + n))) },
+                        label = { Text(if (n == 1) "+1 plan" else "+$n planes") },
+                    )
+                }
 
                 Text(
                     "Primer mes",
@@ -298,14 +311,15 @@ private fun EntregaDialog(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-
-                TextButton(onClick = { askQuitar = true }, modifier = Modifier.padding(top = 6.dp)) {
-                    Text("Quitar de la lista", color = MaterialTheme.colorScheme.error)
-                }
             }
         },
         // los cambios se guardan según se tocan: aquí no hay nada que cancelar
         confirmButton = { TextButton(onClick = onCerrar) { Text("Listo") } },
+        dismissButton = {
+            TextButton(onClick = { askQuitar = true }) {
+                Text("Quitar", color = MaterialTheme.colorScheme.error)
+            }
+        },
     )
 
     if (askQuitar) ConfirmDialog(
@@ -329,11 +343,7 @@ private fun RowScope.MesCelda(m: YearMonth, entrega: Entrega, tope: YearMonth, o
     val cubierto = Entregas.cubre(entrega, m)
     val toca = cubierto && !mandado && m <= tope
     Surface(
-        onClick = {
-            onCambio(
-                entrega.copy(enviados = if (mandado) entrega.enviados - mes else entrega.enviados + mes),
-            )
-        },
+        onClick = { onCambio(Entregas.marcar(entrega, m)) },
         modifier = Modifier.weight(1f),
         shape = RoundedCornerShape(10.dp),
         color = when {

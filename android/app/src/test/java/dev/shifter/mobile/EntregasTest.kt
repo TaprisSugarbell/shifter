@@ -91,6 +91,21 @@ class EntregasTest {
         assertEquals(listOf("2027-01"), Entregas.pendientes(Entrega(1, "2027-01", "2027-06", setOf("2025-03")), dia25).map { it.toString() })
     }
 
+    @Test fun `marcar un mes de fuera estira lo pagado hasta el`() {
+        val e = Entrega(1, "2027-01", "2027-06")
+        val atras = Entregas.marcar(e, YearMonth.of(2026, 12))
+        assertEquals("2026-12", atras.desde) // el que se apunta pasa a ser el primero
+        assertEquals("2027-06", atras.hasta)
+        assertEquals(7, Entregas.total(atras))
+        assertEquals(emptyList<YearMonth>(), Entregas.pendientes(atras, dia24)) // diciembre ya está mandado
+        val alante = Entregas.marcar(e, YearMonth.of(2027, 8))
+        assertEquals("2027-08", alante.hasta)
+        assertEquals("2027-01", alante.desde)
+        // sin fecha de fin no hay nada que estirar por delante, y desmarcar no mueve el rango
+        assertEquals("", Entregas.marcar(Entrega(1, "2027-01"), YearMonth.of(2030, 5)).hasta)
+        assertEquals(e, Entregas.marcar(Entregas.marcar(e, YearMonth.of(2027, 2)), YearMonth.of(2027, 2)))
+    }
+
     @Test fun `cubre solo lo pagado`() {
         val e = Entrega(1, "2027-01", "2027-06")
         assertTrue(Entregas.cubre(e, YearMonth.of(2027, 1)))

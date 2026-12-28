@@ -23,6 +23,11 @@ data class Release(
 }
 
 val CHANGELOG = listOf(
+    Release("1.64", listOf(
+        "Las coincidencias cuentan «No trabajado» como libre: si ese día no trabajas, sales libre con quien tiene Libre.",
+    ), base = listOf(
+        "En los planes entregados, marcar un mes de fuera estira lo pagado hasta él, vuelven los botones de sumar planes y «Quitar» está junto a «Listo».",
+    )),
     Release("1.63", listOf(
         "El Resumen tiene «Total»: todo el plan de una vez, no solo el mes, el trimestre o el año.",
     ), base = listOf(

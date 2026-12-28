@@ -72,7 +72,9 @@ private fun ShifterState.matchIntervals(pid: Int, date: String): List<Pair<Int, 
 fun ShifterState.matchScore(personId: Int, others: Collection<Int>, date: String, mode: CompareMode): Int? {
     val ids = others.filter { it != personId }
     if (ids.isEmpty()) return null
-    fun list(pid: Int) = of(pid, date).filter { shift(it.shiftId)?.group != "notrabajado" }
+    fun list(pid: Int) = of(pid, date)
+    // quien no trabaja ese día está tan libre como quien tiene Libre: para coincidir cuenta igual
+    fun grupoLibre(a: Assignment) = shift(a.shiftId)?.group?.let { if (it == "notrabajado") "libre" else it }
     val aps = list(personId)
     var cell = 3
     for (id in ids) {
@@ -82,8 +84,8 @@ fun ShifterState.matchScore(personId: Int, others: Collection<Int>, date: String
         if (mode == CompareMode.Free) {
             fun hasWork(l: List<Assignment>) = l.any { a -> shift(a.shiftId)?.let { !it.isOff && it.group in WORK_GROUPS } == true }
             if (!hasWork(aps) && !hasWork(bps)) {
-                val ga = aps.mapNotNull { shift(it.shiftId)?.group }.filter { it in FREE_GROUPS }.toSet()
-                val gb = bps.mapNotNull { shift(it.shiftId)?.group }.filter { it in FREE_GROUPS }.toSet()
+                val ga = aps.mapNotNull { grupoLibre(it) }.filter { it in FREE_GROUPS }.toSet()
+                val gb = bps.mapNotNull { grupoLibre(it) }.filter { it in FREE_GROUPS }.toSet()
                 if (ga.isNotEmpty() && gb.isNotEmpty()) best = if (ga.any { it in gb }) 3 else 2
             }
         } else {

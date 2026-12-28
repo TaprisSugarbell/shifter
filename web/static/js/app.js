@@ -969,10 +969,15 @@ function freeMatchScore(date, map) {
   if (state.selectedSearch.size === 0) return null;
   const pid = state.activePersonId;
   if (!pid) return null;
-  const aps = (map.get(pid)?.get(date) || []).filter((a) => !isNtAssignment(a));
+  const aps = map.get(pid)?.get(date) || [];
   const ids = matchCompareIds();
   if (!ids.length) return null;
   const FREE = new Set(["libre", "asueto", "vacacion", "notrabajado", "promocion", "incapacidad", "descanso"]);
+  // quien no trabaja ese día está tan libre como quien tiene Libre: para coincidir cuenta igual
+  const freeGroup = (a) => {
+    const g = (shiftById(a.shift_id) || {}).shift_group;
+    return g === "notrabajado" ? "libre" : g;
+  };
   const freeOf = (list) => list.filter((a) => {
     const s = shiftById(a.shift_id);
     return s && FREE.has(s.shift_group || "");
@@ -983,15 +988,15 @@ function freeMatchScore(date, map) {
   });
   let cell = 3;
   for (const id of ids) {
-    const bps = (map.get(id)?.get(date) || []).filter((a) => !isNtAssignment(a));
+    const bps = map.get(id)?.get(date) || [];
     if (!aps.length || !bps.length) { cell = Math.min(cell, 1); continue; }
     let best = 1;
     if (!hasWork(aps) && !hasWork(bps)) {
       const aFree = freeOf(aps);
       const bFree = freeOf(bps);
       if (aFree.length && bFree.length) {
-        const ga = new Set(aFree.map((a) => (shiftById(a.shift_id) || {}).shift_group));
-        const gb = new Set(bFree.map((a) => (shiftById(a.shift_id) || {}).shift_group));
+        const ga = new Set(aFree.map(freeGroup));
+        const gb = new Set(bFree.map(freeGroup));
         best = [...ga].some((g) => gb.has(g)) ? 3 : 2;
       }
     }
